@@ -700,6 +700,14 @@ const drawCard = (placement: CardPlacement, now: number, floating: boolean): voi
   if (floating) {
     ctx.fillStyle = PALETTE.shadow;
     ctx.fillRect(left + 2, y + 3, width, CARD_H);
+  } else if (placement.location.kind === "waste" && left > layout.waste.x) {
+    // Fanned waste cards cast a soft edge shadow onto the card they cover,
+    // so the overlap reads as depth: darker right at the edge, fading left.
+    const overlapLeft = Math.max(layout.waste.x, left - 3);
+    ctx.fillStyle = PALETTE.fanShadowFar;
+    ctx.fillRect(overlapLeft, y + 1, left - overlapLeft, CARD_H - 2);
+    ctx.fillStyle = PALETTE.fanShadowNear;
+    ctx.fillRect(left - 1, y + 1, 1, CARD_H - 2);
   }
   ctx.drawImage(
     faceUp ? sprites.face(placement.card) : sprites.back,
