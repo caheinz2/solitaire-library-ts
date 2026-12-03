@@ -4,21 +4,33 @@ import { Game } from "@caheinz2/solitaire-core";
 import { SolitaireCliApp } from "./app.js";
 
 const clearScreen = "\x1b[2J\x1b[H";
+const hideCursor = "\x1b[?25l";
+const showCursor = "\x1b[?25h";
 
-const game = Game.create();
-const app = new SolitaireCliApp(game, {
-  render(output) {
-    process.stdout.write(`${clearScreen}${output}\n`);
-  },
-  exit() {
-    if (process.stdin.isTTY) {
-      process.stdin.setRawMode(false);
-    }
+const restoreTerminal = (): void => {
+  if (process.stdin.isTTY) {
+    process.stdin.setRawMode(false);
+  }
 
-    process.stdout.write("\n");
-    process.exit(0);
+  process.stdout.write(`${showCursor}\n`);
+};
+
+const app = new SolitaireCliApp(
+  Game.create(),
+  {
+    render(output) {
+      process.stdout.write(`${clearScreen}${hideCursor}${output}\n`);
+    },
+    exit() {
+      restoreTerminal();
+      process.exit(0);
+    },
   },
-});
+  {
+    color: process.stdout.isTTY && !process.env["NO_COLOR"],
+    newGame: () => Game.create(),
+  },
+);
 
 emitKeypressEvents(process.stdin);
 
@@ -28,6 +40,7 @@ if (process.stdin.isTTY) {
 
 process.stdin.on("keypress", (_input, key) => {
   if (key.ctrl && key.name === "c") {
+    restoreTerminal();
     process.exit(0);
   }
 

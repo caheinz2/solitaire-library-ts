@@ -3,15 +3,15 @@ import type {
   Game,
   TableauIndex,
 } from "@caheinz2/solitaire-core";
-import type { BoardCursor } from "./board.js";
 
 export type Direction = "up" | "down" | "left" | "right";
 
-export type Command = "enter" | "escape";
+export type Command = "enter" | "escape" | "draw" | "undo" | "foundation";
 
 export type GameCommands = Pick<
   Game,
   | "draw"
+  | "undo"
   | "moveWasteToTableau"
   | "moveWasteToFoundation"
   | "moveTableauToTableau"
@@ -25,4 +25,7 @@ export type Selection =
   | Readonly<{ kind: "tableau"; tableauIndex: TableauIndex; count: number }>;
 
 export type PlayableGame = GameCommands &
-  Pick<Game, "isWon" | "stock" | "waste" | "foundations" | "tableau">;
+  Pick<
+    Game,
+    "isWon" | "canUndo" | "stock" | "waste" | "foundations" | "tableau"
+  >;
