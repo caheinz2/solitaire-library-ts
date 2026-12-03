@@ -1,30 +1,19 @@
 {
-  "name": "solitare-library-ts",
+  "name": "solitaire-workspace",
   "version": "0.1.0",
-  "description": "TypeScript library for Solitaire (draw-3)",
-  "type": "module",
+  "description": "Workspace for a TypeScript Solitaire library and CLI",
   "private": true,
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
-  "files": [
-    "dist"
+  "workspaces": [
+    "core",
+    "cli"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "test": "node --experimental-vm-modules ./node_modules/.bin/jest",
-    "test:watch": "node --experimental-vm-modules ./node_modules/.bin/jest --watch"
-  },
-  "devDependencies": {
-    "@types/jest": "^29.5.12",
-    "jest": "^29.7.0",
-    "ts-jest": "^29.1.2",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.6.3"
+    "build": "npm run build --workspaces --if-present",
+    "build:core": "npm --workspace @caheinz2/solitaire-core run build",
+    "build:cli": "npm --workspace @caheinz2/solitaire-cli run build",
+    "cli": "npm --workspace @caheinz2/solitaire-cli run start",
+    "test": "npm run test --workspaces --if-present",
+    "test:core": "npm --workspace @caheinz2/solitaire-core run test",
+    "test:cli": "npm --workspace @caheinz2/solitaire-cli run test"
   }
 }

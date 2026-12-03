@@ -33,7 +33,10 @@ Use these names consistently:
 - API should stay intentionally limited to core actions for this project stage:
   - draw from stock (draw-3)
   - move top waste card to tableau/foundation
-  - move top tableau card to tableau/foundation
+  - move top tableau card (or face-up run) to tableau/foundation
+  - move top foundation card to tableau
+  - undo the last applied move
+- Move methods return `true` when applied and `false` when illegal; illegal moves never change state or history.
 
 ## Type and code standards
 - Prefer `type` aliases for public domain types unless interface extension is explicitly needed.
@@ -63,6 +66,20 @@ Use these names consistently:
   - (when relevant) `npm run build`
 - Summarize what changed and why.
 - If assumptions are needed, state them explicitly.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and PRDs are tracked in GitHub Issues for this repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Triage uses the default five-label vocabulary. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This repo uses a single-context domain docs layout. See `docs/agents/domain.md`.
 
 ## Non-goals (for now)
 - UI/visualization
