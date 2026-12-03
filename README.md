@@ -1,19 +1,22 @@
 # solitaire-workspace
 
-Klondike Solitaire (draw-3) as a TypeScript library, with a terminal app built
-on top of it.
+Klondike Solitaire (draw-3) as a TypeScript library, with a terminal app and a
+lofi pixel-art web app built on top of it.
 
 ## Packages
 
 - `core/` - `@caheinz2/solitaire-core`, the rules engine (no dependencies)
 - `cli/` - private terminal app
+- `web/` - private browser app (Vite + canvas); runs the library client-side
 
 ## Scripts
 
 - `npm test` - run all workspace tests
 - `npm run build` - build all workspaces (core first)
 - `npm run cli` - build and play in the terminal
-- `npm run test:core` / `test:cli` - test a single workspace
+- `npm run web` - build core and start the web dev server (`--host`, port 5173)
+- `npm run build:web` - static build of the web app into `web/dist/`
+- `npm run test:core` / `test:cli` / `test:web` - test a single workspace
 
 ## Core API
 
@@ -44,3 +47,18 @@ game.stock; game.waste; game.foundations; game.tableau; // defensive copies
 | Esc | clear selection |
 | `n` | new game |
 | `q` | quit |
+
+## Playing in the browser
+
+`npm run web`, then open the printed URL. The board is a low-res canvas scaled
+up with nearest-neighbour filtering; all game rules come from `core`.
+
+- **Tap** a card to auto-play it (foundation first, then the best tableau pile)
+- **Drag** a card or a face-up run to place it exactly
+- **Tap the stock** to draw three
+- **UNDO** / `U` / `Ctrl+Z`, **NEW** / `N`, draw with `Space`
+- **AUTO** appears once every card is face up and the stock is spent
+- Each deal has a number in the URL hash (`#4821`) so you can replay it
+
+`npm run build:web` produces a fully static `web/dist/` that can be served from
+any file host.
