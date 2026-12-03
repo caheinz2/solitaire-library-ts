@@ -4,7 +4,9 @@ import {
   assertGameStateEquals,
 } from "../test-assertions.js";
 import {
+  createCard,
   createGameWithNoState,
+  createGameWithState,
 } from "../test-setup.js";
 import {
   getCardKey,
@@ -70,5 +72,51 @@ describe("drawCards", () => {
     game.draw();
 
     expect(getStateSnapshot(game)).not.toEqual(beforeState);
+  });
+});
+
+describe("drawCards rollover", () => {
+  // Waste top (the last card dealt off the deck) is the A of hearts.
+  const createExhaustedGame = () =>
+    createGameWithState({
+      stock: [],
+      waste: [
+        createCard("5", "clubs"),
+        createCard("6", "clubs"),
+        createCard("7", "clubs"),
+        createCard("8", "clubs"),
+        createCard("A", "hearts"),
+      ],
+    });
+
+  it("lets the last card off the deck be played before rolling over", () => {
+    const game = createExhaustedGame();
+
+    expect(game.moveWasteToFoundation(0)).toBe(true);
+  });
+
+  it("buries that card at the bottom of the new stock once rolled over", () => {
+    const game = createExhaustedGame();
+
+    game.draw();
+
+    expect(game.waste.map(getCardKey)).toEqual([
+      "clubs-5",
+      "clubs-6",
+      "clubs-7",
+    ]);
+    expect(getCardKey(game.stock[0]!)).toBe("hearts-A");
+    expect(game.moveWasteToFoundation(0)).toBe(false);
+  });
+
+  it("brings that card back only after drawing through the stock", () => {
+    const game = createExhaustedGame();
+
+    game.draw();
+    game.draw();
+
+    expect(getCardKey(game.waste.at(-1)!)).toBe("hearts-A");
+    expect(game.stock).toHaveLength(0);
+    expect(game.moveWasteToFoundation(0)).toBe(true);
   });
 });
