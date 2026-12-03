@@ -33,7 +33,10 @@ Use these names consistently:
 - API should stay intentionally limited to core actions for this project stage:
   - draw from stock (draw-3)
   - move top waste card to tableau/foundation
-  - move top tableau card to tableau/foundation
+  - move top tableau card (or face-up run) to tableau/foundation
+  - move top foundation card to tableau
+  - undo the last applied move
+- Move methods return `true` when applied and `false` when illegal; illegal moves never change state or history.
 
 ## Type and code standards
 - Prefer `type` aliases for public domain types unless interface extension is explicitly needed.
