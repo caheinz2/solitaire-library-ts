@@ -45,7 +45,7 @@ const COURT: Readonly<Partial<Record<Rank, Bitmap>>> = {
   K: [
     "g..g.g..g",
     "ggggggggg",
-    ".gggsggg.",
+    ".ggggggg.",
     ".fffffff.",
     ".ffdfdff.",
     ".fffffff.",
