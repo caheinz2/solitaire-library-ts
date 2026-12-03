@@ -235,6 +235,9 @@ type WasteStep = {
   inDeck: Set<string>;
   // Old fan cards: they stay under the new ones for the whole draw.
   sinking: Set<string>;
+  // While a recycled waste flies back to the deck: card ids from the bottom
+  // of the old waste pile to its top, so the pile keeps its stacking order.
+  returnOrder?: string[];
 };
 let wasteSteps: WasteStep[] = [];
 
@@ -259,10 +262,10 @@ function animateDraw(previousWasteLength: number, recycled: boolean): void {
     layout.cards.filter((placement) => placement.location.kind === "stock").at(-1) ??
     layout.stock;
   // A short draw (the last 1-2 cards of the deck) leaves some old cards
-  // showing, so the old fan slides left to make room before the deal.
+  // showing, so the old fan slides left while the new cards are dealt.
   // A full draw covers the whole old fan, which then just stays put.
   const shiftFirst = !recycled && oldIds.length > 0 && drawnIds.length < 3;
-  const start = now + (recycled || shiftFirst ? DRAW_SETTLE_MS : 0);
+  const start = now + (recycled ? DRAW_SETTLE_MS : 0);
 
   const step = (at: number, dealt: number, settled: boolean): WasteStep => {
     const positions: WasteStep["positions"] = new Map();
@@ -283,7 +286,12 @@ function animateDraw(previousWasteLength: number, recycled: boolean): void {
     return { at, positions, inDeck, sinking: new Set(oldIds) };
   };
 
-  const steps = [step(now, 0, shiftFirst)];
+  const first = step(now, 0, shiftFirst);
+  if (recycled) {
+    const stockIds = board.stock.map(cardId).reverse();
+    first.returnOrder = [...drawnIds, ...stockIds];
+  }
+  const steps = [first];
   drawnIds.forEach((_id, index) => {
     steps.push(step(start + index * DRAW_STAGGER_MS, index + 1, shiftFirst));
   });
@@ -803,7 +811,13 @@ const render = (now: number): void => {
       drawCard(placement, now, false);
     }
   }
-  // Dragged cards always on top; other in-flight cards keep layout order.
+  // Dragged cards always on top; other in-flight cards keep layout order,
+  // except a recycled waste, which keeps its old pile order on the way back.
+  const returnOrder = currentWasteStep(now)?.returnOrder;
+  if (returnOrder) {
+    const rank = new Map(returnOrder.map((id, index) => [id, index]));
+    floating.sort((a, b) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1));
+  }
   floating.sort((a, b) => Number(isDragged(a.id)) - Number(isDragged(b.id)));
   floating.forEach((placement) => drawCard(placement, now, true));
 
