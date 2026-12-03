@@ -33,6 +33,7 @@ export const dealInitialState = (deck: ReadonlyArray<Card>): GameState => {
   return {
     stock,
     waste: [],
+    wasteFan: 0,
     foundations: createEmptyFoundations(),
     tableau,
   };

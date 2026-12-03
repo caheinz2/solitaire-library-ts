@@ -27,5 +27,5 @@ export type Selection =
 export type PlayableGame = GameCommands &
   Pick<
     Game,
-    "isWon" | "canUndo" | "stock" | "waste" | "foundations" | "tableau"
+    "isWon" | "canUndo" | "wasteFan" | "stock" | "waste" | "foundations" | "tableau"
   >;

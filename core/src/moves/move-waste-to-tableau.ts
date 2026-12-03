@@ -1,5 +1,6 @@
 import type { MoveHandler } from "../types/moves.js";
 import type { TableauIndex } from "../types/state.js";
+import { shrinkWasteFan } from "../utils/state-ops.js";
 import {
   peekTopCard,
   removeTopCardAndFlipNext,
@@ -26,6 +27,7 @@ export const moveWasteCardToTableau: MoveHandler<[TableauIndex]> = (
   }
 
   removeTopCardAndFlipNext(state.waste);
+  shrinkWasteFan(state);
   addCardToTableau(targetPile, cardToMove);
 
   return state;

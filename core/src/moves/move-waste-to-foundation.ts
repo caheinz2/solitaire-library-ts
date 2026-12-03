@@ -1,5 +1,6 @@
 import type { MoveHandler } from "../types/moves.js";
 import type { FoundationIndex } from "../types/state.js";
+import { shrinkWasteFan } from "../utils/state-ops.js";
 import {
   addCardToFoundation,
   canMoveCardToFoundation,
@@ -23,6 +24,7 @@ export const moveWasteCardToFoundation: MoveHandler<[FoundationIndex]> = (
   }
 
   removeTopCard(state.waste);
+  shrinkWasteFan(state);
   addCardToFoundation(targetFoundation, cardToMove);
 
   return state;

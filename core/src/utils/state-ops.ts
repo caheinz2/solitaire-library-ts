@@ -8,6 +8,15 @@ export const isStockAndWasteEmpty = (state: GameState): boolean =>
 export const isStockEmpty = (state: GameState): boolean =>
   state.stock.length === 0;
 
+// After a card leaves the waste, the fan shrinks but never hides the
+// waste entirely.
+export const shrinkWasteFan = (state: GameState): void => {
+  state.wasteFan = Math.min(
+    state.waste.length,
+    Math.max(1, state.wasteFan - 1),
+  );
+};
+
 export const copyFoundations = (foundations: Foundations): Foundations => {
   const [first, second, third, fourth] = foundations;
 
@@ -36,6 +45,7 @@ export const copyTableau = (tableau: Tableau): Tableau => {
 export const copyState = (state: GameState): GameState => ({
   stock: copyStack(state.stock),
   waste: copyStack(state.waste),
+  wasteFan: state.wasteFan,
   foundations: copyFoundations(state.foundations),
   tableau: copyTableau(state.tableau),
 });

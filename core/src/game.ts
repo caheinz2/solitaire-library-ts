@@ -61,6 +61,12 @@ export class Game {
     return copyTableau(this.gameState.tableau);
   }
 
+  // Number of top waste cards fanned out for display (draw-3 shows what is
+  // left of the latest draw).
+  public get wasteFan(): number {
+    return this.gameState.wasteFan;
+  }
+
   public get isWon(): boolean {
     return areFoundationsComplete(this.gameState.foundations);
   }

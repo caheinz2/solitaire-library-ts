@@ -20,6 +20,7 @@ export type BoardCursor =
 export type BoardView = Readonly<{
   stockCount: number;
   waste: Waste;
+  wasteFan?: number;
   foundations: Foundations;
   tableau: Tableau;
 }>;
