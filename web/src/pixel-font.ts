@@ -19,8 +19,7 @@ const GLYPHS: Readonly<Record<string, string>> = {
   "<": "001010100010001", ">": "100010001010100", "'": "010010000000000",
 };
 
-export const GLYPH_W = 3;
-export const GLYPH_H = 5;
+const GLYPH_W = 3;
 
 export const textWidth = (text: string, scale = 1): number =>
   text.length === 0 ? 0 : (text.length * (GLYPH_W + 1) - 1) * scale;

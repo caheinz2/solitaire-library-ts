@@ -216,7 +216,7 @@ const buildBack = (): HTMLCanvasElement => {
 };
 
 // Dotted outline marking an empty pile, with an optional centered glyph.
-export const buildSlot = (label: "A" | "K" | "O" | ""): HTMLCanvasElement => {
+const buildSlot = (label: "A" | "K" | "O" | ""): HTMLCanvasElement => {
   const [canvas, ctx] = createCanvas(CARD_W, CARD_H);
   ctx.fillStyle = PALETTE.slot;
   for (let x = 1; x < CARD_W - 1; x += 2) {

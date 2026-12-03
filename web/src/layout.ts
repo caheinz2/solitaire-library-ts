@@ -25,7 +25,7 @@ const FACE_UP_OFFSET = 11;
 const FACE_DOWN_OFFSET = 4;
 const MIN_FACE_UP_OFFSET = 10;
 const MIN_FACE_DOWN_OFFSET = 2;
-export const WASTE_FAN = 17;
+const WASTE_FAN = 17;
 
 const FOUNDATION_INDICES: ReadonlyArray<FoundationIndex> = [0, 1, 2, 3];
 const TABLEAU_INDICES: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
@@ -67,7 +67,7 @@ export type Layout = Readonly<{
 
 export const cardId = (card: Card): string => `${card.rank}-${card.suit}`;
 
-export const columnX = (column: number): number =>
+const columnX = (column: number): number =>
   MARGIN + column * (CARD_W + GAP);
 
 const cardRect = (x: number, y: number): Rect => ({

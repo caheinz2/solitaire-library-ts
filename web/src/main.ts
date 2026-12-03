@@ -102,6 +102,8 @@ type Session = {
   moves: number;
   startedAt: number | null;
   finishedSeconds: number | null;
+  // Stats count a deal's win once, even if it is undone and won again.
+  winRecorded: boolean;
   autoFinishing: boolean;
 };
 
@@ -118,6 +120,7 @@ function createSession(seed: number): Session {
     moves: 0,
     startedAt: null,
     finishedSeconds: null,
+    winRecorded: false,
     autoFinishing: false,
   };
 }
@@ -164,12 +167,22 @@ const afterMove = (delta: 1 | -1): void => {
   if (session.game.isWon && session.finishedSeconds === null) {
     session.finishedSeconds = elapsedSeconds();
     session.autoFinishing = false;
-    stats = recordWin(stats, session.finishedSeconds);
+    if (!session.winRecorded) {
+      session.winRecorded = true;
+      stats = recordWin(stats, session.finishedSeconds);
+    }
     startConfetti();
   }
 };
 
+// A drag remembers where its cards came from, so anything that changes the
+// board under it (draw, undo, new deal, auto-finish) drops it first.
+const cancelDrag = (): void => {
+  drag = null;
+};
+
 const draw = (): void => {
+  cancelDrag();
   const previousWasteLength = board.waste.length;
   const recycled = board.stock.length === 0;
   if (session.game.draw()) {
@@ -179,6 +192,7 @@ const draw = (): void => {
 };
 
 const undo = (): void => {
+  cancelDrag();
   session.autoFinishing = false;
   if (session.game.undo()) {
     if (session.finishedSeconds !== null) {
@@ -190,6 +204,8 @@ const undo = (): void => {
 };
 
 const newGame = (seed = randomSeed()): void => {
+  cancelDrag();
+  wasteSteps = [];
   session = createSession(seed);
   board = readBoard();
   layout = computeLayout(board, screenH);
@@ -199,6 +215,7 @@ const newGame = (seed = randomSeed()): void => {
 
 const startAutoFinish = (): void => {
   if (canAutoFinish(board)) {
+    cancelDrag();
     session.autoFinishing = true;
   }
 };
@@ -397,9 +414,9 @@ const isDragged = (id: string): boolean =>
 
 // Cards being dragged or still easing into place draw above settled cards,
 // except old waste cards tucking under a freshly dealt fan.
-const isFloating = (placement: CardPlacement): boolean => {
+const isFloating = (placement: CardPlacement, now: number): boolean => {
   const motion = motions.get(placement.id);
-  if (currentWasteStep(performance.now())?.sinking.has(placement.id)) {
+  if (currentWasteStep(now)?.sinking.has(placement.id)) {
     return false;
   }
   return (
@@ -517,6 +534,9 @@ const pressButton = (button: Button): void => {
 // Input: drag to move, tap to auto-play, tap stock to draw.
 
 type Drag = {
+  pointerId: number;
+  startClientX: number;
+  startClientY: number;
   source: MoveSource;
   ids: Set<string>;
   placements: CardPlacement[];
@@ -550,7 +570,11 @@ const placementsFrom = (hit: CardPlacement): CardPlacement[] => {
   );
 };
 
+canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+
 canvas.addEventListener("pointerdown", (event) => {
+  // Primary button only, and one pointer at a time (a second finger is ignored).
+  if (event.button !== 0 || drag) return;
   const { x, y } = toLogical(event);
   const button = activeButtons().find((candidate) => pointInRect(candidate.rect, x, y));
   if (button) {
@@ -574,6 +598,9 @@ canvas.addEventListener("pointerdown", (event) => {
 
   const placements = placementsFrom(hit);
   drag = {
+    pointerId: event.pointerId,
+    startClientX: event.clientX,
+    startClientY: event.clientY,
     source,
     ids: new Set(placements.map((placement) => placement.id)),
     placements,
@@ -590,12 +617,19 @@ canvas.addEventListener("pointerdown", (event) => {
   canvas.setPointerCapture(event.pointerId);
 });
 
+// Movement (in CSS px) before a press counts as a drag instead of a tap.
+const DRAG_THRESHOLD_PX = 6;
+
 canvas.addEventListener("pointermove", (event) => {
-  if (!drag) return;
+  if (!drag || event.pointerId !== drag.pointerId) return;
   const { x, y } = toLogical(event);
   drag.pointerX = x;
   drag.pointerY = y;
-  if (!drag.active && Math.hypot(x - drag.startX, y - drag.startY) > 2) {
+  const moved = Math.hypot(
+    event.clientX - drag.startClientX,
+    event.clientY - drag.startClientY,
+  );
+  if (!drag.active && moved > DRAG_THRESHOLD_PX) {
     drag.active = true;
   }
   if (drag.active) {
@@ -630,11 +664,23 @@ const dropTargets = (current: Drag): MoveTarget[] => {
       area: overlapArea(draggedRect, { ...rect, h: rect.h + 12 }),
     });
   });
-  return candidates
+  const ranked = candidates
     .filter((candidate) => candidate.area > 0)
     .sort((a, b) => b.area - a.area)
     .map((candidate) => candidate.target);
+  // Released mostly over its own pile: put it back, don't try a neighbour.
+  const best = ranked[0];
+  if (best && isSourcePile(current.source, best)) return [];
+  return ranked;
 };
+
+const isSourcePile = (source: MoveSource, target: MoveTarget): boolean =>
+  (source.kind === "tableau" &&
+    target.kind === "tableau" &&
+    source.tableauIndex === target.tableauIndex) ||
+  (source.kind === "foundation" &&
+    target.kind === "foundation" &&
+    source.foundationIndex === target.foundationIndex);
 
 const endDrag = (cancelled: boolean): void => {
   const current = drag;
@@ -651,8 +697,12 @@ const endDrag = (cancelled: boolean): void => {
   }
 };
 
-canvas.addEventListener("pointerup", () => endDrag(false));
-canvas.addEventListener("pointercancel", () => endDrag(true));
+canvas.addEventListener("pointerup", (event) => {
+  if (drag?.pointerId === event.pointerId) endDrag(false);
+});
+canvas.addEventListener("pointercancel", (event) => {
+  if (drag?.pointerId === event.pointerId) endDrag(true);
+});
 
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
@@ -810,7 +860,7 @@ const render = (now: number): void => {
 
   const floating: CardPlacement[] = [];
   for (const placement of layout.cards) {
-    if (isFloating(placement)) {
+    if (isFloating(placement, now)) {
       floating.push(placement);
     } else {
       drawCard(placement, now, false);
