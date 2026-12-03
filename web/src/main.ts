@@ -225,41 +225,55 @@ const DRAW_SETTLE_MS = 260;
 
 // Drawn cards come off the stock one at a time, like a conveyor: each one
 // lands in the top slot of the fan and pushes the others down a slot, with
-// the oldest sliding under. Each landing is a snapshot of where every waste
-// card would sit if the waste ended at that card.
-type WasteStep = { at: number; positions: Map<string, { x: number; y: number }> };
+// the oldest sliding under. Each step is a snapshot of where every waste
+// card sits at that moment; drawn cards not yet dealt wait face down on the
+// stock. On a recycle, the drawn cards come from the bottom of the old
+// waste, so they first travel back to the stock with everything else.
+type WasteStep = {
+  at: number;
+  positions: Map<string, { x: number; y: number }>;
+  inDeck: Set<string>;
+};
 let wasteSteps: WasteStep[] = [];
 
-const wastePositions = (waste: BoardView["waste"]): WasteStep["positions"] => {
+const wasteStep = (at: number, dealt: number, baseLength: number): WasteStep => {
   const positions: WasteStep["positions"] = new Map();
-  for (const placement of computeLayout({ ...board, waste }, screenH).cards) {
+  const inDeck = new Set<string>();
+  const shown = board.waste.slice(0, baseLength + dealt);
+  for (const placement of computeLayout({ ...board, waste: shown }, screenH).cards) {
     if (placement.location.kind === "waste") {
       positions.set(placement.id, { x: placement.x, y: placement.y });
     }
   }
-  return positions;
+  const deckTop = layout.cards.filter((placement) => placement.location.kind === "stock").at(-1) ?? layout.stock;
+  for (const card of board.waste.slice(baseLength + dealt)) {
+    const id = cardId(card);
+    inDeck.add(id);
+    positions.set(id, { x: deckTop.x, y: deckTop.y });
+  }
+  return { at, positions, inDeck };
 };
 
 function animateDraw(previousWasteLength: number, recycled: boolean): void {
   const now = performance.now();
   const baseLength = recycled ? 0 : previousWasteLength;
+  const drawnCount = board.waste.length - baseLength;
   const start = now + (recycled ? DRAW_SETTLE_MS : 0);
-  const steps: WasteStep[] = recycled
-    ? []
-    : [{ at: now, positions: wastePositions(board.waste.slice(0, baseLength)) }];
+  const steps = [wasteStep(now, 0, baseLength)];
 
-  for (let index = baseLength; index < board.waste.length; index += 1) {
-    const card = board.waste[index];
-    const motion = card ? motions.get(cardId(card)) : undefined;
-    const at = start + (index - baseLength) * DRAW_STAGGER_MS;
-    if (motion) {
-      motion.delayUntil = at;
-      motion.flipMs = DRAW_FLIP_MS;
-    }
-    steps.push({ at, positions: wastePositions(board.waste.slice(0, index + 1)) });
+  for (let dealt = 1; dealt <= drawnCount; dealt += 1) {
+    steps.push(wasteStep(start + (dealt - 1) * DRAW_STAGGER_MS, dealt, baseLength));
   }
   wasteSteps = steps;
 }
+
+const currentWasteStep = (now: number): WasteStep | undefined => {
+  let current: WasteStep | undefined;
+  for (const step of wasteSteps) {
+    if (step.at <= now) current = step;
+  }
+  return current;
+};
 
 // Where a card is heading right now: its layout slot, unless a draw is
 // still stepping the waste fan along.
@@ -267,15 +281,14 @@ const targetOf = (
   placement: CardPlacement,
   now: number,
 ): { x: number; y: number } => {
-  if (placement.location.kind !== "waste" || wasteSteps.length === 0) {
-    return placement;
-  }
-  let current: WasteStep | undefined;
-  for (const step of wasteSteps) {
-    if (step.at <= now) current = step;
-  }
-  return current?.positions.get(placement.id) ?? placement;
+  if (placement.location.kind !== "waste") return placement;
+  return currentWasteStep(now)?.positions.get(placement.id) ?? placement;
 };
+
+// Drawn cards still waiting in the deck show their backs.
+const shownFaceUp = (placement: CardPlacement, now: number): boolean =>
+  placement.card.faceUp &&
+  !(placement.location.kind === "waste" && currentWasteStep(now)?.inDeck.has(placement.id));
 
 const stockOrigin = (): { x: number; y: number } => layout.stock;
 
@@ -320,12 +333,16 @@ const updateMotions = (now: number, dt: number): void => {
     if (now < motion.delayUntil) {
       continue;
     }
-    if (motion.faceUp !== placement.card.faceUp) {
+    const faceUp = shownFaceUp(placement, now);
+    if (motion.faceUp !== faceUp) {
       motion.previousFaceUp = motion.faceUp;
-      motion.faceUp = placement.card.faceUp;
+      motion.faceUp = faceUp;
       motion.flipStartedAt = now;
-    } else if (now - motion.flipStartedAt > motion.flipMs) {
-      motion.flipMs = FLIP_MS;
+      // Cards dealt during a draw flip quickly as they leave the deck.
+      motion.flipMs =
+        placement.location.kind === "waste" && wasteSteps.length > 0
+          ? DRAW_FLIP_MS
+          : FLIP_MS;
     }
     if (isDragged(placement.id)) {
       continue;
