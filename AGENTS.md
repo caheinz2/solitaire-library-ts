@@ -81,7 +81,11 @@ Triage uses the default five-label vocabulary. See `docs/agents/triage-labels.md
 
 This repo uses a single-context domain docs layout. See `docs/agents/domain.md`.
 
+## Front ends
+- `cli/` and `web/` consume `core` only through its public exports.
+- Keep game rules in `core`; front ends handle input, layout, and rendering.
+- `web/` keeps pure logic (`layout.ts`, `moves.ts`) separate from canvas/DOM code so it can be unit tested.
+
 ## Non-goals (for now)
-- UI/visualization
 - Multiplayer/state sync
 - Draw-1 mode
