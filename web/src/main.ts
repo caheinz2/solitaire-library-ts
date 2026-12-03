@@ -258,7 +258,11 @@ function animateDraw(previousWasteLength: number, recycled: boolean): void {
   const deckTop =
     layout.cards.filter((placement) => placement.location.kind === "stock").at(-1) ??
     layout.stock;
-  const start = now + (recycled ? DRAW_SETTLE_MS : 0);
+  // A short draw (the last 1-2 cards of the deck) leaves some old cards
+  // showing, so the old fan slides left to make room before the deal.
+  // A full draw covers the whole old fan, which then just stays put.
+  const shiftFirst = !recycled && oldIds.length > 0 && drawnIds.length < 3;
+  const start = now + (recycled || shiftFirst ? DRAW_SETTLE_MS : 0);
 
   const step = (at: number, dealt: number, settled: boolean): WasteStep => {
     const positions: WasteStep["positions"] = new Map();
@@ -279,9 +283,9 @@ function animateDraw(previousWasteLength: number, recycled: boolean): void {
     return { at, positions, inDeck, sinking: new Set(oldIds) };
   };
 
-  const steps = [step(now, 0, false)];
+  const steps = [step(now, 0, shiftFirst)];
   drawnIds.forEach((_id, index) => {
-    steps.push(step(start + index * DRAW_STAGGER_MS, index + 1, false));
+    steps.push(step(start + index * DRAW_STAGGER_MS, index + 1, shiftFirst));
   });
   const lastDeal = start + (drawnIds.length - 1) * DRAW_STAGGER_MS;
   steps.push(step(lastDeal + DRAW_SETTLE_MS, drawnIds.length, true));
