@@ -12,6 +12,7 @@ import type { BoardView } from "../src/layout";
 const boardOf = (game: Game): BoardView => ({
   stock: game.stock,
   waste: game.waste,
+  wasteFan: game.wasteFan,
   foundations: game.foundations,
   tableau: game.tableau,
 });
@@ -19,6 +20,7 @@ const boardOf = (game: Game): BoardView => ({
 const emptyBoard: BoardView = {
   stock: [],
   waste: [],
+  wasteFan: 0,
   foundations: [
     { suit: null, cards: [] },
     { suit: null, cards: [] },
@@ -37,18 +39,29 @@ describe("computeLayout", () => {
     expect(ids.size).toBe(52);
   });
 
-  it("fans only the last three waste cards", () => {
+  it("fans the latest draw of three", () => {
     const waste: Card[] = (["2", "3", "4", "5"] as const).map((rank) => ({
       rank,
       suit: "clubs",
       faceUp: true,
     }));
-    const layout = computeLayout({ ...emptyBoard, waste });
+    const layout = computeLayout({ ...emptyBoard, waste, wasteFan: 3 });
     const xs = layout.cards.map((placement) => placement.x);
 
     expect(xs[0]).toBe(xs[1]);
     expect(xs[2]! - xs[1]!).toBeGreaterThan(0);
     expect(xs[3]! - xs[2]!).toBe(xs[2]! - xs[1]!);
+  });
+
+  it("stacks played-through draws under a single visible card", () => {
+    const waste: Card[] = (["2", "3", "4"] as const).map((rank) => ({
+      rank,
+      suit: "clubs",
+      faceUp: true,
+    }));
+    const layout = computeLayout({ ...emptyBoard, waste, wasteFan: 1 });
+
+    expect(new Set(layout.cards.map((placement) => placement.x)).size).toBe(1);
   });
 
   it("squeezes a very tall pile to fit above the bottom bar", () => {

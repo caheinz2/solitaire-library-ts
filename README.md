@@ -30,6 +30,7 @@ game.moveTableauToFoundation(0, 1);  // false if illegal (state unchanged)
 game.moveTableauToTableau(3, 5, 2);  // move a 2-card run
 game.undo();                         // revert the last applied move
 game.canUndo; game.isWon;
+game.wasteFan;                       // waste cards fanned out from the latest draw
 game.stock; game.waste; game.foundations; game.tableau; // defensive copies
 ```
 

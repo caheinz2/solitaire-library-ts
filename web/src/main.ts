@@ -8,6 +8,7 @@ import {
   MAX_SCREEN_H,
   SCREEN_H,
   SCREEN_W,
+  cardId,
   computeLayout,
   hitTestCard,
   overlapArea,
@@ -37,14 +38,22 @@ import type { Stats } from "./stats";
 // ---------------------------------------------------------------------------
 // Canvas setup
 
+// The board is drawn at its native low resolution into `buffer`, then copied
+// to the on-screen canvas at full device resolution with nearest-neighbour
+// scaling. Doing the upscale ourselves keeps pixels crisp in every browser,
+// instead of relying on CSS image-rendering support.
 const canvas = document.querySelector<HTMLCanvasElement>("#screen");
 const frame = document.querySelector<HTMLElement>("#frame");
-const ctxOrNull = canvas?.getContext("2d");
-if (!canvas || !frame || !ctxOrNull) {
+const screenCtxOrNull = canvas?.getContext("2d");
+const buffer = document.createElement("canvas");
+const ctxOrNull = buffer.getContext("2d");
+if (!canvas || !frame || !screenCtxOrNull || !ctxOrNull) {
   throw new Error("Missing #screen canvas");
 }
+const screenCtx: CanvasRenderingContext2D = screenCtxOrNull;
 const ctx: CanvasRenderingContext2D = ctxOrNull;
-canvas.width = SCREEN_W;
+buffer.width = SCREEN_W;
+buffer.height = SCREEN_H;
 
 const sprites = createSpriteSheet();
 let screenH = SCREEN_H;
@@ -56,13 +65,12 @@ const fitToWindow = (): void => {
     (SCREEN_W * window.innerHeight) / window.innerWidth,
   );
   const nextH = Math.min(MAX_SCREEN_H, Math.max(SCREEN_H, aspectHeight));
-  if (nextH !== canvas.height) {
+  if (nextH !== screenH) {
     screenH = nextH;
-    canvas.height = screenH;
+    buffer.height = screenH;
     background = buildBackground(screenH);
     relayout();
   }
-  ctx.imageSmoothingEnabled = false;
 
   const fit = Math.min(
     window.innerWidth / SCREEN_W,
@@ -70,8 +78,19 @@ const fitToWindow = (): void => {
   );
   // Whole-number scaling keeps pixels square when there's room for it.
   const scale = fit >= 2 ? Math.floor(fit) : fit;
-  frame.style.width = `${Math.floor(SCREEN_W * scale)}px`;
-  frame.style.height = `${Math.floor(screenH * scale)}px`;
+  const cssW = Math.floor(SCREEN_W * scale);
+  const cssH = Math.floor(screenH * scale);
+  const dpr = window.devicePixelRatio || 1;
+  frame.style.width = `${cssW}px`;
+  frame.style.height = `${cssH}px`;
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  ctx.imageSmoothingEnabled = false;
+  screenCtx.imageSmoothingEnabled = false;
+};
+
+const presentBuffer = (): void => {
+  screenCtx.drawImage(buffer, 0, 0, canvas.width, canvas.height);
 };
 
 // ---------------------------------------------------------------------------
@@ -117,6 +136,7 @@ function readBoard(): BoardView {
   return {
     stock: game.stock,
     waste: game.waste,
+    wasteFan: game.wasteFan,
     foundations: game.foundations,
     tableau: game.tableau,
   };
@@ -150,8 +170,11 @@ const afterMove = (delta: 1 | -1): void => {
 };
 
 const draw = (): void => {
+  const previousWaste = board.waste.map(cardId);
+  const recycled = board.stock.length === 0;
   if (session.game.draw()) {
     afterMove(1);
+    animateDraw(previousWaste, recycled);
   }
 };
 
@@ -189,12 +212,46 @@ type Motion = {
   y: number;
   faceUp: boolean;
   flipStartedAt: number;
+  flipMs: number;
   previousFaceUp: boolean;
   delayUntil: number;
+  // Moves underneath other cards instead of floating above them.
+  sink: boolean;
 };
 
 const motions = new Map<string, Motion>();
 const FLIP_MS = 160;
+const DRAW_STAGGER_MS = 110;
+const DRAW_FLIP_MS = 90;
+const DRAW_SETTLE_MS = 260;
+
+// Drawn cards peel off the stock one at a time and slide over the old fan.
+// The old fan waits until it is covered, then tucks underneath.
+function animateDraw(previousWaste: ReadonlyArray<string>, recycled: boolean): void {
+  const now = performance.now();
+  const drawn = board.waste.slice(board.waste.length - session.game.wasteFan);
+  const start = now + (recycled ? DRAW_SETTLE_MS : 0);
+
+  drawn.forEach((card, index) => {
+    const motion = motions.get(cardId(card));
+    if (motion) {
+      motion.delayUntil = start + index * DRAW_STAGGER_MS;
+      motion.flipMs = DRAW_FLIP_MS;
+    }
+  });
+
+  if (recycled) {
+    return;
+  }
+  const covered = start + (drawn.length - 1) * DRAW_STAGGER_MS + DRAW_SETTLE_MS;
+  for (const id of previousWaste) {
+    const motion = motions.get(id);
+    if (motion) {
+      motion.delayUntil = covered;
+      motion.sink = true;
+    }
+  }
+}
 
 const stockOrigin = (): { x: number; y: number } => layout.stock;
 
@@ -211,7 +268,9 @@ function dealAnimation(): void {
       faceUp: false,
       previousFaceUp: false,
       flipStartedAt: 0,
+      flipMs: FLIP_MS,
       delayUntil: isTableau ? now + 120 + order * 28 : now,
+      sink: false,
     });
     if (isTableau) {
       order += 1;
@@ -230,7 +289,9 @@ const updateMotions = (now: number, dt: number): void => {
         faceUp: placement.card.faceUp,
         previousFaceUp: placement.card.faceUp,
         flipStartedAt: 0,
+        flipMs: FLIP_MS,
         delayUntil: 0,
+        sink: false,
       };
       motions.set(placement.id, motion);
     }
@@ -241,6 +302,8 @@ const updateMotions = (now: number, dt: number): void => {
       motion.previousFaceUp = motion.faceUp;
       motion.faceUp = placement.card.faceUp;
       motion.flipStartedAt = now;
+    } else if (now - motion.flipStartedAt > motion.flipMs) {
+      motion.flipMs = FLIP_MS;
     }
     if (isDragged(placement.id)) {
       continue;
@@ -249,6 +312,9 @@ const updateMotions = (now: number, dt: number): void => {
     motion.y += (placement.y - motion.y) * ease;
     if (Math.abs(placement.x - motion.x) < 0.4) motion.x = placement.x;
     if (Math.abs(placement.y - motion.y) < 0.4) motion.y = placement.y;
+    if (motion.x === placement.x && motion.y === placement.y) {
+      motion.sink = false;
+    }
   }
 };
 
@@ -260,7 +326,9 @@ const isFloating = (placement: CardPlacement): boolean => {
   const motion = motions.get(placement.id);
   return (
     isDragged(placement.id) ||
-    (!!motion && (motion.x !== placement.x || motion.y !== placement.y))
+    (!!motion &&
+      !motion.sink &&
+      (motion.x !== placement.x || motion.y !== placement.y))
   );
 };
 
@@ -544,22 +612,26 @@ const drawCard = (placement: CardPlacement, now: number, floating: boolean): voi
   const x = Math.round(motion.x) + shakeOffset(placement.id, now);
   const y = Math.round(motion.y);
 
+  const flipProgress = (now - motion.flipStartedAt) / motion.flipMs;
+  const flipping = flipProgress < 1;
+  const faceUp = flipping && flipProgress < 0.5 ? motion.previousFaceUp : motion.faceUp;
+  // A flipping card narrows to its edge; its shadow narrows with it.
+  const width = flipping
+    ? Math.max(1, Math.round(CARD_W * Math.abs(1 - 2 * flipProgress)))
+    : CARD_W;
+  const left = x + Math.round((CARD_W - width) / 2);
+
   if (floating) {
     ctx.fillStyle = PALETTE.shadow;
-    ctx.fillRect(x + 2, y + 3, CARD_W, CARD_H);
+    ctx.fillRect(left + 2, y + 3, width, CARD_H);
   }
-
-  const flipProgress = (now - motion.flipStartedAt) / FLIP_MS;
-  if (flipProgress < 1) {
-    const showNew = flipProgress >= 0.5;
-    const faceUp = showNew ? motion.faceUp : motion.previousFaceUp;
-    const width = Math.max(1, Math.round(CARD_W * Math.abs(1 - 2 * flipProgress)));
-    const sprite = faceUp ? sprites.face(placement.card) : sprites.back;
-    ctx.drawImage(sprite, x + Math.round((CARD_W - width) / 2), y, width, CARD_H);
-    return;
-  }
-
-  ctx.drawImage(motion.faceUp ? sprites.face(placement.card) : sprites.back, x, y);
+  ctx.drawImage(
+    faceUp ? sprites.face(placement.card) : sprites.back,
+    left,
+    y,
+    width,
+    CARD_H,
+  );
 };
 
 const drawSlots = (): void => {
@@ -695,6 +767,7 @@ const tick = (now: number): void => {
   updateMotions(now, dt);
   updateParticles(dt);
   render(now);
+  presentBuffer();
   requestAnimationFrame(tick);
 };
 

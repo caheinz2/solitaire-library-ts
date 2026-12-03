@@ -1,9 +1,29 @@
 import type { Card, Rank, Suit } from "@caheinz2/solitaire-core";
 import { CARD_H, CARD_W } from "./layout";
 import { PALETTE } from "./palette";
-import { drawText, textWidth } from "./pixel-font";
+import { drawText } from "./pixel-font";
 
 type Bitmap = ReadonlyArray<string>;
+
+// Bold 5x7 rank glyphs for the card index (much easier to read than 3x5).
+const RANK_GLYPHS: Readonly<Record<Rank, Bitmap>> = {
+  A: [".111.", "11.11", "11.11", "11111", "11.11", "11.11", "11.11"],
+  "2": ["1111.", "...11", "...11", ".111.", "11...", "11...", "11111"],
+  "3": ["1111.", "...11", "...11", ".111.", "...11", "...11", "1111."],
+  "4": ["11.11", "11.11", "11.11", "11111", "...11", "...11", "...11"],
+  "5": ["11111", "11...", "1111.", "...11", "...11", "...11", "1111."],
+  "6": [".111.", "11...", "11...", "1111.", "11.11", "11.11", ".111."],
+  "7": ["11111", "...11", "..11.", "..11.", ".11..", ".11..", ".11.."],
+  "8": [".111.", "11.11", "11.11", ".111.", "11.11", "11.11", ".111."],
+  "9": [".111.", "11.11", "11.11", ".1111", "...11", "...11", ".111."],
+  "10": [
+    "11..111.", "11.11.11", "11.11.11", "11.11.11",
+    "11.11.11", "11.11.11", "11..111.",
+  ],
+  J: ["..111", "...11", "...11", "...11", "...11", "11.11", ".111."],
+  Q: [".111.", "11.11", "11.11", "11.11", "11.11", ".111.", "...11"],
+  K: ["11.11", "11.11", "1111.", "111..", "1111.", "11.11", "11.11"],
+};
 
 const SMALL_SUITS: Readonly<Record<Suit, Bitmap>> = {
   hearts: [".1.1.", "11111", "11111", ".111.", "..1.."],
@@ -141,24 +161,16 @@ const buildFace = (card: Card): HTMLCanvasElement => {
   const color = suitColor(card.suit);
   drawCardBody(ctx, PALETTE.cardFace, PALETTE.cardShade);
 
-  // Corner index: rank then suit, readable in both stack directions.
-  drawText(ctx, card.rank, 2, 2, color);
-  const suitX = 2 + textWidth(card.rank) + 1;
-  drawBitmap(ctx, SMALL_SUITS[card.suit], suitX, 2, { "1": color });
-
-  const rankW = textWidth(card.rank);
-  drawText(ctx, card.rank, CARD_W - 3 - rankW, CARD_H - 8, color);
-  drawBitmap(
-    ctx,
-    SMALL_SUITS[card.suit],
-    CARD_W - 3 - rankW - 6,
-    CARD_H - 8,
-    { "1": color },
-  );
+  // Corner index: rank then suit, readable in both stack directions
+  // (the top strip shows in a tableau column, the left strip in the fan).
+  const rankGlyph = RANK_GLYPHS[card.rank];
+  drawBitmap(ctx, rankGlyph, 2, 2, { "1": color });
+  const suitX = 2 + (rankGlyph[0]?.length ?? 5) + 1;
+  drawBitmap(ctx, SMALL_SUITS[card.suit], suitX, 3, { "1": color });
 
   const court = COURT[card.rank];
   if (court) {
-    drawBitmap(ctx, court, 8, 10, {
+    drawBitmap(ctx, court, 8, 15, {
       s: color,
       g: PALETTE.gold,
       f: PALETTE.skin,
@@ -167,9 +179,9 @@ const buildFace = (card: Card): HTMLCanvasElement => {
       w: PALETTE.white,
     });
   } else if (card.rank === "A") {
-    drawBitmap(ctx, BIG_SUITS[card.suit], 5, 10, { "1": color }, 2);
+    drawBitmap(ctx, BIG_SUITS[card.suit], 6, 13, { "1": color }, 2);
   } else {
-    drawBitmap(ctx, BIG_SUITS[card.suit], 9, 14, { "1": color });
+    drawBitmap(ctx, BIG_SUITS[card.suit], 9, 18, { "1": color });
   }
 
   return canvas;

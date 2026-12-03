@@ -21,11 +21,11 @@ export const SCREEN_W = MARGIN * 2 + CARD_W * 7 + GAP * 6;
 // Minimum logical height; taller screens (phones) get a taller board.
 export const SCREEN_H = 252;
 export const MAX_SCREEN_H = 480;
-const FACE_UP_OFFSET = 9;
+const FACE_UP_OFFSET = 11;
 const FACE_DOWN_OFFSET = 4;
-const MIN_FACE_UP_OFFSET = 6;
+const MIN_FACE_UP_OFFSET = 10;
 const MIN_FACE_DOWN_OFFSET = 2;
-export const WASTE_FAN = 15;
+export const WASTE_FAN = 17;
 
 const FOUNDATION_INDICES: ReadonlyArray<FoundationIndex> = [0, 1, 2, 3];
 const TABLEAU_INDICES: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
@@ -33,6 +33,7 @@ const TABLEAU_INDICES: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
 export type BoardView = Readonly<{
   stock: Stock;
   waste: Waste;
+  wasteFan: number;
   foundations: Foundations;
   tableau: Tableau;
 }>;
@@ -122,7 +123,8 @@ export const computeLayout = (
     });
   });
 
-  const fanStart = Math.max(0, board.waste.length - 3);
+  const fanSize = Math.min(3, Math.max(1, board.wasteFan));
+  const fanStart = Math.max(0, board.waste.length - fanSize);
   board.waste.forEach((card, index) => {
     cards.push({
       id: cardId(card),
