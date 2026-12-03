@@ -8,6 +8,7 @@ export const PALETTE = {
   slotDim: "#2f4352",
   cardFace: "#efe4cc",
   cardShade: "#d6c7a8",
+  jewel: "#8cc8ec",
   outline: "#1a1420",
   red: "#b8323f",
   black: "#1f1a26",

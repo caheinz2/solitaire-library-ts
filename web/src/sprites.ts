@@ -40,12 +40,12 @@ const BIG_SUITS: Readonly<Record<Suit, Bitmap>> = {
 };
 
 // Tiny court portraits. s = suit color, g = gold, f = skin, d = dark,
-// h = hair, w = white.
+// h = hair, w = white, j = jewel.
 const COURT: Readonly<Partial<Record<Rank, Bitmap>>> = {
   K: [
     "g..g.g..g",
     "ggggggggg",
-    ".ggggggg.",
+    ".ggjgjgg.",
     ".fffffff.",
     ".ffdfdff.",
     ".fffffff.",
@@ -59,7 +59,7 @@ const COURT: Readonly<Partial<Record<Rank, Bitmap>>> = {
   ],
   Q: [
     "...ggg...",
-    "..gdgdg..",
+    "..gjgjg..",
     ".hhhhhhh.",
     "hhfffffhh",
     "hhfdffdhh",
@@ -177,6 +177,7 @@ const buildFace = (card: Card): HTMLCanvasElement => {
       d: PALETTE.outline,
       h: PALETTE.hair,
       w: PALETTE.white,
+      j: PALETTE.jewel,
     });
   } else if (card.rank === "A") {
     drawBitmap(ctx, BIG_SUITS[card.suit], 6, 13, { "1": color }, 2);
