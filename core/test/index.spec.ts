@@ -4,7 +4,14 @@ import {
   assertConservedUniqueDeck,
 } from "./test-assertions.js";
 import { getStateSnapshot } from "./test-selectors.js";
-import { createSequenceRng } from "./test-setup.js";
+import {
+  createCard,
+  createFoundation,
+  createFoundations,
+  createGameWithState,
+  createSequenceRng,
+  createTableau,
+} from "./test-setup.js";
 
 describe("Game.create", () => {
   it("initializes tableau, stock, waste, and foundations with correct sizes", () => {
@@ -114,5 +121,33 @@ describe("Game debug helpers", () => {
     const parsedState = JSON.parse(debugOutput);
 
     expect(parsedState).toEqual(getStateSnapshot(game));
+  });
+});
+
+describe("Game.isWon", () => {
+  it("becomes true when the last card reaches the foundations", () => {
+    const suits = ["clubs", "diamonds", "hearts", "spades"] as const;
+    const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
+    const foundations = createFoundations(
+      Object.fromEntries(
+        suits.map((suit, index) => [
+          index,
+          createFoundation(
+            suit,
+            ranks
+              .slice(0, suit === "spades" ? 12 : 13)
+              .map((rank) => createCard(rank, suit)),
+          ),
+        ]),
+      ),
+    );
+    const game = createGameWithState({
+      foundations,
+      tableau: createTableau({ 0: [createCard("K", "spades")] }),
+    });
+
+    expect(game.isWon).toBe(false);
+    expect(game.moveTableauToFoundation(0, 3)).toBe(true);
+    expect(game.isWon).toBe(true);
   });
 });

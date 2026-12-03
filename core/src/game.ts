@@ -15,11 +15,14 @@ import { moveTableauCardToFoundation } from "./moves/move-tableau-to-foundation.
 import { moveTableauCardsToTableau } from "./moves/move-tableau-to-tableau.js";
 import { moveWasteCardToFoundation } from "./moves/move-waste-to-foundation.js";
 import { moveWasteCardToTableau } from "./moves/move-waste-to-tableau.js";
-import {
-  areFoundationsComplete,
-  copyFoundation,
-} from "./utils/foundation-ops.js";
+import { areFoundationsComplete } from "./utils/foundation-ops.js";
 import { copyStack } from "./utils/stack-ops.js";
+import {
+  areStatesEqual,
+  copyFoundations,
+  copyState,
+  copyTableau,
+} from "./utils/state-ops.js";
 
 export type CreateGameOptions = Readonly<{
   rng?: () => number;
@@ -27,6 +30,7 @@ export type CreateGameOptions = Readonly<{
 
 export class Game {
   private gameState: GameState;
+  private readonly history: GameState[] = [];
 
   private constructor(state: GameState) {
     this.gameState = state;
@@ -50,33 +54,32 @@ export class Game {
   }
 
   public get foundations(): Foundations {
-    const [first, second, third, fourth] = this.gameState.foundations;
-
-    return [
-      copyFoundation(first),
-      copyFoundation(second),
-      copyFoundation(third),
-      copyFoundation(fourth),
-    ];
+    return copyFoundations(this.gameState.foundations);
   }
 
   public get tableau(): Tableau {
-    const [first, second, third, fourth, fifth, sixth, seventh] =
-      this.gameState.tableau;
-
-    return [
-      copyStack(first),
-      copyStack(second),
-      copyStack(third),
-      copyStack(fourth),
-      copyStack(fifth),
-      copyStack(sixth),
-      copyStack(seventh),
-    ];
+    return copyTableau(this.gameState.tableau);
   }
 
   public get isWon(): boolean {
     return areFoundationsComplete(this.gameState.foundations);
+  }
+
+  // True when there is at least one applied move that undo() can revert.
+  public get canUndo(): boolean {
+    return this.history.length > 0;
+  }
+
+  // Reverts the most recent successful move. Returns false if there is none.
+  public undo(): boolean {
+    const previousState = this.history.pop();
+
+    if (!previousState) {
+      return false;
+    }
+
+    this.gameState = previousState;
+    return true;
   }
 
   public debugString(): string {
@@ -92,57 +95,70 @@ export class Game {
     );
   }
 
-  // Draws 3 cards from stock to waste.
-  public draw(): Game {
-    this.gameState = drawCards(this.gameState);
-    return this;
+  // Draws 3 cards from stock to waste, recycling the waste when stock is empty.
+  // Every move method returns true if the move was applied, false if it was
+  // illegal (in which case state is unchanged).
+  public draw(): boolean {
+    return this.applyMove((state) => drawCards(state));
   }
 
   // Moves the top waste card to a tableau pile.
-  public moveWasteToTableau(tableauIndex: TableauIndex): Game {
-    this.gameState = moveWasteCardToTableau(this.gameState, tableauIndex);
-    return this;
+  public moveWasteToTableau(tableauIndex: TableauIndex): boolean {
+    return this.applyMove((state) =>
+      moveWasteCardToTableau(state, tableauIndex),
+    );
   }
 
   // Moves the top waste card to a foundation pile.
-  public moveWasteToFoundation(foundationIndex: FoundationIndex): Game {
-    this.gameState = moveWasteCardToFoundation(this.gameState, foundationIndex);
-    return this;
+  public moveWasteToFoundation(foundationIndex: FoundationIndex): boolean {
+    return this.applyMove((state) =>
+      moveWasteCardToFoundation(state, foundationIndex),
+    );
   }
 
   // Moves the top foundation card to a tableau pile.
   public moveFoundationToTableau(
     foundationIndex: FoundationIndex,
     tableauIndex: TableauIndex,
-  ): Game {
-    this.gameState = moveFoundationCardToTableau(
-      this.gameState,
-      foundationIndex,
-      tableauIndex,
+  ): boolean {
+    return this.applyMove((state) =>
+      moveFoundationCardToTableau(state, foundationIndex, tableauIndex),
     );
-    return this;
   }
 
-  // Moves the top card from one tableau pile to another.
+  // Moves the top `count` face-up cards from one tableau pile to another.
   public moveTableauToTableau(
     from: TableauIndex,
     to: TableauIndex,
     count = 1,
-  ): Game {
-    this.gameState = moveTableauCardsToTableau(this.gameState, from, to, count);
-    return this;
+  ): boolean {
+    return this.applyMove((state) =>
+      moveTableauCardsToTableau(state, from, to, count),
+    );
   }
 
   // Moves the top card from a tableau pile to a foundation pile.
   public moveTableauToFoundation(
     tableauIndex: TableauIndex,
     foundationIndex: FoundationIndex,
-  ): Game {
-    this.gameState = moveTableauCardToFoundation(
-      this.gameState,
-      tableauIndex,
-      foundationIndex,
+  ): boolean {
+    return this.applyMove((state) =>
+      moveTableauCardToFoundation(state, tableauIndex, foundationIndex),
     );
-    return this;
+  }
+
+  // Runs a move against a copy of the state. Invalid moves leave the state
+  // untouched and record no history, so every history entry is undoable.
+  private applyMove(move: (state: GameState) => GameState): boolean {
+    const previousState = copyState(this.gameState);
+    const nextState = move(copyState(this.gameState));
+
+    if (areStatesEqual(previousState, nextState)) {
+      return false;
+    }
+
+    this.history.push(previousState);
+    this.gameState = nextState;
+    return true;
   }
 }
