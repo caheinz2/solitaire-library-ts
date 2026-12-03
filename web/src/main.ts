@@ -223,47 +223,68 @@ const DRAW_STAGGER_MS = 110;
 const DRAW_FLIP_MS = 90;
 const DRAW_SETTLE_MS = 260;
 
-// Drawn cards come off the stock one at a time, like a conveyor: each one
-// lands in the top slot of the fan and pushes the others down a slot, with
-// the oldest sliding under. Each step is a snapshot of where every waste
-// card sits at that moment; drawn cards not yet dealt wait face down on the
-// stock. On a recycle, the drawn cards come from the bottom of the old
-// waste, so they first travel back to the stock with everything else.
+// Drawn cards are dealt off the deck one at a time, filling the fan left
+// to right: each goes straight to its final slot, next to the deck first.
+// The old fan holds still underneath until the new cards have landed, then
+// tucks under them. Drawn cards not yet dealt wait face down on the stock.
+// On a recycle, the drawn cards come from the bottom of the old waste, so
+// they first travel back to the stock with everything else.
 type WasteStep = {
   at: number;
   positions: Map<string, { x: number; y: number }>;
   inDeck: Set<string>;
+  // Old fan cards: they stay under the new ones for the whole draw.
+  sinking: Set<string>;
 };
 let wasteSteps: WasteStep[] = [];
 
-const wasteStep = (at: number, dealt: number, baseLength: number): WasteStep => {
+const wastePositions = (waste: BoardView["waste"]): WasteStep["positions"] => {
   const positions: WasteStep["positions"] = new Map();
-  const inDeck = new Set<string>();
-  const shown = board.waste.slice(0, baseLength + dealt);
-  for (const placement of computeLayout({ ...board, waste: shown }, screenH).cards) {
+  for (const placement of computeLayout({ ...board, waste }, screenH).cards) {
     if (placement.location.kind === "waste") {
       positions.set(placement.id, { x: placement.x, y: placement.y });
     }
   }
-  const deckTop = layout.cards.filter((placement) => placement.location.kind === "stock").at(-1) ?? layout.stock;
-  for (const card of board.waste.slice(baseLength + dealt)) {
-    const id = cardId(card);
-    inDeck.add(id);
-    positions.set(id, { x: deckTop.x, y: deckTop.y });
-  }
-  return { at, positions, inDeck };
+  return positions;
 };
 
 function animateDraw(previousWasteLength: number, recycled: boolean): void {
   const now = performance.now();
   const baseLength = recycled ? 0 : previousWasteLength;
-  const drawnCount = board.waste.length - baseLength;
+  const oldIds = board.waste.slice(0, baseLength).map(cardId);
+  const drawnIds = board.waste.slice(baseLength).map(cardId);
+  const oldPositions = wastePositions(board.waste.slice(0, baseLength));
+  const finalPositions = wastePositions(board.waste);
+  const deckTop =
+    layout.cards.filter((placement) => placement.location.kind === "stock").at(-1) ??
+    layout.stock;
   const start = now + (recycled ? DRAW_SETTLE_MS : 0);
-  const steps = [wasteStep(now, 0, baseLength)];
 
-  for (let dealt = 1; dealt <= drawnCount; dealt += 1) {
-    steps.push(wasteStep(start + (dealt - 1) * DRAW_STAGGER_MS, dealt, baseLength));
-  }
+  const step = (at: number, dealt: number, settled: boolean): WasteStep => {
+    const positions: WasteStep["positions"] = new Map();
+    const inDeck = new Set<string>();
+    for (const id of oldIds) {
+      const position = (settled ? finalPositions : oldPositions).get(id);
+      if (position) positions.set(id, position);
+    }
+    drawnIds.forEach((id, index) => {
+      const position = index < dealt ? finalPositions.get(id) : undefined;
+      if (position) {
+        positions.set(id, position);
+      } else {
+        inDeck.add(id);
+        positions.set(id, { x: deckTop.x, y: deckTop.y });
+      }
+    });
+    return { at, positions, inDeck, sinking: new Set(oldIds) };
+  };
+
+  const steps = [step(now, 0, false)];
+  drawnIds.forEach((_id, index) => {
+    steps.push(step(start + index * DRAW_STAGGER_MS, index + 1, false));
+  });
+  const lastDeal = start + (drawnIds.length - 1) * DRAW_STAGGER_MS;
+  steps.push(step(lastDeal + DRAW_SETTLE_MS, drawnIds.length, true));
   wasteSteps = steps;
 }
 
@@ -362,9 +383,13 @@ const updateMotions = (now: number, dt: number): void => {
 const isDragged = (id: string): boolean =>
   drag !== null && drag.active && drag.ids.has(id);
 
-// Cards being dragged or still easing into place draw above settled cards.
+// Cards being dragged or still easing into place draw above settled cards,
+// except old waste cards tucking under a freshly dealt fan.
 const isFloating = (placement: CardPlacement): boolean => {
   const motion = motions.get(placement.id);
+  if (currentWasteStep(performance.now())?.sinking.has(placement.id)) {
+    return false;
+  }
   return (
     isDragged(placement.id) ||
     (!!motion && (motion.x !== placement.x || motion.y !== placement.y))
