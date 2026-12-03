@@ -703,6 +703,12 @@ canvas.addEventListener("pointerup", (event) => {
 canvas.addEventListener("pointercancel", (event) => {
   if (drag?.pointerId === event.pointerId) endDrag(true);
 });
+// Safety net: if the browser drops the capture without a pointerup, clear the
+// drag so later presses aren't ignored. (After a normal pointerup, drag is
+// already null and this does nothing.)
+canvas.addEventListener("lostpointercapture", (event) => {
+  if (drag?.pointerId === event.pointerId) endDrag(true);
+});
 
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
