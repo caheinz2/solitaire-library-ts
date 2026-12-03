@@ -16,7 +16,6 @@ const createGame = (): jest.Mocked<GameCommands> & PlayableGame => ({
   moveFoundationToTableau: jest.fn(() => true),
   isWon: false,
   canUndo: false,
-  wasteFan: 0,
   stock: [{ rank: "A", suit: "clubs", faceUp: false }],
   waste: [],
   foundations: [

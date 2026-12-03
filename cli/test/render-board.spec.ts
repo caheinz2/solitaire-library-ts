@@ -87,7 +87,7 @@ describe("renderBoard", () => {
     expect(output).toContain(">KH<");
   });
 
-  it("fans the latest draw with the top card marked", () => {
+  it("fans the last three waste cards with the top card marked", () => {
     const board: BoardView = {
       stockCount: 0,
       waste: [
@@ -154,26 +154,5 @@ describe("renderBoard", () => {
     const output = renderBoard(board, { color: true });
 
     expect(output).toContain("\x1b[31m7H\x1b[0m        8S");
-  });
-
-  it("fans only what is left of the latest draw", () => {
-    const board: BoardView = {
-      stockCount: 0,
-      waste: [
-        { rank: "2", suit: "clubs", faceUp: true },
-        { rank: "3", suit: "clubs", faceUp: true },
-        { rank: "4", suit: "clubs", faceUp: true },
-      ],
-      wasteFan: 1,
-      foundations: [
-        { suit: null, cards: [] },
-        { suit: null, cards: [] },
-        { suit: null, cards: [] },
-        { suit: null, cards: [] },
-      ],
-      tableau: [[], [], [], [], [], [], []],
-    };
-
-    expect(renderBoard(board)).toContain("Waste: 4C (3)");
   });
 });

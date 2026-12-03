@@ -33,7 +33,6 @@ const TABLEAU_INDICES: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
 export type BoardView = Readonly<{
   stock: Stock;
   waste: Waste;
-  wasteFan: number;
   foundations: Foundations;
   tableau: Tableau;
 }>;
@@ -123,8 +122,8 @@ export const computeLayout = (
     });
   });
 
-  const fanSize = Math.min(3, Math.max(1, board.wasteFan));
-  const fanStart = Math.max(0, board.waste.length - fanSize);
+  // The fan always shows the last three waste cards.
+  const fanStart = Math.max(0, board.waste.length - 3);
   board.waste.forEach((card, index) => {
     cards.push({
       id: cardId(card),

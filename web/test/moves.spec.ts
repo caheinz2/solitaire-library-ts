@@ -16,7 +16,6 @@ const card = (rank: Card["rank"], suit: Card["suit"], faceUp = true): Card => ({
 const emptyBoard: BoardView = {
   stock: [],
   waste: [],
-  wasteFan: 0,
   foundations: [
     { suit: null, cards: [] },
     { suit: null, cards: [] },
@@ -119,7 +118,7 @@ describe("tryTargets with a real game", () => {
   it("applies the first legal target and reports it", () => {
     const game = Game.create({ rng: () => 0.5 });
     game.draw();
-    const board: BoardView = { stock: game.stock, waste: game.waste, wasteFan: game.wasteFan, foundations: game.foundations, tableau: game.tableau };
+    const board: BoardView = { stock: game.stock, waste: game.waste, foundations: game.foundations, tableau: game.tableau };
     const result = tryTargets(game, { kind: "waste" }, smartTargets({ kind: "waste" }, board));
 
     // Either it found a legal home, or nothing changed.

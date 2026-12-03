@@ -95,7 +95,6 @@ export const createGameWithState = (state: Partial<GameState>): Game => {
   return createGameFromState({
     stock: [],
     waste: [],
-    wasteFan: 0,
     foundations: createEmptyFoundations(),
     tableau: createEmptyTableau(),
     ...state,

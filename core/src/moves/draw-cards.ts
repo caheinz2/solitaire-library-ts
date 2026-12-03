@@ -33,7 +33,6 @@ const drawFromStock = (state: GameState) => {
     addCardToTop(state.waste, drawnCard);
   }
 
-  state.wasteFan = cardsToDraw;
   return state;
 };
 

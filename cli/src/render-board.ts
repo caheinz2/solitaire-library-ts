@@ -56,17 +56,15 @@ const renderStock = (
   return `Stock: ${markCursor(stock, options.cursor?.kind === "stock")} ${stockCount}`;
 };
 
-// Shows what is left of the latest draw (the draw-3 fan); only the top one
+// Shows up to the last three waste cards (the draw-3 fan); only the top one
 // is playable, so the cursor and selection markers wrap just that card.
 const renderWaste = (
   waste: Waste,
-  wasteFan: number,
   options: RenderOptions,
 ): string => {
   const color = options.color ?? false;
-  const fanSize = Math.min(3, Math.max(1, wasteFan));
   const fannedCards = waste
-    .slice(Math.max(0, waste.length - fanSize), -1)
+    .slice(Math.max(0, waste.length - 3), -1)
     .map((card) => renderCard(card, color));
   const wasteCard = markCursor(
     markSelection(
@@ -168,7 +166,6 @@ export const renderBoard = (
   [
     `${renderStock(board.stockCount, options)}   ${renderWaste(
       board.waste,
-      board.wasteFan ?? 3,
       options,
     )}   ${renderFoundations(
       board.foundations,
