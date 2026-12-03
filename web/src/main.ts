@@ -1,0 +1,713 @@
+import { Game } from "@caheinz2/solitaire-core";
+import { buildBackground } from "./background";
+import {
+  BAR_H,
+  CARD_H,
+  CARD_W,
+  HUD_H,
+  MAX_SCREEN_H,
+  SCREEN_H,
+  SCREEN_W,
+  computeLayout,
+  hitTestCard,
+  overlapArea,
+  pointInRect,
+} from "./layout";
+import type { BoardView, CardPlacement, Layout, Rect } from "./layout";
+import {
+  autoFinishStep,
+  canAutoFinish,
+  smartTargets,
+  sourceForLocation,
+  tryTargets,
+} from "./moves";
+import type { MoveSource, MoveTarget } from "./moves";
+import { PALETTE } from "./palette";
+import { drawText, textWidth } from "./pixel-font";
+import { mulberry32, randomSeed } from "./rng";
+import { createSpriteSheet } from "./sprites";
+import {
+  formatTime,
+  loadStats,
+  recordGameStarted,
+  recordWin,
+} from "./stats";
+import type { Stats } from "./stats";
+
+// ---------------------------------------------------------------------------
+// Canvas setup
+
+const canvas = document.querySelector<HTMLCanvasElement>("#screen");
+const frame = document.querySelector<HTMLElement>("#frame");
+const ctxOrNull = canvas?.getContext("2d");
+if (!canvas || !frame || !ctxOrNull) {
+  throw new Error("Missing #screen canvas");
+}
+const ctx: CanvasRenderingContext2D = ctxOrNull;
+canvas.width = SCREEN_W;
+
+const sprites = createSpriteSheet();
+let screenH = SCREEN_H;
+let background = buildBackground(screenH);
+
+// Portrait screens get a taller logical board instead of letterboxing.
+const fitToWindow = (): void => {
+  const aspectHeight = Math.round(
+    (SCREEN_W * window.innerHeight) / window.innerWidth,
+  );
+  const nextH = Math.min(MAX_SCREEN_H, Math.max(SCREEN_H, aspectHeight));
+  if (nextH !== canvas.height) {
+    screenH = nextH;
+    canvas.height = screenH;
+    background = buildBackground(screenH);
+    relayout();
+  }
+  ctx.imageSmoothingEnabled = false;
+
+  const fit = Math.min(
+    window.innerWidth / SCREEN_W,
+    window.innerHeight / screenH,
+  );
+  // Whole-number scaling keeps pixels square when there's room for it.
+  const scale = fit >= 2 ? Math.floor(fit) : fit;
+  frame.style.width = `${Math.floor(SCREEN_W * scale)}px`;
+  frame.style.height = `${Math.floor(screenH * scale)}px`;
+};
+
+// ---------------------------------------------------------------------------
+// Game session
+
+type Session = {
+  game: Game;
+  seed: number;
+  moves: number;
+  startedAt: number | null;
+  finishedSeconds: number | null;
+  autoFinishing: boolean;
+};
+
+let stats: Stats = loadStats();
+let session: Session = createSession(seedFromHash() ?? randomSeed());
+let board: BoardView = readBoard();
+let layout: Layout = computeLayout(board, screenH);
+
+function createSession(seed: number): Session {
+  history.replaceState(null, "", `#${seed}`);
+  return {
+    game: Game.create({ rng: mulberry32(seed) }),
+    seed,
+    moves: 0,
+    startedAt: null,
+    finishedSeconds: null,
+    autoFinishing: false,
+  };
+}
+
+function seedFromHash(): number | null {
+  const seed = Number.parseInt(location.hash.slice(1), 10);
+  return Number.isInteger(seed) && seed > 0 ? seed : null;
+}
+
+function relayout(): void {
+  layout = computeLayout(board, screenH);
+}
+
+function readBoard(): BoardView {
+  const { game } = session;
+  return {
+    stock: game.stock,
+    waste: game.waste,
+    foundations: game.foundations,
+    tableau: game.tableau,
+  };
+}
+
+const elapsedSeconds = (): number => {
+  if (session.finishedSeconds !== null) {
+    return session.finishedSeconds;
+  }
+  return session.startedAt === null
+    ? 0
+    : Math.floor((performance.now() - session.startedAt) / 1000);
+};
+
+// Called after every successful game action.
+const afterMove = (delta: 1 | -1): void => {
+  if (session.startedAt === null) {
+    session.startedAt = performance.now();
+    stats = recordGameStarted(stats);
+  }
+  session.moves = Math.max(0, session.moves + delta);
+  board = readBoard();
+  layout = computeLayout(board, screenH);
+
+  if (session.game.isWon && session.finishedSeconds === null) {
+    session.finishedSeconds = elapsedSeconds();
+    session.autoFinishing = false;
+    stats = recordWin(stats, session.finishedSeconds);
+    startConfetti();
+  }
+};
+
+const draw = (): void => {
+  if (session.game.draw()) {
+    afterMove(1);
+  }
+};
+
+const undo = (): void => {
+  session.autoFinishing = false;
+  if (session.game.undo()) {
+    if (session.finishedSeconds !== null) {
+      session.finishedSeconds = null;
+      confetti.length = 0;
+    }
+    afterMove(-1);
+  }
+};
+
+const newGame = (seed = randomSeed()): void => {
+  session = createSession(seed);
+  board = readBoard();
+  layout = computeLayout(board, screenH);
+  confetti.length = 0;
+  dealAnimation();
+};
+
+const startAutoFinish = (): void => {
+  if (canAutoFinish(board)) {
+    session.autoFinishing = true;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Card motion: every card eases toward its layout position, so moves, undo,
+// draws and deals all animate the same way.
+
+type Motion = {
+  x: number;
+  y: number;
+  faceUp: boolean;
+  flipStartedAt: number;
+  previousFaceUp: boolean;
+  delayUntil: number;
+};
+
+const motions = new Map<string, Motion>();
+const FLIP_MS = 160;
+
+const stockOrigin = (): { x: number; y: number } => layout.stock;
+
+function dealAnimation(): void {
+  const now = performance.now();
+  motions.clear();
+  let order = 0;
+  for (const placement of layout.cards) {
+    const origin = stockOrigin();
+    const isTableau = placement.location.kind === "tableau";
+    motions.set(placement.id, {
+      x: origin.x,
+      y: origin.y,
+      faceUp: false,
+      previousFaceUp: false,
+      flipStartedAt: 0,
+      delayUntil: isTableau ? now + 120 + order * 28 : now,
+    });
+    if (isTableau) {
+      order += 1;
+    }
+  }
+}
+
+const updateMotions = (now: number, dt: number): void => {
+  const ease = 1 - Math.pow(0.7, dt / 16.7);
+  for (const placement of layout.cards) {
+    let motion = motions.get(placement.id);
+    if (!motion) {
+      motion = {
+        x: placement.x,
+        y: placement.y,
+        faceUp: placement.card.faceUp,
+        previousFaceUp: placement.card.faceUp,
+        flipStartedAt: 0,
+        delayUntil: 0,
+      };
+      motions.set(placement.id, motion);
+    }
+    if (now < motion.delayUntil) {
+      continue;
+    }
+    if (motion.faceUp !== placement.card.faceUp) {
+      motion.previousFaceUp = motion.faceUp;
+      motion.faceUp = placement.card.faceUp;
+      motion.flipStartedAt = now;
+    }
+    if (isDragged(placement.id)) {
+      continue;
+    }
+    motion.x += (placement.x - motion.x) * ease;
+    motion.y += (placement.y - motion.y) * ease;
+    if (Math.abs(placement.x - motion.x) < 0.4) motion.x = placement.x;
+    if (Math.abs(placement.y - motion.y) < 0.4) motion.y = placement.y;
+  }
+};
+
+const isDragged = (id: string): boolean =>
+  drag !== null && drag.active && drag.ids.has(id);
+
+// Cards being dragged or still easing into place draw above settled cards.
+const isFloating = (placement: CardPlacement): boolean => {
+  const motion = motions.get(placement.id);
+  return (
+    isDragged(placement.id) ||
+    (!!motion && (motion.x !== placement.x || motion.y !== placement.y))
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shake feedback for taps that lead nowhere.
+
+let shake: { ids: Set<string>; until: number } | null = null;
+
+const shakeCards = (ids: ReadonlyArray<string>): void => {
+  shake = { ids: new Set(ids), until: performance.now() + 260 };
+};
+
+const shakeOffset = (id: string, now: number): number => {
+  if (!shake || now > shake.until || !shake.ids.has(id)) {
+    return 0;
+  }
+  return Math.round(Math.sin((shake.until - now) / 22) * 2);
+};
+
+// ---------------------------------------------------------------------------
+// Ambient dust and win confetti
+
+type Particle = { x: number; y: number; vx: number; vy: number; life: number; color: string };
+
+const dust: Particle[] = Array.from({ length: 16 }, () => ({
+  x: Math.random() * SCREEN_W,
+  y: Math.random() * screenH,
+  vx: (Math.random() - 0.5) * 0.004,
+  vy: -0.002 - Math.random() * 0.004,
+  life: Math.random() * Math.PI * 2,
+  color: PALETTE.goldDim,
+}));
+
+const confetti: Particle[] = [];
+const CONFETTI_COLORS = [PALETTE.gold, PALETTE.red, PALETTE.backLight, PALETTE.cardFace];
+
+function startConfetti(): void {
+  for (let index = 0; index < 90; index += 1) {
+    confetti.push({
+      x: Math.random() * SCREEN_W,
+      y: -Math.random() * screenH * 0.8,
+      vx: (Math.random() - 0.5) * 0.01,
+      vy: 0.015 + Math.random() * 0.02,
+      life: Math.random() * Math.PI * 2,
+      color: CONFETTI_COLORS[index % CONFETTI_COLORS.length] ?? PALETTE.gold,
+    });
+  }
+}
+
+const updateParticles = (dt: number): void => {
+  for (const mote of dust) {
+    mote.x = (mote.x + mote.vx * dt + SCREEN_W) % SCREEN_W;
+    mote.y += mote.vy * dt;
+    mote.life += dt * 0.0015;
+    if (mote.y < -2) {
+      mote.y = screenH + 2;
+      mote.x = Math.random() * SCREEN_W;
+    }
+  }
+  for (const bit of confetti) {
+    bit.life += dt * 0.006;
+    bit.x += (bit.vx + Math.sin(bit.life) * 0.008) * dt;
+    bit.y += bit.vy * dt;
+    if (bit.y > screenH + 2) {
+      bit.y = -2;
+    }
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Buttons (bottom bar and win panel)
+
+type Button = { id: "undo" | "new" | "auto" | "again"; label: string; rect: Rect; enabled: boolean };
+
+const barY = (): number => screenH - BAR_H + 3;
+
+const bottomButtons = (): Button[] => {
+  const buttons: Button[] = [
+    { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.game.canUndo },
+    { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
+  ];
+  if (canAutoFinish(board) && !session.autoFinishing) {
+    buttons.push({ id: "auto", label: "AUTO", rect: { x: SCREEN_W - 32, y: barY(), w: 25, h: 10 }, enabled: true });
+  }
+  return buttons;
+};
+
+const panel = (): Rect => ({ x: 40, y: Math.round(screenH / 2 - 46), w: SCREEN_W - 80, h: 72 });
+const againButton = (): Button => {
+  const PANEL = panel();
+  return {
+    id: "again",
+    label: "DEAL AGAIN",
+    rect: { x: Math.round(SCREEN_W / 2 - 25), y: PANEL.y + PANEL.h - 18, w: 50, h: 11 },
+    enabled: true,
+  };
+};
+
+const activeButtons = (): Button[] =>
+  session.finishedSeconds !== null ? [againButton(), ...bottomButtons()] : bottomButtons();
+
+const pressButton = (button: Button): void => {
+  if (!button.enabled) return;
+  if (button.id === "undo") undo();
+  if (button.id === "new" || button.id === "again") newGame();
+  if (button.id === "auto") startAutoFinish();
+};
+
+// ---------------------------------------------------------------------------
+// Input: drag to move, tap to auto-play, tap stock to draw.
+
+type Drag = {
+  source: MoveSource;
+  ids: Set<string>;
+  placements: CardPlacement[];
+  startX: number;
+  startY: number;
+  grabX: number;
+  grabY: number;
+  pointerX: number;
+  pointerY: number;
+  active: boolean;
+};
+
+let drag: Drag | null = null;
+
+const toLogical = (event: PointerEvent): { x: number; y: number } => {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * SCREEN_W,
+    y: ((event.clientY - rect.top) / rect.height) * screenH,
+  };
+};
+
+const placementsFrom = (hit: CardPlacement): CardPlacement[] => {
+  const { location } = hit;
+  if (location.kind !== "tableau") return [hit];
+  return layout.cards.filter(
+    (placement) =>
+      placement.location.kind === "tableau" &&
+      placement.location.tableauIndex === location.tableauIndex &&
+      placement.location.index >= location.index,
+  );
+};
+
+canvas.addEventListener("pointerdown", (event) => {
+  const { x, y } = toLogical(event);
+  const button = activeButtons().find((candidate) => pointInRect(candidate.rect, x, y));
+  if (button) {
+    pressButton(button);
+    return;
+  }
+  if (session.finishedSeconds !== null || session.autoFinishing) return;
+
+  const hit = hitTestCard(layout, x, y);
+  if ((!hit && pointInRect(layout.stock, x, y)) || hit?.location.kind === "stock") {
+    draw();
+    return;
+  }
+  if (!hit) return;
+
+  const source = sourceForLocation(hit.location, board);
+  if (!source) {
+    shakeCards([hit.id]);
+    return;
+  }
+
+  const placements = placementsFrom(hit);
+  drag = {
+    source,
+    ids: new Set(placements.map((placement) => placement.id)),
+    placements,
+    startX: x,
+    startY: y,
+    // Measured from the layout slot (as hit-testing is), not the animated
+    // position, so grabbing a card that is still flying in drops correctly.
+    grabX: x - hit.x,
+    grabY: y - hit.y,
+    pointerX: x,
+    pointerY: y,
+    active: false,
+  };
+  canvas.setPointerCapture(event.pointerId);
+});
+
+canvas.addEventListener("pointermove", (event) => {
+  if (!drag) return;
+  const { x, y } = toLogical(event);
+  drag.pointerX = x;
+  drag.pointerY = y;
+  if (!drag.active && Math.hypot(x - drag.startX, y - drag.startY) > 2) {
+    drag.active = true;
+  }
+  if (drag.active) {
+    const first = drag.placements[0];
+    for (const placement of drag.placements) {
+      const motion = motions.get(placement.id);
+      if (motion && first) {
+        motion.x = x - drag.grabX;
+        motion.y = y - drag.grabY + (placement.y - first.y);
+      }
+    }
+  }
+});
+
+const dropTargets = (current: Drag): MoveTarget[] => {
+  const draggedRect: Rect = {
+    x: current.pointerX - current.grabX,
+    y: current.pointerY - current.grabY,
+    w: CARD_W,
+    h: CARD_H,
+  };
+  const candidates: { target: MoveTarget; area: number }[] = [];
+  layout.foundations.forEach((rect, index) => {
+    candidates.push({
+      target: { kind: "foundation", foundationIndex: index as 0 | 1 | 2 | 3 },
+      area: overlapArea(draggedRect, rect),
+    });
+  });
+  layout.tableau.forEach((rect, index) => {
+    candidates.push({
+      target: { kind: "tableau", tableauIndex: index as 0 | 1 | 2 | 3 | 4 | 5 | 6 },
+      area: overlapArea(draggedRect, { ...rect, h: rect.h + 12 }),
+    });
+  });
+  return candidates
+    .filter((candidate) => candidate.area > 0)
+    .sort((a, b) => b.area - a.area)
+    .map((candidate) => candidate.target);
+};
+
+const endDrag = (cancelled: boolean): void => {
+  const current = drag;
+  drag = null;
+  if (!current || cancelled) return;
+
+  const targets = current.active
+    ? dropTargets(current)
+    : smartTargets(current.source, board);
+  if (tryTargets(session.game, current.source, targets)) {
+    afterMove(1);
+  } else if (!current.active) {
+    shakeCards([...current.ids]);
+  }
+};
+
+canvas.addEventListener("pointerup", () => endDrag(false));
+canvas.addEventListener("pointercancel", () => endDrag(true));
+
+window.addEventListener("keydown", (event) => {
+  const key = event.key.toLowerCase();
+  if (key === "z" && (event.ctrlKey || event.metaKey)) {
+    undo();
+  } else if (event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  } else if (key === " " || key === "d") {
+    if (session.finishedSeconds === null) draw();
+  } else if (key === "u" || key === "backspace") {
+    undo();
+  } else if (key === "n") {
+    newGame();
+  } else if (key === "a") {
+    startAutoFinish();
+  } else {
+    return;
+  }
+  event.preventDefault();
+});
+
+window.addEventListener("hashchange", () => {
+  const seed = seedFromHash();
+  if (seed !== null && seed !== session.seed) newGame(seed);
+});
+
+// ---------------------------------------------------------------------------
+// Rendering
+
+const drawCard = (placement: CardPlacement, now: number, floating: boolean): void => {
+  const motion = motions.get(placement.id);
+  if (!motion) return;
+  const x = Math.round(motion.x) + shakeOffset(placement.id, now);
+  const y = Math.round(motion.y);
+
+  if (floating) {
+    ctx.fillStyle = PALETTE.shadow;
+    ctx.fillRect(x + 2, y + 3, CARD_W, CARD_H);
+  }
+
+  const flipProgress = (now - motion.flipStartedAt) / FLIP_MS;
+  if (flipProgress < 1) {
+    const showNew = flipProgress >= 0.5;
+    const faceUp = showNew ? motion.faceUp : motion.previousFaceUp;
+    const width = Math.max(1, Math.round(CARD_W * Math.abs(1 - 2 * flipProgress)));
+    const sprite = faceUp ? sprites.face(placement.card) : sprites.back;
+    ctx.drawImage(sprite, x + Math.round((CARD_W - width) / 2), y, width, CARD_H);
+    return;
+  }
+
+  ctx.drawImage(motion.faceUp ? sprites.face(placement.card) : sprites.back, x, y);
+};
+
+const drawSlots = (): void => {
+  const stockLabel = board.stock.length === 0 && board.waste.length > 0 ? "O" : "empty";
+  ctx.drawImage(sprites.slots[stockLabel], layout.stock.x, layout.stock.y);
+  ctx.drawImage(sprites.slots.empty, layout.waste.x, layout.waste.y);
+  layout.foundations.forEach((rect) => ctx.drawImage(sprites.slots.A, rect.x, rect.y));
+  layout.tableau.forEach((rect) => ctx.drawImage(sprites.slots.K, rect.x, rect.y));
+};
+
+const drawHud = (): void => {
+  ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
+  ctx.fillRect(0, 0, SCREEN_W, HUD_H);
+  drawText(ctx, `DEAL ${session.seed}`, 4, 3, PALETTE.textDim);
+  const moves = `MOVES ${session.moves}`;
+  drawText(ctx, moves, Math.round((SCREEN_W - textWidth(moves)) / 2), 3, PALETTE.text);
+  const time = formatTime(elapsedSeconds());
+  drawText(ctx, time, SCREEN_W - 4 - textWidth(time), 3, PALETTE.text);
+};
+
+const drawButton = (button: Button, now: number): void => {
+  const { rect } = button;
+  const pulse = button.id === "auto" && Math.floor(now / 450) % 2 === 0;
+  ctx.fillStyle = PALETTE.outline;
+  ctx.fillRect(rect.x, rect.y + 1, rect.w, rect.h);
+  ctx.fillStyle = button.enabled ? (pulse ? PALETTE.gold : PALETTE.back) : PALETTE.slotDim;
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  ctx.fillStyle = button.enabled ? (pulse ? PALETTE.highlight : PALETTE.backLight) : PALETTE.slot;
+  ctx.fillRect(rect.x, rect.y, rect.w, 1);
+  const color = button.enabled ? (pulse ? PALETTE.outline : PALETTE.text) : PALETTE.textDim;
+  drawText(
+    ctx,
+    button.label,
+    rect.x + Math.round((rect.w - textWidth(button.label)) / 2),
+    rect.y + Math.round((rect.h - 5) / 2),
+    color,
+  );
+};
+
+const drawBottomBar = (now: number): void => {
+  ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
+  ctx.fillRect(0, screenH - BAR_H, SCREEN_W, BAR_H);
+  bottomButtons().forEach((button) => drawButton(button, now));
+  if (!canAutoFinish(board)) {
+    const hint = "TAP TO PLAY - DRAG TO PLACE";
+    drawText(ctx, hint, SCREEN_W - 7 - textWidth(hint), barY() + 3, PALETTE.slot);
+  }
+};
+
+const drawWinPanel = (now: number): void => {
+  const PANEL = panel();
+  ctx.fillStyle = "rgba(12, 9, 18, 0.5)";
+  ctx.fillRect(0, 0, SCREEN_W, screenH);
+  ctx.fillStyle = PALETTE.outline;
+  ctx.fillRect(PANEL.x - 1, PANEL.y - 1, PANEL.w + 2, PANEL.h + 3);
+  ctx.fillStyle = PALETTE.feltDark;
+  ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, PANEL.h);
+  ctx.fillStyle = PALETTE.gold;
+  ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, 1);
+
+  const title = "YOU WIN!";
+  const bob = Math.round(Math.sin(now / 300));
+  drawText(ctx, title, Math.round((SCREEN_W - textWidth(title, 2)) / 2), PANEL.y + 10 + bob, PALETTE.gold, 2);
+
+  const seconds = session.finishedSeconds ?? 0;
+  const lines = [
+    `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
+    `WINS ${stats.won}/${stats.played}  BEST ${stats.bestSeconds === null ? "--:--" : formatTime(stats.bestSeconds)}`,
+  ];
+  lines.forEach((line, index) => {
+    drawText(ctx, line, Math.round((SCREEN_W - textWidth(line)) / 2), PANEL.y + 30 + index * 9, PALETTE.text);
+  });
+  drawButton(againButton(), now);
+};
+
+const drawParticles = (now: number): void => {
+  for (const mote of dust) {
+    if (Math.sin(mote.life) > 0.2) {
+      ctx.fillStyle = mote.color;
+      ctx.fillRect(Math.round(mote.x), Math.round(mote.y), 1, 1);
+    }
+  }
+  for (const bit of confetti) {
+    ctx.fillStyle = bit.color;
+    const wide = Math.sin(bit.life + now / 200) > 0;
+    ctx.fillRect(Math.round(bit.x), Math.round(bit.y), wide ? 2 : 1, wide ? 1 : 2);
+  }
+};
+
+const render = (now: number): void => {
+  ctx.drawImage(background, 0, 0);
+  drawParticles(now);
+  drawHud();
+  drawSlots();
+
+  const floating: CardPlacement[] = [];
+  for (const placement of layout.cards) {
+    if (isFloating(placement)) {
+      floating.push(placement);
+    } else {
+      drawCard(placement, now, false);
+    }
+  }
+  // Dragged cards always on top; other in-flight cards keep layout order.
+  floating.sort((a, b) => Number(isDragged(a.id)) - Number(isDragged(b.id)));
+  floating.forEach((placement) => drawCard(placement, now, true));
+
+  drawBottomBar(now);
+  if (session.finishedSeconds !== null) {
+    drawWinPanel(now);
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Main loop
+
+let lastFrame = performance.now();
+let lastAutoStep = 0;
+
+const tick = (now: number): void => {
+  const dt = Math.min(64, now - lastFrame);
+  lastFrame = now;
+
+  if (session.autoFinishing && now - lastAutoStep > 110) {
+    lastAutoStep = now;
+    if (autoFinishStep(session.game, board)) {
+      afterMove(1);
+    } else {
+      session.autoFinishing = false;
+    }
+  }
+
+  updateMotions(now, dt);
+  updateParticles(dt);
+  render(now);
+  requestAnimationFrame(tick);
+};
+
+window.addEventListener("resize", fitToWindow);
+fitToWindow();
+dealAnimation();
+requestAnimationFrame(tick);
+
+
+// Dev-only read hook for browser-driven tests; stripped from production builds.
+if (import.meta.env.DEV) {
+  (window as unknown as { __solitaire: unknown }).__solitaire = {
+    board: () => board,
+    moves: () => session.moves,
+  };
+}

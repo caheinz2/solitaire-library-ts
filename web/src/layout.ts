@@ -1,0 +1,207 @@
+import type {
+  Card,
+  FoundationIndex,
+  Foundations,
+  Stock,
+  Tableau,
+  TableauIndex,
+  Waste,
+} from "@caheinz2/solitaire-core";
+
+export const CARD_W = 25;
+export const CARD_H = 35;
+const GAP = 5;
+const MARGIN = 7;
+export const HUD_H = 11;
+const TOP_Y = HUD_H + 4;
+const TABLEAU_Y = TOP_Y + CARD_H + 7;
+export const BAR_H = 16;
+
+export const SCREEN_W = MARGIN * 2 + CARD_W * 7 + GAP * 6;
+// Minimum logical height; taller screens (phones) get a taller board.
+export const SCREEN_H = 252;
+export const MAX_SCREEN_H = 480;
+const FACE_UP_OFFSET = 9;
+const FACE_DOWN_OFFSET = 4;
+const MIN_FACE_UP_OFFSET = 6;
+const MIN_FACE_DOWN_OFFSET = 2;
+export const WASTE_FAN = 15;
+
+const FOUNDATION_INDICES: ReadonlyArray<FoundationIndex> = [0, 1, 2, 3];
+const TABLEAU_INDICES: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
+
+export type BoardView = Readonly<{
+  stock: Stock;
+  waste: Waste;
+  foundations: Foundations;
+  tableau: Tableau;
+}>;
+
+export type Rect = Readonly<{ x: number; y: number; w: number; h: number }>;
+
+export type CardLocation =
+  | Readonly<{ kind: "stock"; index: number }>
+  | Readonly<{ kind: "waste"; index: number }>
+  | Readonly<{
+      kind: "foundation";
+      foundationIndex: FoundationIndex;
+      index: number;
+    }>
+  | Readonly<{ kind: "tableau"; tableauIndex: TableauIndex; index: number }>;
+
+export type CardPlacement = Readonly<{
+  id: string;
+  card: Card;
+  x: number;
+  y: number;
+  location: CardLocation;
+}>;
+
+export type Layout = Readonly<{
+  cards: ReadonlyArray<CardPlacement>;
+  stock: Rect;
+  waste: Rect;
+  foundations: ReadonlyArray<Rect>;
+  tableau: ReadonlyArray<Rect>;
+}>;
+
+export const cardId = (card: Card): string => `${card.rank}-${card.suit}`;
+
+export const columnX = (column: number): number =>
+  MARGIN + column * (CARD_W + GAP);
+
+const cardRect = (x: number, y: number): Rect => ({
+  x,
+  y,
+  w: CARD_W,
+  h: CARD_H,
+});
+
+// Shrinks vertical offsets for very tall piles so they stay on screen.
+const pileOffsets = (
+  pile: ReadonlyArray<Card>,
+  screenH: number,
+): { down: number; up: number } => {
+  const downCount = pile.filter((card) => !card.faceUp).length;
+  const upCount = Math.max(0, pile.length - downCount - 1);
+  const available = screenH - BAR_H - 3 - TABLEAU_Y - CARD_H;
+  const needed = downCount * FACE_DOWN_OFFSET + upCount * FACE_UP_OFFSET;
+
+  if (needed <= available || needed === 0) {
+    return { down: FACE_DOWN_OFFSET, up: FACE_UP_OFFSET };
+  }
+
+  const down = Math.max(
+    MIN_FACE_DOWN_OFFSET,
+    Math.min(FACE_DOWN_OFFSET, Math.floor((available * 0.25) / Math.max(1, downCount))),
+  );
+  const up = Math.max(
+    MIN_FACE_UP_OFFSET,
+    Math.floor((available - downCount * down) / Math.max(1, upCount)),
+  );
+
+  return { down, up: Math.min(FACE_UP_OFFSET, up) };
+};
+
+export const computeLayout = (
+  board: BoardView,
+  screenH: number = SCREEN_H,
+): Layout => {
+  const cards: CardPlacement[] = [];
+  const stockX = columnX(0);
+  const wasteX = columnX(1);
+
+  board.stock.forEach((card, index) => {
+    const lift = Math.floor(index / 8);
+    cards.push({
+      id: cardId(card),
+      card,
+      x: stockX - lift,
+      y: TOP_Y - lift,
+      location: { kind: "stock", index },
+    });
+  });
+
+  const fanStart = Math.max(0, board.waste.length - 3);
+  board.waste.forEach((card, index) => {
+    cards.push({
+      id: cardId(card),
+      card,
+      x: wasteX + Math.max(0, index - fanStart) * WASTE_FAN,
+      y: TOP_Y,
+      location: { kind: "waste", index },
+    });
+  });
+
+  const foundations = FOUNDATION_INDICES.map((foundationIndex) => {
+    const x = columnX(3 + foundationIndex);
+    board.foundations[foundationIndex].cards.forEach((card, index) => {
+      cards.push({
+        id: cardId(card),
+        card,
+        x,
+        y: TOP_Y,
+        location: { kind: "foundation", foundationIndex, index },
+      });
+    });
+    return cardRect(x, TOP_Y);
+  });
+
+  const tableau = TABLEAU_INDICES.map((tableauIndex) => {
+    const x = columnX(tableauIndex);
+    const pile = board.tableau[tableauIndex];
+    const offsets = pileOffsets(pile, screenH);
+    let y = TABLEAU_Y;
+
+    pile.forEach((card, index) => {
+      cards.push({
+        id: cardId(card),
+        card,
+        x,
+        y,
+        location: { kind: "tableau", tableauIndex, index },
+      });
+      y += card.faceUp ? offsets.up : offsets.down;
+    });
+
+    const lastCardBottom = pile.length > 0 ? y - (pile.at(-1)?.faceUp ? offsets.up : offsets.down) + CARD_H : TABLEAU_Y + CARD_H;
+    return {
+      x,
+      y: TABLEAU_Y,
+      w: CARD_W,
+      h: Math.max(CARD_H, lastCardBottom - TABLEAU_Y),
+    };
+  });
+
+  return {
+    cards,
+    stock: cardRect(stockX, TOP_Y),
+    waste: { x: wasteX, y: TOP_Y, w: CARD_W + WASTE_FAN * 2, h: CARD_H },
+    foundations,
+    tableau,
+  };
+};
+
+export const pointInRect = (rect: Rect, x: number, y: number): boolean =>
+  x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
+
+export const overlapArea = (a: Rect, b: Rect): number => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+};
+
+// Topmost card under a point, following draw order.
+export const hitTestCard = (
+  layout: Layout,
+  x: number,
+  y: number,
+): CardPlacement | undefined => {
+  for (let index = layout.cards.length - 1; index >= 0; index -= 1) {
+    const placement = layout.cards[index];
+    if (placement && pointInRect(cardRect(placement.x, placement.y), x, y)) {
+      return placement;
+    }
+  }
+  return undefined;
+};
