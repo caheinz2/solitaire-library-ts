@@ -27,4 +27,5 @@ export type BoardView = Readonly<{
 export type RenderOptions = Readonly<{
   cursor?: BoardCursor;
   selection?: Selection | null;
+  color?: boolean;
 }>;

@@ -1,10 +1,11 @@
 import { handleCommand } from "./commands.js";
-import { moveCursor } from "./cursor.js";
+import { moveCursor, normalizeCursor } from "./cursor.js";
 import { createBoardView } from "./board-from-game.js";
 import { renderBoard } from "./render-board.js";
 import type {
   AppState,
   BoardView,
+  Command,
   Direction,
   PlayableGame,
   RenderSink,
@@ -21,14 +22,39 @@ const directionKeys: Readonly<Record<string, Direction>> = {
   down: "down",
   left: "left",
   right: "right",
+  k: "up",
+  j: "down",
+  h: "left",
+  l: "right",
 };
+
+const commandKeys: Readonly<Record<string, Command>> = {
+  return: "enter",
+  enter: "enter",
+  escape: "escape",
+  space: "draw",
+  d: "draw",
+  u: "undo",
+  f: "foundation",
+};
+
+const HELP = [
+  "Arrows/hjkl move | Enter select, then move | Esc clear selection",
+  "Space draw | f send to foundation | u undo | n new game | q quit",
+].join("\n");
+
+export type AppOptions = Readonly<{
+  color?: boolean;
+  newGame?: () => PlayableGame;
+}>;
 
 export class SolitaireCliApp {
   private state: AppState = initialState;
 
   public constructor(
-    private readonly game: PlayableGame,
+    private game: PlayableGame,
     private readonly sink: RenderSink,
+    private readonly options: AppOptions = {},
   ) {}
 
   public start(): void {
@@ -36,39 +62,49 @@ export class SolitaireCliApp {
   }
 
   public handleKey(keyName: string): void {
-    if (keyName === "escape") {
-      this.applyEscapeCommand();
-    } else if (keyName === "q" || keyName === "c") {
-      this.applyExitCommand();
-    } else if (keyName === "return" || keyName === "enter") {
-      this.applyEnterCommand();
-    } else {
-      this.applyMoveCursorCommand(keyName);
+    if (keyName === "q") {
+      this.sink.exit();
+      return;
     }
+
+    if (keyName === "n") {
+      this.applyNewGame();
+      return;
+    }
+
+    const command = commandKeys[keyName];
+
+    if (command) {
+      this.applyCommand(command);
+      return;
+    }
+
+    this.applyMoveCursorCommand(keyName);
   }
 
-  private applyEnterCommand(): void {
-    this.state = handleCommand(
-      "enter",
+  private applyNewGame(): void {
+    if (!this.options.newGame) {
+      return;
+    }
+
+    this.game = this.options.newGame();
+    this.state = { ...initialState, status: "New game dealt." };
+    this.render();
+  }
+
+  private applyCommand(command: Command): void {
+    const nextState = handleCommand(
+      command,
       this.state,
       this.boardView,
       this.game,
     );
-    this.render();
-  }
 
-  private applyEscapeCommand(): void {
-    this.state = handleCommand(
-      "escape",
-      this.state,
-      this.boardView,
-      this.game,
-    );
+    this.state = {
+      ...nextState,
+      cursor: normalizeCursor(nextState.cursor, this.boardView),
+    };
     this.render();
-  }
-
-  private applyExitCommand(): void {
-    this.sink.exit();
   }
 
   private applyMoveCursorCommand(keyName: string): void {
@@ -79,11 +115,7 @@ export class SolitaireCliApp {
 
     this.state = {
       ...this.state,
-      cursor: moveCursor(
-        this.state.cursor,
-        direction,
-        this.boardView,
-      ),
+      cursor: moveCursor(this.state.cursor, direction, this.boardView),
     };
 
     this.render();
@@ -93,10 +125,12 @@ export class SolitaireCliApp {
     const board = renderBoard(this.boardView, {
       cursor: this.state.cursor,
       selection: this.state.selection,
+      color: this.options.color ?? false,
     });
-    const status = this.game.isWon ? "You won!" : this.state.status;
-    const help = "Arrows move | Enter selects/draws/moves | Esc clears | q quits";
-    const footer = status ? `\n\n${status}\n${help}` : `\n\n${help}`;
+    const status = this.game.isWon
+      ? "You won! Press n for a new game."
+      : this.state.status;
+    const footer = status ? `\n\n${status}\n${HELP}` : `\n\n\n${HELP}`;
 
     this.sink.render(`${board}${footer}`);
   }

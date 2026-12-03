@@ -10,19 +10,35 @@ const suitLabels: Record<Suit, string> = {
   spades: "S",
 };
 
+const RED = "\x1b[31m";
+const DIM = "\x1b[2m";
+const RESET = "\x1b[0m";
+const ANSI_PATTERN = /\x1b\[[0-9;]*m/g;
+
+const visibleLength = (value: string): number =>
+  value.replace(ANSI_PATTERN, "").length;
+
+const padVisible = (value: string, width: number): string =>
+  value + " ".repeat(Math.max(0, width - visibleLength(value)));
+
+const isRedSuit = (suit: Suit): boolean =>
+  suit === "hearts" || suit === "diamonds";
+
 const topCard = <T>(cards: ReadonlyArray<T>): T | undefined =>
   cards[cards.length - 1];
 
-const renderCard = (card: Card | undefined): string => {
+const renderCard = (card: Card | undefined, color = false): string => {
   if (!card) {
     return "[ ]";
   }
 
   if (!card.faceUp) {
-    return "##";
+    return color ? `${DIM}##${RESET}` : "##";
   }
 
-  return `${card.rank}${suitLabels[card.suit]}`;
+  const label = `${card.rank}${suitLabels[card.suit]}`;
+
+  return color && isRedSuit(card.suit) ? `${RED}${label}${RESET}` : label;
 };
 
 const markCursor = (value: string, active: boolean): string =>
@@ -40,16 +56,25 @@ const renderStock = (
   return `Stock: ${markCursor(stock, options.cursor?.kind === "stock")} ${stockCount}`;
 };
 
+// Shows up to the last three waste cards (the draw-3 fan); only the top one
+// is playable, so the cursor and selection markers wrap just that card.
 const renderWaste = (
   waste: Waste,
   options: RenderOptions,
 ): string => {
+  const color = options.color ?? false;
+  const fannedCards = waste
+    .slice(Math.max(0, waste.length - 3), -1)
+    .map((card) => renderCard(card, color));
   const wasteCard = markCursor(
-    markSelection(renderCard(topCard(waste)), options.selection?.kind === "waste"),
+    markSelection(
+      renderCard(topCard(waste), color),
+      options.selection?.kind === "waste",
+    ),
     options.cursor?.kind === "waste",
   );
 
-  return `Waste: ${wasteCard} (${waste.length})`;
+  return `Waste: ${[...fannedCards, wasteCard].join(" ")} (${waste.length})`;
 };
 
 const renderFoundations = (
@@ -60,7 +85,7 @@ const renderFoundations = (
     .map((foundation, foundationIndex) =>
       markCursor(
         markSelection(
-          renderCard(topCard(foundation.cards)),
+          renderCard(topCard(foundation.cards), options.color ?? false),
           options.selection?.kind === "foundation" &&
             options.selection.foundationIndex === foundationIndex,
         ),
@@ -78,6 +103,13 @@ const renderTableauCell = (
 ): string => {
   const pile = board.tableau[tableauIndex];
   const card = pile?.[cardIndex];
+  const isCursorPile =
+    options.cursor?.kind === "tableau" &&
+    options.cursor.tableauIndex === tableauIndex;
+
+  if (pile && pile.length === 0 && cardIndex === 0) {
+    return markCursor("[ ]", isCursorPile);
+  }
 
   if (!pile || !card) {
     return "";
@@ -90,9 +122,11 @@ const renderTableauCell = (
       : null;
 
   return markCursor(
-    markSelection(renderCard(card), selectionStart === cardIndex),
-    options.cursor?.kind === "tableau" &&
-      options.cursor.tableauIndex === tableauIndex &&
+    markSelection(
+      renderCard(card, options.color ?? false),
+      selectionStart === cardIndex,
+    ),
+    isCursorPile && options.cursor?.kind === "tableau" &&
       options.cursor.cardIndex === cardIndex,
   );
 };
@@ -102,7 +136,7 @@ const renderTableauRows = (
   options: RenderOptions,
 ): string[] => {
   const { tableau } = board;
-  const rowCount = Math.max(0, ...tableau.map((pile) => pile.length));
+  const rowCount = Math.max(1, ...tableau.map((pile) => pile.length));
   const rows: string[] = [
     ["T1", "T2", "T3", "T4", "T5", "T6", "T7"]
       .map((label) => label.padEnd(columnWidth, " "))
@@ -116,7 +150,7 @@ const renderTableauRows = (
         .map((_pile, tableauIndex) =>
           renderTableauCell(board, tableauIndex, rowIndex, options),
         )
-        .map((cell) => cell.padEnd(columnWidth, " "))
+        .map((cell) => padVisible(cell, columnWidth))
         .join("")
         .trimEnd(),
     );

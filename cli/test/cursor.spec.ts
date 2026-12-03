@@ -1,4 +1,4 @@
-import { moveCursor } from "../src/cursor.js";
+import { moveCursor, normalizeCursor } from "../src/cursor.js";
 import type { BoardCursor, BoardView } from "../src/types/index.js";
 
 const emptyBoard: BoardView = {
@@ -112,5 +112,36 @@ describe("moveCursor", () => {
       tableauIndex: 0,
       cardIndex: 1,
     });
+  });
+
+  it("re-anchors a stale tableau cursor to the pile's face-up run", () => {
+    const board: BoardView = {
+      ...emptyBoard,
+      tableau: [
+        [
+          { rank: "4", suit: "spades", faceUp: false },
+          { rank: "5", suit: "hearts", faceUp: true },
+        ],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+      ],
+    };
+
+    expect(
+      normalizeCursor(
+        { kind: "tableau", tableauIndex: 0, cardIndex: 4 },
+        board,
+      ),
+    ).toEqual({ kind: "tableau", tableauIndex: 0, cardIndex: 1 });
+    expect(
+      normalizeCursor(
+        { kind: "tableau", tableauIndex: 1, cardIndex: 0 },
+        board,
+      ),
+    ).toEqual({ kind: "tableau", tableauIndex: 1, cardIndex: null });
   });
 });

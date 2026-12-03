@@ -122,3 +122,13 @@ export const moveCursor = (
 
   return cursor;
 };
+
+// Re-anchors a cursor after the board changes, e.g. when the card it pointed
+// at moved away or a pile shrank.
+export const normalizeCursor = (
+  cursor: BoardCursor,
+  board: BoardView,
+): BoardCursor =>
+  cursor.kind === "tableau"
+    ? tableauCursor(board, cursor.tableauIndex, cursor.cardIndex)
+    : cursor;
