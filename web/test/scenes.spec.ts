@@ -4,6 +4,7 @@ import {
   DEFAULT_SCENE,
   SCENE_IDS,
   cometAt,
+  driftX,
   emberAt,
   emberTraits,
   hourOf,
@@ -73,6 +74,20 @@ describe("skyAt", () => {
 
   it("reads the hour from a local date", () => {
     expect(hourOf(new Date(2026, 0, 1, 18, 30))).toBe(18.5);
+  });
+});
+
+describe("driftX", () => {
+  it("drifts right and wraps only once fully off screen", () => {
+    expect(driftX(0, 0.01, 0, 200, 20)).toBe(-20);
+    expect(driftX(1000, 0.01, 0, 200, 20)).toBeCloseTo(-10);
+    // One lap is width + span pixels; it comes round to the same place.
+    expect(driftX(22000, 0.01, 0, 200, 20)).toBeCloseTo(-20);
+    for (let ms = 0; ms < 30000; ms += 250) {
+      const x = driftX(ms, 0.01, 37, 200, 20);
+      expect(x).toBeGreaterThanOrEqual(-20);
+      expect(x).toBeLessThan(200);
+    }
   });
 });
 

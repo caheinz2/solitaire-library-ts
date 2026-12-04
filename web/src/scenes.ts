@@ -100,6 +100,19 @@ export const skyAt = (hour: number): Sky => {
   };
 };
 
+// Horizontal position of something drifting right at `speed` px/ms, `span`
+// px wide. It slides fully off the right edge before re-entering on the left.
+export const driftX = (
+  nowMs: number,
+  speed: number,
+  offset: number,
+  width: number,
+  span: number,
+): number => {
+  const lap = width + span;
+  return ((((nowMs * speed + offset) % lap) + lap) % lap) - span;
+};
+
 // When a time-of-day background goes stale: the start of the next minute.
 export const nextMinute = (nowMs: number): number =>
   (Math.floor(nowMs / 60000) + 1) * 60000;
@@ -235,8 +248,9 @@ export type Comet = Readonly<{
 export const COMET_PERIOD_MS = 7000;
 export const COMET_FLIGHT_MS = 1400;
 
-// At most one comet each period, crossing the upper part of the sky in a
-// shallow diagonal; null between comets.
+// At most one comet each period, crossing in a shallow diagonal; null
+// between comets. They start in the middle band of the screen, the open sky
+// below the card rows on a phone, where the tableau doesn't hide them.
 export const cometAt = (nowMs: number, width: number, height: number): Comet | null => {
   const slot = Math.floor(nowMs / COMET_PERIOD_MS);
   const start = slot * COMET_PERIOD_MS + hash01(slot) * (COMET_PERIOD_MS - COMET_FLIGHT_MS);
@@ -248,7 +262,7 @@ export const cometAt = (nowMs: number, width: number, height: number): Comet | n
   const dx = Math.cos(angle) * (leftToRight ? 1 : -1);
   const dy = Math.sin(angle);
   const startX = width * (hash01(slot + 900) * 0.5 + (leftToRight ? 0 : 0.5));
-  const startY = height * hash01(slot + 1200) * 0.35;
+  const startY = height * (0.3 + hash01(slot + 1200) * 0.3);
   const distance = width * 0.7;
   return {
     x: startX + dx * distance * progress,

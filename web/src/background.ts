@@ -2,6 +2,7 @@ import { BAR_H, SCREEN_W } from "./layout";
 import { PALETTE } from "./palette";
 import {
   cometAt,
+  driftX,
   emberAt,
   emberTraits,
   hash01,
@@ -201,20 +202,49 @@ const buildCity = (height: number): Background => {
 // ---------------------------------------------------------------------------
 // Time of day: the sky, sun or moon and stars follow the local clock.
 
+// Puffy cloud: two bumps on top, a fuller middle and a flat base, with a
+// shaded underside.
+const cloud = (
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  light: string,
+  shade: string,
+): void => {
+  const left = Math.round(x);
+  const span = (from: number, to: number, row: number, rows: number): void =>
+    ctx.fillRect(left + Math.round(w * from), y + row, Math.round(w * (to - from)), rows);
+  ctx.fillStyle = light;
+  span(0.22, 0.42, 0, 1);
+  span(0.5, 0.74, 1, 1);
+  span(0.16, 0.48, 1, 1);
+  span(0.1, 0.86, 2, 2);
+  span(0, 1, 4, 3);
+  ctx.fillStyle = shade;
+  span(0.06, 0.94, 7, 1);
+};
+
+const CLOUDS = [
+  { y: 0.3, w: 34, speed: 0.0016, offset: 0 },
+  { y: 0.45, w: 24, speed: 0.0011, offset: 140 },
+  { y: 0.62, w: 42, speed: 0.0021, offset: 70 },
+] as const;
+
 const buildClock = (height: number, nowMs: number): Background => {
   const [base, ctx] = newCanvas(height);
+  const sky = skyAt(hourOf(new Date(nowMs)));
+  const horizonY = Math.round(height * 0.82);
+  // Each star has its own fade-in point, so dusk fills the sky gradually.
+  const stars = starfield(SCREEN_W, horizonY * 0.9, 90, 11)
+    .filter((star) => hash01(star.x * 1000 + star.y) < sky.stars)
+    .map((star) => {
+      const tint = star.brightness === 2 ? 0.85 : star.brightness === 1 ? 0.55 : 0.3;
+      return { ...star, color: rgbToCss(mixRgb(sky.top, [230, 230, 245], tint * sky.stars)) };
+    });
   if (ctx) {
-    const sky = skyAt(hourOf(new Date(nowMs)));
-    const horizonY = Math.round(height * 0.82);
     ditherField(ctx, SCREEN_W, height, ramp(sky.top, sky.horizon, 6), (_, y) => (y / horizonY) * 5);
-
-    // Each star has its own fade-in point, so dusk fills the sky gradually.
-    for (const star of starfield(SCREEN_W, horizonY * 0.9, 90, 11)) {
-      if (hash01(star.x * 1000 + star.y) < sky.stars) {
-        const tint = star.brightness === 2 ? 0.85 : star.brightness === 1 ? 0.55 : 0.3;
-        pixel(ctx, star.x, star.y, rgbToCss(mixRgb(sky.top, [230, 230, 245], tint * sky.stars)));
-      }
-    }
+    for (const star of stars) pixel(ctx, star.x, star.y, star.color);
 
     if (sky.height > 0) {
       const x = SCREEN_W * (0.1 + sky.arc * 0.8);
@@ -244,7 +274,28 @@ const buildClock = (height: number, nowMs: number): Background => {
       }
     }
   }
-  return { base, overlay: null, expiresAt: nextMinute(nowMs) };
+
+  // The motion follows the hour: clouds drift across the day sky (tinted by
+  // the horizon, so they glow at dusk), and the brighter stars twinkle at night.
+  const daylight = 1 - sky.stars;
+  const cloudLight = rgbToCss(mixRgb(sky.horizon, [240, 234, 226], 0.35 * daylight + 0.1));
+  const cloudShade = rgbToCss(mixRgb(sky.horizon, sky.top, 0.35));
+  const twinklers = stars.filter((star) => star.brightness > 0);
+  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+    if (daylight > 0.3) {
+      for (const drift of CLOUDS) {
+        const x = driftX(now, drift.speed, drift.offset, SCREEN_W, drift.w);
+        cloud(target, x, Math.round(horizonY * drift.y), drift.w, cloudLight, cloudShade);
+      }
+    }
+    for (const star of twinklers) {
+      // Dip briefly to the sky colour; the base layer has the lit star.
+      if (Math.sin(now / 500 + star.twinkle) < -0.75) {
+        pixel(target, star.x, star.y, rgbToCss(mixRgb(sky.top, sky.horizon, star.y / horizonY)));
+      }
+    }
+  };
+  return { base, overlay, expiresAt: nextMinute(nowMs) };
 };
 
 // ---------------------------------------------------------------------------
@@ -319,7 +370,9 @@ const buildCampfire = (height: number): Background => {
 
 const NIGHT_TONES = ["#05050d", "#090a18", "#0e1124", "#141932", "#1c2240"].map(hexToRgb);
 const STAR_COLORS = ["#2e3452", "#6a7098", "#d8dcf0"] as const;
-const COMET_TAIL = 16;
+const COMET_TAIL = 26;
+// Icy white to deep blue, so comets read as cold streaks, never as embers.
+const COMET_COLORS = ["#ffffff", "#d6ecff", "#9cc4ec", "#5f86c0", "#34508a"] as const;
 
 const buildStars = (height: number): Background => {
   const [base, ctx] = newCanvas(height);
@@ -353,11 +406,20 @@ const buildStars = (height: number): Background => {
     if (comet) {
       // Fade in and out at the ends of the streak.
       const strength = Math.min(1, comet.progress * 6, (1 - comet.progress) * 4);
-      for (let step = COMET_TAIL; step >= 0; step -= 1) {
-        const fade = (1 - step / COMET_TAIL) * strength;
-        if (fade < 0.15) continue;
-        const color = fade > 0.8 ? "#f4f0ff" : fade > 0.5 ? "#a8b4e0" : "#4a5280";
-        pixel(target, comet.x - comet.dx * step, comet.y - comet.dy * step, color);
+      const tail = Math.round(COMET_TAIL * strength);
+      for (let step = tail; step >= 0; step -= 1) {
+        const shade = Math.min(
+          COMET_COLORS.length - 1,
+          Math.floor((step / Math.max(1, tail)) * COMET_COLORS.length),
+        );
+        const x = comet.x - comet.dx * step;
+        const y = comet.y - comet.dy * step;
+        pixel(target, x, y, COMET_COLORS[shade] ?? STAR_COLORS[1]);
+        // A wider coma near the head: one pixel either side, across the path.
+        if (step > 0 && step < 5) {
+          pixel(target, x - comet.dy, y + comet.dx, COMET_COLORS[2]);
+          pixel(target, x + comet.dy, y - comet.dx, COMET_COLORS[3]);
+        }
       }
     }
   };

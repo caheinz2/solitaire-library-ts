@@ -548,18 +548,9 @@ const shakeOffset = (id: string, now: number): number => {
 };
 
 // ---------------------------------------------------------------------------
-// Ambient dust and win confetti
+// Win confetti (ambient motion belongs to each background's overlay)
 
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; color: string };
-
-const dust: Particle[] = Array.from({ length: 16 }, () => ({
-  x: Math.random() * SCREEN_W,
-  y: Math.random() * screenH,
-  vx: (Math.random() - 0.5) * 0.004,
-  vy: -0.002 - Math.random() * 0.004,
-  life: Math.random() * Math.PI * 2,
-  color: PALETTE.goldDim,
-}));
 
 const confetti: Particle[] = [];
 const CONFETTI_COLORS = [PALETTE.gold, PALETTE.red, PALETTE.backLight, PALETTE.cardFace];
@@ -578,15 +569,6 @@ function startConfetti(): void {
 }
 
 const updateParticles = (dt: number): void => {
-  for (const mote of dust) {
-    mote.x = (mote.x + mote.vx * dt + SCREEN_W) % SCREEN_W;
-    mote.y += mote.vy * dt;
-    mote.life += dt * 0.0015;
-    if (mote.y < -2) {
-      mote.y = screenH + 2;
-      mote.x = Math.random() * SCREEN_W;
-    }
-  }
   for (const bit of confetti) {
     bit.life += dt * 0.006;
     bit.x += (bit.vx + Math.sin(bit.life) * 0.008) * dt;
@@ -600,13 +582,20 @@ const updateParticles = (dt: number): void => {
 // ---------------------------------------------------------------------------
 // Buttons (bottom bar and win panel)
 
-type Button = { id: "undo" | "new" | "again"; label: string; rect: Rect; enabled: boolean };
+type Button = {
+  id: "undo" | "new" | "again" | "background";
+  label: string;
+  rect: Rect;
+  enabled: boolean;
+};
 
 const barY = (): number => screenH - BAR_H + 3;
 
 const bottomButtons = (): Button[] => [
   { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.undoGroups.canUndo },
   { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
+  // Picture icon (no label) at the far right: switches the background.
+  { id: "background", label: "", rect: { x: SCREEN_W - 7 - 15, y: barY(), w: 15, h: 10 }, enabled: true },
 ];
 
 const panel = (): Rect => ({ x: 40, y: Math.round(screenH / 2 - 46), w: SCREEN_W - 80, h: 72 });
@@ -627,6 +616,7 @@ const pressButton = (button: Button): void => {
   if (!button.enabled) return;
   if (button.id === "undo") undo();
   if (button.id === "new" || button.id === "again") newGame();
+  if (button.id === "background") cycleScene();
 };
 
 // ---------------------------------------------------------------------------
@@ -675,11 +665,6 @@ canvas.addEventListener("pointerdown", (event) => {
   // Primary button only, and one pointer at a time (a second finger is ignored).
   if (event.button !== 0 || drag) return;
   const { x, y } = toLogical(event);
-  // The HUD bar doubles as the background switcher.
-  if (y < HUD_H) {
-    cycleScene();
-    return;
-  }
   const button = activeButtons().find((candidate) => pointInRect(candidate.rect, x, y));
   if (button) {
     pressButton(button);
@@ -906,6 +891,33 @@ const drawHud = (now: number): void => {
   drawText(ctx, time, SCREEN_W - 4 - textWidth(time), 3, PALETTE.text);
 };
 
+// A tiny framed landscape (sun over hills), the usual "picture" symbol.
+const PICTURE_ICON = [
+  "fffffffff",
+  "f.....s.f",
+  "f.......f",
+  "f..h....f",
+  "f.hhh.h.f",
+  "fhhhhhhhf",
+  "fffffffff",
+];
+const PICTURE_COLORS: Readonly<Record<string, string>> = {
+  f: PALETTE.text,
+  s: PALETTE.gold,
+  h: PALETTE.jewel,
+};
+
+const drawPictureIcon = (left: number, top: number): void => {
+  PICTURE_ICON.forEach((row, y) => {
+    [...row].forEach((cell, x) => {
+      const color = PICTURE_COLORS[cell];
+      if (!color) return;
+      ctx.fillStyle = color;
+      ctx.fillRect(left + x, top + y, 1, 1);
+    });
+  });
+};
+
 const drawButton = (button: Button): void => {
   const { rect } = button;
   ctx.fillStyle = PALETTE.outline;
@@ -915,6 +927,10 @@ const drawButton = (button: Button): void => {
   ctx.fillStyle = button.enabled ? PALETTE.backLight : PALETTE.slot;
   ctx.fillRect(rect.x, rect.y, rect.w, 1);
   const color = button.enabled ? PALETTE.text : PALETTE.textDim;
+  if (button.id === "background") {
+    drawPictureIcon(rect.x + Math.round((rect.w - 9) / 2), rect.y + Math.round((rect.h - 7) / 2));
+    return;
+  }
   drawText(
     ctx,
     button.label,
@@ -957,12 +973,6 @@ const drawWinPanel = (now: number): void => {
 };
 
 const drawParticles = (now: number): void => {
-  for (const mote of dust) {
-    if (Math.sin(mote.life) > 0.2) {
-      ctx.fillStyle = mote.color;
-      ctx.fillRect(Math.round(mote.x), Math.round(mote.y), 1, 1);
-    }
-  }
   for (const bit of confetti) {
     ctx.fillStyle = bit.color;
     const wide = Math.sin(bit.life + now / 200) > 0;
