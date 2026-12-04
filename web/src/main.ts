@@ -24,6 +24,7 @@ import {
 } from "./moves";
 import type { MoveSource, MoveTarget } from "./moves";
 import { PALETTE } from "./palette";
+import { isUpdateReady, registerServiceWorker } from "./pwa";
 import { drawText, textWidth } from "./pixel-font";
 import { RecordingGame } from "./recording-game";
 import { randomSeed } from "./rng";
@@ -354,6 +355,14 @@ const undo = (): void => {
 };
 
 const newGame = (seed = randomSeed()): void => {
+  // A new deploy took over while this game was open: start the new deal on
+  // the new build. The deal number in the URL differs from the saved game,
+  // so the reloaded page deals it rather than resuming the old one.
+  if (isUpdateReady()) {
+    history.replaceState(null, "", `#${seed}`);
+    location.reload();
+    return;
+  }
   closeDealDialog();
   cancelDrag();
   wasteSteps = [];
@@ -1329,7 +1338,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") saveGame();
 });
 requestAnimationFrame(tick);
-
+registerServiceWorker();
 
 // Dev-only read hook for browser-driven tests; stripped from production builds.
 if (import.meta.env.DEV) {
