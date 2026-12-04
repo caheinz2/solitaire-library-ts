@@ -220,10 +220,25 @@ const afterPlayerMove = (): void => {
   if (session.finishedSeconds === null) startAutoPlay(AUTO_START_MS);
 };
 
+const wasteMoving = (now: number): boolean =>
+  layout.cards.some((placement) => {
+    if (placement.location.kind !== "waste") return false;
+    const motion = motions.get(placement.id);
+    const target = targetOf(placement, now);
+    return (
+      !!motion && (Math.abs(motion.x - target.x) > 0.5 || Math.abs(motion.y - target.y) > 0.5)
+    );
+  });
+
 const autoPlayStep = (now: number): void => {
-  // Hold off while the player is holding cards or a draw is still dealing.
+  // Hold off while the player is holding cards or a draw is still dealing,
+  // and until the waste has come to rest: right after a draw the old fan is
+  // still tucking under the new cards, and taking the top card then would
+  // show the old cards sliding left behind the new ones shifting right.
   const dealing = wasteSteps.length > 0 && now < (wasteSteps.at(-1)?.at ?? 0);
-  if (!session.autoPlaying || now < nextAutoAt || drag || dealing) return;
+  if (!session.autoPlaying || now < nextAutoAt || drag || dealing || wasteMoving(now)) {
+    return;
+  }
   // A held-back card is released once it is no longer on top of a pile.
   const tops = new Set(board.tableau.flatMap((pile) => pile.slice(-1).map(cardId)));
   for (const id of session.heldBack) if (!tops.has(id)) session.heldBack.delete(id);
