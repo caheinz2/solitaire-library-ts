@@ -1,5 +1,6 @@
 import type { Card } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
+import { MAX_DEAL_DIGITS, parseDealNumber, sanitizeDealInput } from "./deal-number";
 import {
   BAR_H,
   CARD_H,
@@ -48,12 +49,14 @@ import type { Stats } from "./stats";
 // instead of relying on CSS image-rendering support.
 const canvas = document.querySelector<HTMLCanvasElement>("#screen");
 const frame = document.querySelector<HTMLElement>("#frame");
+const dealInputOrNull = document.querySelector<HTMLInputElement>("#deal-input");
 const screenCtxOrNull = canvas?.getContext("2d");
 const buffer = document.createElement("canvas");
 const ctxOrNull = buffer.getContext("2d");
-if (!canvas || !frame || !screenCtxOrNull || !ctxOrNull) {
+if (!canvas || !frame || !dealInputOrNull || !screenCtxOrNull || !ctxOrNull) {
   throw new Error("Missing #screen canvas");
 }
+const dealInput: HTMLInputElement = dealInputOrNull;
 const screenCtx: CanvasRenderingContext2D = screenCtxOrNull;
 const ctx: CanvasRenderingContext2D = ctxOrNull;
 buffer.width = SCREEN_W;
@@ -91,6 +94,7 @@ const fitToWindow = (): void => {
   canvas.height = Math.round(cssH * dpr);
   ctx.imageSmoothingEnabled = false;
   screenCtx.imageSmoothingEnabled = false;
+  positionDealInput();
 };
 
 const presentBuffer = (): void => {
@@ -337,6 +341,7 @@ const undo = (): void => {
 };
 
 const newGame = (seed = randomSeed()): void => {
+  closeDealDialog();
   cancelDrag();
   wasteSteps = [];
   session = createSession(seed);
@@ -629,7 +634,7 @@ const updateParticles = (dt: number): void => {
 // Buttons (bottom bar and win panel)
 
 type Button = {
-  id: "undo" | "new" | "stats" | "again" | "close";
+  id: "undo" | "new" | "stats" | "again" | "close" | "start" | "cancel";
   label: string;
   rect: Rect;
   enabled: boolean;
@@ -668,6 +673,7 @@ const closeButton = (): Button => {
 };
 
 const activeButtons = (): Button[] => {
+  if (dealDialogOpen) return dealDialogButtons();
   if (statsOpen) return [closeButton()];
   return session.finishedSeconds !== null ? [againButton(), ...bottomButtons()] : bottomButtons();
 };
@@ -678,7 +684,118 @@ const pressButton = (button: Button): void => {
   if (button.id === "new" || button.id === "again") newGame();
   if (button.id === "stats") statsOpen = true;
   if (button.id === "close") statsOpen = false;
+  if (button.id === "start") confirmDealDialog();
+  if (button.id === "cancel") closeDealDialog();
 };
+
+// ---------------------------------------------------------------------------
+// Deal dialog: tap "DEAL n" in the top bar to type a deal number and start it.
+
+let dealDialogOpen = false;
+let dealFieldShakeUntil = 0;
+
+// The tappable "DEAL n" label, padded out to the full height of the top bar
+// so it is a reasonable target on a phone.
+const dealLabelRect = (): Rect => ({
+  x: 0,
+  y: 0,
+  w: 4 + textWidth(`DEAL ${session.seed}`) + 4,
+  h: HUD_H,
+});
+
+// Near the top rather than centred: on iPhones the numeric keypad slides over
+// the bottom of the page without resizing it, and would hide the buttons.
+const dealPanel = (): Rect => ({ ...panel(), y: HUD_H + 26 });
+
+const dealField = (): Rect => {
+  const PANEL = dealPanel();
+  const w = textWidth("9".repeat(MAX_DEAL_DIGITS)) + 12;
+  return { x: Math.round((SCREEN_W - w) / 2), y: PANEL.y + 28, w, h: 13 };
+};
+
+const dealDialogButtons = (): Button[] => {
+  const PANEL = dealPanel();
+  const y = PANEL.y + PANEL.h - 18;
+  const startW = 31;
+  const cancelW = 35;
+  const gap = 6;
+  const left = Math.round((SCREEN_W - startW - gap - cancelW) / 2);
+  return [
+    {
+      id: "start",
+      label: "START",
+      rect: { x: left, y, w: startW, h: 11 },
+      enabled: parseDealNumber(dealInput.value) !== null,
+    },
+    { id: "cancel", label: "CANCEL", rect: { x: left + startW + gap, y, w: cancelW, h: 11 }, enabled: true },
+  ];
+};
+
+// The hidden input sits exactly over the drawn field, so tapping the field
+// focuses it (and brings the keypad back if the phone dismissed it).
+function positionDealInput(): void {
+  const field = dealField();
+  dealInput.style.left = `${(field.x / SCREEN_W) * 100}%`;
+  dealInput.style.top = `${(field.y / screenH) * 100}%`;
+  dealInput.style.width = `${(field.w / SCREEN_W) * 100}%`;
+  dealInput.style.height = `${(field.h / screenH) * 100}%`;
+}
+
+// Must run inside the tap's event handler: phones only open the keyboard for
+// a focus() that comes straight from a user gesture.
+const openDealDialog = (): void => {
+  dealDialogOpen = true;
+  statsOpen = false;
+  dealInput.value = String(session.seed);
+  positionDealInput();
+  dealInput.style.display = "block";
+  dealInput.focus();
+  // Selected, so typing replaces the current number.
+  dealInput.select();
+};
+
+function closeDealDialog(): void {
+  if (!dealDialogOpen) return;
+  dealDialogOpen = false;
+  dealInput.blur();
+  dealInput.style.display = "none";
+}
+
+// Starts the typed deal through newGame, like editing the URL's deal number,
+// so it is saved like any other deal. The current number re-deals it fresh.
+function confirmDealDialog(): void {
+  const seed = parseDealNumber(dealInput.value);
+  if (seed === null) {
+    dealFieldShakeUntil = performance.now() + 260;
+    dealInput.focus();
+    return;
+  }
+  newGame(seed);
+}
+
+// A typed letter would replace the selected number and then be stripped,
+// leaving the field empty; ignore it instead. (Paste is cleaned up below.)
+dealInput.addEventListener("beforeinput", (event) => {
+  if (event.inputType === "insertText" && event.data !== null && !/\d/.test(event.data)) {
+    event.preventDefault();
+  }
+});
+
+dealInput.addEventListener("input", () => {
+  const clean = sanitizeDealInput(dealInput.value);
+  if (clean !== dealInput.value) dealInput.value = clean;
+});
+
+dealInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    confirmDealDialog();
+  } else if (event.key === "Escape") {
+    closeDealDialog();
+  } else {
+    return;
+  }
+  event.preventDefault();
+});
 
 // ---------------------------------------------------------------------------
 // Input: drag to move, tap to auto-play, tap stock to draw.
@@ -721,6 +838,11 @@ const placementsFrom = (hit: CardPlacement): CardPlacement[] => {
 };
 
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+// A press on the canvas would otherwise move focus off the deal field (and
+// close the phone keyboard) right after the dialog opened or was tapped.
+canvas.addEventListener("mousedown", (event) => {
+  if (dealDialogOpen) event.preventDefault();
+});
 
 canvas.addEventListener("pointerdown", (event) => {
   // Primary button only, and one pointer at a time (a second finger is ignored).
@@ -729,6 +851,20 @@ canvas.addEventListener("pointerdown", (event) => {
   const button = activeButtons().find((candidate) => pointInRect(candidate.rect, x, y));
   if (button) {
     pressButton(button);
+    return;
+  }
+  // The deal dialog is modal: a tap on the panel keeps typing in the field,
+  // a tap outside it cancels.
+  if (dealDialogOpen) {
+    if (pointInRect(dealPanel(), x, y)) {
+      dealInput.focus();
+    } else {
+      closeDealDialog();
+    }
+    return;
+  }
+  if (pointInRect(dealLabelRect(), x, y)) {
+    openDealDialog();
     return;
   }
   // A tap outside the stats panel's button closes it too.
@@ -872,6 +1008,16 @@ canvas.addEventListener("lostpointercapture", (event) => {
 
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
+  // The deal dialog is modal too. Its field handles Enter and Esc; this
+  // catches them when focus has wandered off the field.
+  if (dealDialogOpen) {
+    if (event.target !== dealInput && (key === "enter" || key === "escape")) {
+      if (key === "enter") confirmDealDialog();
+      else closeDealDialog();
+      event.preventDefault();
+    }
+    return;
+  }
   // The stats panel is modal: Esc closes it and other game keys do nothing.
   if (statsOpen) {
     if (key === "escape") {
@@ -948,7 +1094,12 @@ const drawSlots = (): void => {
 const drawHud = (): void => {
   ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
   ctx.fillRect(0, 0, SCREEN_W, HUD_H);
-  drawText(ctx, `DEAL ${session.seed}`, 4, 3, PALETTE.textDim);
+  const deal = `DEAL ${session.seed}`;
+  drawText(ctx, deal, 4, 3, PALETTE.textDim);
+  // A dotted underline under the number hints that it can be tapped to edit.
+  ctx.fillStyle = PALETTE.slot;
+  const numberX = 4 + textWidth("DEAL ");
+  for (let x = numberX; x < 4 + textWidth(deal); x += 2) ctx.fillRect(x, 9, 1, 1);
   const moves = `MOVES ${session.moves}`;
   drawText(ctx, moves, Math.round((SCREEN_W - textWidth(moves)) / 2), 3, PALETTE.text);
   const time = formatTime(elapsedSeconds());
@@ -980,8 +1131,13 @@ const drawBottomBar = (): void => {
 };
 
 // A dimmed board with a framed panel: a big title, centred lines, a button.
-const drawPanel = (title: string, bob: number, lines: string[], button: Button): void => {
-  const PANEL = panel();
+const drawPanel = (
+  title: string,
+  bob: number,
+  lines: string[],
+  buttons: Button[],
+  PANEL: Rect = panel(),
+): void => {
   ctx.fillStyle = "rgba(12, 9, 18, 0.5)";
   ctx.fillRect(0, 0, SCREEN_W, screenH);
   ctx.fillStyle = PALETTE.outline;
@@ -995,7 +1151,7 @@ const drawPanel = (title: string, bob: number, lines: string[], button: Button):
   lines.forEach((line, index) => {
     drawText(ctx, line, Math.round((SCREEN_W - textWidth(line)) / 2), PANEL.y + 30 + index * 9, PALETTE.text);
   });
-  drawButton(button);
+  buttons.forEach(drawButton);
 };
 
 const bestTime = (): string =>
@@ -1006,7 +1162,7 @@ const drawWinPanel = (now: number): void => {
   drawPanel("YOU WIN!", Math.round(Math.sin(now / 300)), [
     `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
     `WINS ${stats.won}/${stats.played}  BEST ${bestTime()}`,
-  ], againButton());
+  ], [againButton()]);
 };
 
 const drawStatsPanel = (): void => {
@@ -1014,7 +1170,43 @@ const drawStatsPanel = (): void => {
   drawPanel("STATS", 0, [
     `PLAYED ${stats.played}  WON ${stats.won}`,
     `WIN RATE ${rate === null ? "--" : `${rate}%`}  BEST ${bestTime()}`,
-  ], closeButton());
+  ], [closeButton()]);
+};
+
+const drawDealDialog = (now: number): void => {
+  drawPanel("NEW DEAL", 0, [], dealDialogButtons(), dealPanel());
+  const field = dealField();
+  const shaking = now < dealFieldShakeUntil;
+  const x = field.x + (shaking ? Math.round(Math.sin((dealFieldShakeUntil - now) / 22) * 2) : 0);
+  const valid = parseDealNumber(dealInput.value) !== null;
+  ctx.fillStyle = PALETTE.outline;
+  ctx.fillRect(x - 1, field.y - 1, field.w + 2, field.h + 2);
+  ctx.fillStyle = PALETTE.felt;
+  ctx.fillRect(x, field.y, field.w, field.h);
+  ctx.fillStyle = shaking ? PALETTE.red : PALETTE.goldDim;
+  ctx.fillRect(x, field.y + field.h - 1, field.w, 1);
+
+  const text = dealInput.value;
+  const width = textWidth(text);
+  const textX = x + Math.round((field.w - width) / 2);
+  const textY = field.y + 4;
+  const allSelected =
+    text.length > 0 && dealInput.selectionStart === 0 && dealInput.selectionEnd === text.length;
+  if (allSelected) {
+    ctx.fillStyle = PALETTE.back;
+    ctx.fillRect(textX - 1, textY - 1, width + 2, 7);
+  }
+  drawText(ctx, text, textX, textY, valid ? PALETTE.text : PALETTE.textDim);
+  // A blinking caret, where the input's own (invisible) caret is.
+  const focused = document.activeElement === dealInput;
+  if (focused && !allSelected && Math.floor(now / 500) % 2 === 0) {
+    const before = text.slice(0, dealInput.selectionEnd ?? text.length);
+    ctx.fillStyle = PALETTE.gold;
+    // Between glyphs it takes the spacing column; at either end it keeps a
+    // pixel clear of the digits.
+    const nudge = before.length === 0 ? -1 : before.length === text.length ? 1 : 0;
+    ctx.fillRect(textX + textWidth(before) + nudge, textY - 1, 1, 7);
+  }
 };
 
 const drawParticles = (now: number): void => {
@@ -1056,7 +1248,9 @@ const render = (now: number): void => {
   floating.forEach((placement) => drawCard(placement, now, true));
 
   drawBottomBar();
-  if (statsOpen) {
+  if (dealDialogOpen) {
+    drawDealDialog(now);
+  } else if (statsOpen) {
     drawStatsPanel();
   } else if (session.finishedSeconds !== null) {
     drawWinPanel(now);
