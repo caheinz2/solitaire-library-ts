@@ -66,3 +66,18 @@ describe("UndoGroups", () => {
     expect(groups.takeUndo()).toBeNull();
   });
 });
+
+describe("UndoGroups serialisation", () => {
+  it("restores the same stack from its JSON copy", () => {
+    const groups = new UndoGroups();
+    groups.startDeal();
+    groups.addAutoMove();
+    groups.closeAutoPlay();
+    groups.startPlayerMove();
+    const restored = new UndoGroups(JSON.parse(JSON.stringify(groups.toJSON())));
+
+    expect(restored.toJSON()).toEqual(groups.toJSON());
+    expect(restored.takeUndo()).toEqual({ coreMoves: 1, counted: true });
+    expect(restored.canUndo).toBe(false);
+  });
+});
