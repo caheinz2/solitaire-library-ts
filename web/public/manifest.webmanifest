@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "lofi solitaire",
   "short_name": "solitaire",
   "description": "Klondike solitaire (draw 3) in lofi pixel art.",

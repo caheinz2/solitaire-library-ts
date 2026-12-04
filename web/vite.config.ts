@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
-import { fillServiceWorker, precacheUrls } from "./src/precache";
+import { assertSingleBundle, fillServiceWorker, precacheUrls } from "./src/precache.ts";
 
 // Hostnames the Pi is reached by on the LAN and tailnet.
 const allowedHosts = ["pi5", "pi5.local", ".ts.net"];
@@ -21,8 +21,9 @@ function serviceWorker(): Plugin {
     name: "solitaire-service-worker",
     apply: "build",
     writeBundle({ dir }) {
-      if (!dir) return;
+      if (!dir) throw new Error("service worker: build has no output directory");
       const urls = precacheUrls(listFiles(dir));
+      assertSingleBundle(urls);
       const hash = createHash("sha256");
       for (const url of urls) hash.update(url).update(readFileSync(join(dir, url)));
       const template = readFileSync(new URL("./src/sw.js", import.meta.url), "utf8");

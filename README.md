@@ -76,9 +76,11 @@ connection.
 - Open **https://pi5.tailb0cec8.ts.net:8443** (Tailscale Funnel to the
   container) and use *Add to Home Screen* (iOS Safari: Share menu; Android
   Chrome: menu / install prompt).
+- Open the installed app once while online before relying on it offline: iOS
+  gives home-screen apps their own storage, separate from Safari's.
 - Browsers only allow service workers over HTTPS (or on `localhost`), so plain
-  **http://pi5.local:4173** still works as a normal website but can't be
-  installed and doesn't work offline.
+  **http://pi5.local:4173** still works as a normal website, but it won't
+  install as a standalone app or work offline (at most a home-screen bookmark).
 - **Updates:** each build writes a new `sw.js` with its file list and a content
   hash (`web/vite.config.ts` fills in the `web/src/sw.js` template). The app
   checks for it on launch and when it comes back to the foreground, downloads

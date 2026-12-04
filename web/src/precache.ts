@@ -30,6 +30,24 @@ export function fillServiceWorker(
     throw new Error("service worker template is missing its placeholders");
   }
   return template
-    .replace('"__VERSION__"', JSON.stringify(build.version))
-    .replace("__PRECACHE__", JSON.stringify(build.urls));
+    // Function replacers, so a `$` in a file name isn't read as a pattern.
+    .replace('"__VERSION__"', () => JSON.stringify(build.version))
+    .replace("__PRECACHE__", () => JSON.stringify(build.urls));
+}
+
+/**
+ * The worker takes over as soon as a new build is installed and drops the old
+ * build's cache (sw.js). That is only safe while a running page never fetches
+ * a hashed asset after startup, i.e. while the build is a single JS bundle.
+ * Fail the build if that stops being true rather than break open pages after
+ * a deploy; the fix then is to keep old caches around or stop skipWaiting.
+ */
+export function assertSingleBundle(urls: ReadonlyArray<string>): void {
+  const assets = urls.filter((url) => url.startsWith("assets/"));
+  if (assets.length !== 1 || !assets[0]?.endsWith(".js")) {
+    throw new Error(
+      `service worker: expected one JS bundle in assets/, found ${JSON.stringify(assets)}; ` +
+        "see assertSingleBundle in web/src/precache.ts",
+    );
+  }
 }
