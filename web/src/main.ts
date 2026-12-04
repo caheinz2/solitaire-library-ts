@@ -239,11 +239,12 @@ const afterMove = (delta: number): void => {
   if (session.game.isWon && session.finishedSeconds === null) {
     session.finishedSeconds = elapsedSeconds();
     session.autoPlaying = false;
+    // Like the best time, the best score counts only the deal's first win:
+    // undoing a win and winning again doesn't update stats.
     if (!session.winRecorded) {
       session.winRecorded = true;
-      updateStats(
-        recordWin(stats, session.finishedSeconds, finalScore(session.game.score.points, session.finishedSeconds)),
-      );
+      const seconds = session.finishedSeconds;
+      updateStats(recordWin(stats, seconds, finalScore(session.game.score.points, seconds)));
     }
     startConfetti();
   }

@@ -82,9 +82,11 @@ export const timePenalty = (seconds: number): number =>
 export const winBonus = (seconds: number): number =>
   seconds < BONUS_MIN_SECONDS ? 0 : Math.floor(BONUS_NUMERATOR / seconds);
 
-// The score shown while playing. The time penalty is taken off the move
-// score at display time, so it can't push the stored score into a hole that
-// later moves would have to climb out of.
+// The score shown while playing: the move score less the whole time penalty
+// so far, floored at 0. Windows takes the penalty off the running score as
+// it goes (so it soaks into a 0 floor); doing that here would mean saving a
+// timestamp with every move. The difference: once the penalty outgrows the
+// move score, new points stay hidden until they catch up with it.
 export const displayScore = (points: number, seconds: number): number =>
   Math.max(0, points - timePenalty(seconds));
 

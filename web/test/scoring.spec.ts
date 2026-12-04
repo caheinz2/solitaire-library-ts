@@ -72,6 +72,7 @@ describe("time penalty and win bonus", () => {
   });
 
   it("gives 700,000 / seconds for a win of 30 seconds or more", () => {
+    expect(winBonus(0)).toBe(0);
     expect(winBonus(29)).toBe(0);
     expect(winBonus(30)).toBe(23333);
     expect(winBonus(300)).toBe(2333);
@@ -106,8 +107,10 @@ describe("RecordingGame score", () => {
     const game = RecordingGame.deal(1);
     const history: MoveScore[] = [game.score];
     for (let i = 0; i < 150; i += 1) {
+      const length = game.log.length;
       play(game, 1);
-      history.push(game.score);
+      // Keep history in step with the log, even if a step applied nothing.
+      if (game.log.length > length) history.push(game.score);
     }
     history.pop();
     while (game.undo()) expect(game.score).toEqual(history.pop());
