@@ -3,8 +3,7 @@ import type { Card } from "@caheinz2/solitaire-core";
 import type { BoardView } from "../src/layout";
 import {
   applyMove,
-  autoFinishStep,
-  canAutoFinish,
+  autoFoundationStep,
   smartTargets,
   sourceForLocation,
   tryTargets,
@@ -126,26 +125,93 @@ describe("tryTargets with a real game", () => {
   });
 });
 
-describe("auto finish", () => {
-  const board: BoardView = {
-    ...emptyBoard,
-    tableau: [[card("2", "hearts")], [card("A", "hearts")], [], [], [], [], []],
-  };
+describe("autoFoundationStep", () => {
+  const acceptAll = () => recordingGame(() => true);
 
-  it("is available only when stock and waste are empty and all cards are face up", () => {
-    expect(canAutoFinish(board)).toBe(true);
-    expect(canAutoFinish({ ...board, waste: [card("3", "clubs")] })).toBe(false);
-    expect(
-      canAutoFinish({ ...board, tableau: [[card("2", "hearts", false)], [], [], [], [], [], []] }),
-    ).toBe(false);
+  it("sends the lowest-rank playable card first", () => {
+    const board: BoardView = {
+      ...emptyBoard,
+      waste: [card("2", "spades")],
+      tableau: [[card("3", "hearts")], [card("A", "hearts")], [], [], [], [], []],
+    };
+    const { game, calls } = acceptAll();
+
+    expect(autoFoundationStep(game, board)).toBe(true);
+    expect(calls).toEqual(["moveTableauToFoundation(1,0)"]);
   });
 
-  it("makes one foundation move per step", () => {
-    const { game, calls } = recordingGame(
-      (name, args) => name === "moveTableauToFoundation" && args[0] === 1 && args[1] === 0,
-    );
+  it("prefers the waste on equal ranks and stops at the first move", () => {
+    const board: BoardView = {
+      ...emptyBoard,
+      waste: [card("A", "spades")],
+      tableau: [[card("A", "hearts")], [], [], [], [], [], []],
+    };
+    const { game, calls } = acceptAll();
 
-    expect(autoFinishStep(game, board)).toBe(true);
-    expect(calls.at(-1)).toBe("moveTableauToFoundation(1,0)");
+    expect(autoFoundationStep(game, board)).toBe(true);
+    expect(calls).toEqual(["moveWasteToFoundation(0)"]);
+  });
+
+  it("tries every foundation, then the next candidate, and skips face-down tops", () => {
+    const board: BoardView = {
+      ...emptyBoard,
+      tableau: [[card("A", "clubs", false)], [card("5", "hearts")], [card("6", "clubs")], [], [], [], []],
+    };
+    const { game, calls } = recordingGame((_name, args) => args[0] === 2 && args[1] === 3);
+
+    expect(autoFoundationStep(game, board)).toBe(true);
+    expect(calls).toEqual([
+      "moveTableauToFoundation(1,0)",
+      "moveTableauToFoundation(1,1)",
+      "moveTableauToFoundation(1,2)",
+      "moveTableauToFoundation(1,3)",
+      "moveTableauToFoundation(2,0)",
+      "moveTableauToFoundation(2,1)",
+      "moveTableauToFoundation(2,2)",
+      "moveTableauToFoundation(2,3)",
+    ]);
+  });
+
+  it("passes over cards the caller holds back", () => {
+    const board: BoardView = {
+      ...emptyBoard,
+      tableau: [[card("2", "hearts")], [card("4", "clubs")], [], [], [], [], []],
+    };
+    const { game, calls } = acceptAll();
+
+    expect(autoFoundationStep(game, board, (c) => c.rank === "2")).toBe(true);
+    expect(calls).toEqual(["moveTableauToFoundation(1,0)"]);
+    expect(autoFoundationStep(recordingGame(() => true).game, board, () => true)).toBe(false);
+  });
+
+  it("reports false when nothing can go up", () => {
+    const board: BoardView = {
+      ...emptyBoard,
+      waste: [card("9", "spades")],
+      tableau: [[card("K", "hearts")], [], [], [], [], [], []],
+    };
+    const { game } = recordingGame(() => false);
+
+    expect(autoFoundationStep(game, board)).toBe(false);
+  });
+
+  it("moves real aces from a fresh deal until none are left", () => {
+    const game = Game.create({ rng: () => 0.5 });
+    const read = (): BoardView => ({
+      stock: game.stock,
+      waste: game.waste,
+      foundations: game.foundations,
+      tableau: game.tableau,
+    });
+    const visibleAces = read().tableau.filter((pile) => pile.at(-1)?.rank === "A").length;
+    let moves = 0;
+    while (autoFoundationStep(game, read())) moves += 1;
+
+    const onFoundations = read().foundations.reduce((sum, f) => sum + f.cards.length, 0);
+    expect(visibleAces).toBeGreaterThan(0);
+    expect(onFoundations).toBe(moves);
+    expect(moves).toBeGreaterThanOrEqual(visibleAces);
+    // Nothing left that could still go up.
+    expect(autoFoundationStep(game, read())).toBe(false);
   });
 });

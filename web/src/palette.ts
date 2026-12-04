@@ -22,5 +22,4 @@ export const PALETTE = {
   text: "#e6d9bf",
   textDim: "#7d8f99",
   shadow: "rgba(10, 6, 16, 0.45)",
-  highlight: "#f2d28c",
 } as const;

@@ -1,4 +1,5 @@
 import { Game } from "@caheinz2/solitaire-core";
+import type { Card } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
 import {
   BAR_H,
@@ -16,8 +17,7 @@ import {
 } from "./layout";
 import type { BoardView, CardPlacement, Layout, Rect } from "./layout";
 import {
-  autoFinishStep,
-  canAutoFinish,
+  autoFoundationStep,
   smartTargets,
   sourceForLocation,
   tryTargets,
@@ -27,6 +27,7 @@ import { PALETTE } from "./palette";
 import { drawText, textWidth } from "./pixel-font";
 import { mulberry32, randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
+import { UndoGroups } from "./undo-groups";
 import {
   formatTime,
   loadStats,
@@ -104,7 +105,12 @@ type Session = {
   finishedSeconds: number | null;
   // Stats count a deal's win once, even if it is undone and won again.
   winRecorded: boolean;
-  autoFinishing: boolean;
+  // Sending playable cards to the foundations, one every AUTO_STEP_MS.
+  autoPlaying: boolean;
+  undoGroups: UndoGroups;
+  // Cards the player just pulled down from a foundation. Auto-play leaves
+  // them alone until they are covered or moved, or it would undo the pull.
+  heldBack: Set<string>;
 };
 
 let stats: Stats = loadStats();
@@ -121,7 +127,9 @@ function createSession(seed: number): Session {
     startedAt: null,
     finishedSeconds: null,
     winRecorded: false,
-    autoFinishing: false,
+    autoPlaying: false,
+    undoGroups: new UndoGroups(),
+    heldBack: new Set(),
   };
 }
 
@@ -153,9 +161,10 @@ const elapsedSeconds = (): number => {
     : Math.floor((performance.now() - session.startedAt) / 1000);
 };
 
-// Called after every successful game action.
-const afterMove = (delta: 1 | -1): void => {
-  if (session.startedAt === null) {
+// Called after every successful game action. delta is the change in the
+// player's move count (0 for auto-play moves).
+const afterMove = (delta: number): void => {
+  if (session.startedAt === null && delta > 0) {
     session.startedAt = performance.now();
     stats = recordGameStarted(stats);
   }
@@ -166,7 +175,7 @@ const afterMove = (delta: 1 | -1): void => {
 
   if (session.game.isWon && session.finishedSeconds === null) {
     session.finishedSeconds = elapsedSeconds();
-    session.autoFinishing = false;
+    session.autoPlaying = false;
     if (!session.winRecorded) {
       session.winRecorded = true;
       stats = recordWin(stats, session.finishedSeconds);
@@ -176,9 +185,56 @@ const afterMove = (delta: 1 | -1): void => {
 };
 
 // A drag remembers where its cards came from, so anything that changes the
-// board under it (draw, undo, new deal, auto-finish) drops it first.
+// board under it (draw, undo, new deal) drops it first. Auto-play waits for
+// the drag to end instead.
 const cancelDrag = (): void => {
   drag = null;
+};
+
+// ---------------------------------------------------------------------------
+// Auto-play: after every player action (and each deal), every card that can
+// go to a foundation slides there one at a time, so each move animates and
+// the card it uncovers flips or the waste fan shifts before the next one.
+
+// Wait for the player's card to land (or the deal to finish) before starting.
+const AUTO_START_MS = 220;
+const AUTO_AFTER_DEAL_MS = 1300;
+const AUTO_STEP_MS = 170;
+let nextAutoAt = 0;
+
+const stopAutoPlay = (): void => {
+  session.autoPlaying = false;
+  session.undoGroups.closeAutoPlay();
+};
+
+const startAutoPlay = (delayMs: number): void => {
+  session.autoPlaying = true;
+  nextAutoAt = performance.now() + delayMs;
+};
+
+// Called after a successful player move: one undo group, then auto-play.
+const afterPlayerMove = (): void => {
+  stopAutoPlay();
+  session.undoGroups.startPlayerMove();
+  afterMove(1);
+  if (session.finishedSeconds === null) startAutoPlay(AUTO_START_MS);
+};
+
+const autoPlayStep = (now: number): void => {
+  // Hold off while the player is holding cards or a draw is still dealing.
+  const dealing = wasteSteps.length > 0 && now < (wasteSteps.at(-1)?.at ?? 0);
+  if (!session.autoPlaying || now < nextAutoAt || drag || dealing) return;
+  // A held-back card is released once it is no longer on top of a pile.
+  const tops = new Set(board.tableau.flatMap((pile) => pile.slice(-1).map(cardId)));
+  for (const id of session.heldBack) if (!tops.has(id)) session.heldBack.delete(id);
+  const skip = (card: Card): boolean => session.heldBack.has(cardId(card));
+  if (autoFoundationStep(session.game, board, skip)) {
+    session.undoGroups.addAutoMove();
+    nextAutoAt = now + AUTO_STEP_MS;
+    afterMove(0);
+  } else {
+    stopAutoPlay();
+  }
 };
 
 const draw = (): void => {
@@ -186,20 +242,27 @@ const draw = (): void => {
   const previousWasteLength = board.waste.length;
   const recycled = board.stock.length === 0;
   if (session.game.draw()) {
-    afterMove(1);
+    afterPlayerMove();
     animateDraw(previousWasteLength, recycled);
   }
 };
 
 const undo = (): void => {
+  // Nothing to undo: leave a running auto-play (e.g. the deal's aces) alone.
+  if (!session.undoGroups.canUndo) return;
   cancelDrag();
-  session.autoFinishing = false;
-  if (session.game.undo()) {
+  stopAutoPlay();
+  const group = session.undoGroups.takeUndo();
+  if (!group) return;
+  let undone = 0;
+  while (undone < group.coreMoves && session.game.undo()) undone += 1;
+  if (undone > 0) {
     if (session.finishedSeconds !== null) {
       session.finishedSeconds = null;
       confetti.length = 0;
     }
-    afterMove(-1);
+    // Undo doesn't start auto-play, or it would replay what was just undone.
+    afterMove(group.counted ? -1 : 0);
   }
 };
 
@@ -211,14 +274,14 @@ const newGame = (seed = randomSeed()): void => {
   layout = computeLayout(board, screenH);
   confetti.length = 0;
   dealAnimation();
+  startDealAutoPlay();
 };
 
-const startAutoFinish = (): void => {
-  if (canAutoFinish(board)) {
-    cancelDrag();
-    session.autoFinishing = true;
-  }
-};
+// Aces showing in a fresh deal go up once the deal has landed.
+function startDealAutoPlay(): void {
+  session.undoGroups.startDeal();
+  startAutoPlay(AUTO_AFTER_DEAL_MS);
+}
 
 // ---------------------------------------------------------------------------
 // Card motion: every card eases toward its layout position, so moves, undo,
@@ -494,20 +557,14 @@ const updateParticles = (dt: number): void => {
 // ---------------------------------------------------------------------------
 // Buttons (bottom bar and win panel)
 
-type Button = { id: "undo" | "new" | "auto" | "again"; label: string; rect: Rect; enabled: boolean };
+type Button = { id: "undo" | "new" | "again"; label: string; rect: Rect; enabled: boolean };
 
 const barY = (): number => screenH - BAR_H + 3;
 
-const bottomButtons = (): Button[] => {
-  const buttons: Button[] = [
-    { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.game.canUndo },
-    { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
-  ];
-  if (canAutoFinish(board) && !session.autoFinishing) {
-    buttons.push({ id: "auto", label: "AUTO", rect: { x: SCREEN_W - 32, y: barY(), w: 25, h: 10 }, enabled: true });
-  }
-  return buttons;
-};
+const bottomButtons = (): Button[] => [
+  { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.undoGroups.canUndo },
+  { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
+];
 
 const panel = (): Rect => ({ x: 40, y: Math.round(screenH / 2 - 46), w: SCREEN_W - 80, h: 72 });
 const againButton = (): Button => {
@@ -527,7 +584,6 @@ const pressButton = (button: Button): void => {
   if (!button.enabled) return;
   if (button.id === "undo") undo();
   if (button.id === "new" || button.id === "again") newGame();
-  if (button.id === "auto") startAutoFinish();
 };
 
 // ---------------------------------------------------------------------------
@@ -581,7 +637,7 @@ canvas.addEventListener("pointerdown", (event) => {
     pressButton(button);
     return;
   }
-  if (session.finishedSeconds !== null || session.autoFinishing) return;
+  if (session.finishedSeconds !== null) return;
 
   const hit = hitTestCard(layout, x, y);
   if ((!hit && pointInRect(layout.stock, x, y)) || hit?.location.kind === "stock") {
@@ -690,8 +746,13 @@ const endDrag = (cancelled: boolean): void => {
   const targets = current.active
     ? dropTargets(current)
     : smartTargets(current.source, board);
+  const pulledDown =
+    current.source.kind === "foundation"
+      ? board.foundations[current.source.foundationIndex].cards.at(-1)
+      : undefined;
   if (tryTargets(session.game, current.source, targets)) {
-    afterMove(1);
+    if (pulledDown) session.heldBack.add(cardId(pulledDown));
+    afterPlayerMove();
   } else if (!current.active) {
     shakeCards([...current.ids]);
   }
@@ -722,8 +783,6 @@ window.addEventListener("keydown", (event) => {
     undo();
   } else if (key === "n") {
     newGame();
-  } else if (key === "a") {
-    startAutoFinish();
   } else {
     return;
   }
@@ -789,16 +848,15 @@ const drawHud = (): void => {
   drawText(ctx, time, SCREEN_W - 4 - textWidth(time), 3, PALETTE.text);
 };
 
-const drawButton = (button: Button, now: number): void => {
+const drawButton = (button: Button): void => {
   const { rect } = button;
-  const pulse = button.id === "auto" && Math.floor(now / 450) % 2 === 0;
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(rect.x, rect.y + 1, rect.w, rect.h);
-  ctx.fillStyle = button.enabled ? (pulse ? PALETTE.gold : PALETTE.back) : PALETTE.slotDim;
+  ctx.fillStyle = button.enabled ? PALETTE.back : PALETTE.slotDim;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-  ctx.fillStyle = button.enabled ? (pulse ? PALETTE.highlight : PALETTE.backLight) : PALETTE.slot;
+  ctx.fillStyle = button.enabled ? PALETTE.backLight : PALETTE.slot;
   ctx.fillRect(rect.x, rect.y, rect.w, 1);
-  const color = button.enabled ? (pulse ? PALETTE.outline : PALETTE.text) : PALETTE.textDim;
+  const color = button.enabled ? PALETTE.text : PALETTE.textDim;
   drawText(
     ctx,
     button.label,
@@ -808,14 +866,12 @@ const drawButton = (button: Button, now: number): void => {
   );
 };
 
-const drawBottomBar = (now: number): void => {
+const drawBottomBar = (): void => {
   ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
   ctx.fillRect(0, screenH - BAR_H, SCREEN_W, BAR_H);
-  bottomButtons().forEach((button) => drawButton(button, now));
-  if (!canAutoFinish(board)) {
-    const hint = "TAP TO PLAY - DRAG TO PLACE";
-    drawText(ctx, hint, SCREEN_W - 7 - textWidth(hint), barY() + 3, PALETTE.slot);
-  }
+  bottomButtons().forEach(drawButton);
+  const hint = "TAP TO PLAY - DRAG TO PLACE";
+  drawText(ctx, hint, SCREEN_W - 7 - textWidth(hint), barY() + 3, PALETTE.slot);
 };
 
 const drawWinPanel = (now: number): void => {
@@ -841,7 +897,7 @@ const drawWinPanel = (now: number): void => {
   lines.forEach((line, index) => {
     drawText(ctx, line, Math.round((SCREEN_W - textWidth(line)) / 2), PANEL.y + 30 + index * 9, PALETTE.text);
   });
-  drawButton(againButton(), now);
+  drawButton(againButton());
 };
 
 const drawParticles = (now: number): void => {
@@ -882,7 +938,7 @@ const render = (now: number): void => {
   floating.sort((a, b) => Number(isDragged(a.id)) - Number(isDragged(b.id)));
   floating.forEach((placement) => drawCard(placement, now, true));
 
-  drawBottomBar(now);
+  drawBottomBar();
   if (session.finishedSeconds !== null) {
     drawWinPanel(now);
   }
@@ -892,20 +948,12 @@ const render = (now: number): void => {
 // Main loop
 
 let lastFrame = performance.now();
-let lastAutoStep = 0;
 
 const tick = (now: number): void => {
   const dt = Math.min(64, now - lastFrame);
   lastFrame = now;
 
-  if (session.autoFinishing && now - lastAutoStep > 110) {
-    lastAutoStep = now;
-    if (autoFinishStep(session.game, board)) {
-      afterMove(1);
-    } else {
-      session.autoFinishing = false;
-    }
-  }
+  autoPlayStep(now);
 
   updateMotions(now, dt);
   updateParticles(dt);
@@ -917,6 +965,7 @@ const tick = (now: number): void => {
 window.addEventListener("resize", fitToWindow);
 fitToWindow();
 dealAnimation();
+startDealAutoPlay();
 requestAnimationFrame(tick);
 
 
