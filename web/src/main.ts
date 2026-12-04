@@ -248,6 +248,8 @@ const draw = (): void => {
 };
 
 const undo = (): void => {
+  // Nothing to undo: leave a running auto-play (e.g. the deal's aces) alone.
+  if (!session.undoGroups.canUndo) return;
   cancelDrag();
   stopAutoPlay();
   const group = session.undoGroups.takeUndo();
