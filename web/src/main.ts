@@ -25,6 +25,8 @@ import {
 import type { MoveSource, MoveTarget } from "./moves";
 import { PALETTE } from "./palette";
 import { isUpdateReady, registerServiceWorker } from "./pwa";
+import { SCENE_LABELS, nextScene, parseScene } from "./scenes";
+import type { SceneId } from "./scenes";
 import { drawText, textWidth } from "./pixel-font";
 import { RecordingGame } from "./recording-game";
 import { randomSeed } from "./rng";
@@ -66,7 +68,32 @@ buffer.height = SCREEN_H;
 
 const sprites = createSpriteSheet();
 let screenH = SCREEN_H;
-let background = buildBackground(screenH);
+
+// Which background is showing (issue #21 experiment); remembered per browser.
+const SCENE_KEY = "lofi-solitaire-background";
+const loadScene = (): SceneId => {
+  try {
+    return parseScene(localStorage.getItem(SCENE_KEY));
+  } catch {
+    return parseScene(null);
+  }
+};
+let scene = loadScene();
+let background = buildBackground(scene, screenH);
+// Until when the HUD names the background just picked.
+let sceneLabelUntil = 0;
+const SCENE_LABEL_MS = 1600;
+
+const cycleScene = (): void => {
+  scene = nextScene(scene);
+  try {
+    localStorage.setItem(SCENE_KEY, scene);
+  } catch {
+    // Storage can be unavailable (private mode); the choice just won't stick.
+  }
+  background = buildBackground(scene, screenH);
+  sceneLabelUntil = performance.now() + SCENE_LABEL_MS;
+};
 
 // Portrait screens get a taller logical board instead of letterboxing.
 const fitToWindow = (): void => {
@@ -77,7 +104,7 @@ const fitToWindow = (): void => {
   if (nextH !== screenH) {
     screenH = nextH;
     buffer.height = screenH;
-    background = buildBackground(screenH);
+    background = buildBackground(scene, screenH);
     relayout();
   }
 
@@ -603,18 +630,9 @@ const shakeOffset = (id: string, now: number): number => {
 };
 
 // ---------------------------------------------------------------------------
-// Ambient dust and win confetti
+// Win confetti (ambient motion belongs to each background's overlay)
 
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; color: string };
-
-const dust: Particle[] = Array.from({ length: 16 }, () => ({
-  x: Math.random() * SCREEN_W,
-  y: Math.random() * screenH,
-  vx: (Math.random() - 0.5) * 0.004,
-  vy: -0.002 - Math.random() * 0.004,
-  life: Math.random() * Math.PI * 2,
-  color: PALETTE.goldDim,
-}));
 
 const confetti: Particle[] = [];
 const CONFETTI_COLORS = [PALETTE.gold, PALETTE.red, PALETTE.backLight, PALETTE.cardFace];
@@ -633,15 +651,6 @@ function startConfetti(): void {
 }
 
 const updateParticles = (dt: number): void => {
-  for (const mote of dust) {
-    mote.x = (mote.x + mote.vx * dt + SCREEN_W) % SCREEN_W;
-    mote.y += mote.vy * dt;
-    mote.life += dt * 0.0015;
-    if (mote.y < -2) {
-      mote.y = screenH + 2;
-      mote.x = Math.random() * SCREEN_W;
-    }
-  }
   for (const bit of confetti) {
     bit.life += dt * 0.006;
     bit.x += (bit.vx + Math.sin(bit.life) * 0.008) * dt;
@@ -656,7 +665,7 @@ const updateParticles = (dt: number): void => {
 // Buttons (bottom bar and win panel)
 
 type Button = {
-  id: "undo" | "new" | "stats" | "again" | "close" | "start" | "cancel";
+  id: "undo" | "new" | "stats" | "background" | "again" | "close" | "start" | "cancel";
   label: string;
   rect: Rect;
   enabled: boolean;
@@ -671,6 +680,8 @@ const bottomButtons = (): Button[] => [
   { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.undoGroups.canUndo },
   { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
   { id: "stats", label: "STATS", rect: { x: 61, y: barY(), w: 27, h: 10 }, enabled: true },
+  // Picture icon (no label) at the far right: switches the background.
+  { id: "background", label: "", rect: { x: SCREEN_W - 7 - 15, y: barY(), w: 15, h: 10 }, enabled: true },
 ];
 
 const panel = (): Rect => ({ x: 40, y: Math.round(screenH / 2 - 50), w: SCREEN_W - 80, h: 81 });
@@ -683,6 +694,14 @@ const againButton = (): Button => {
     enabled: true,
   };
 };
+
+// Bar buttons are only 10px tall (about 18 CSS px on a phone), so taps count
+// anywhere in the bar's full height above or below them.
+const BAR_BUTTONS: ReadonlySet<Button["id"]> = new Set(["undo", "new", "stats", "background"]);
+const hitRect = (button: Button): Rect =>
+  BAR_BUTTONS.has(button.id)
+    ? { x: button.rect.x - 1, y: screenH - BAR_H, w: button.rect.w + 2, h: BAR_H }
+    : button.rect;
 
 const closeButton = (): Button => {
   const PANEL = panel();
@@ -710,6 +729,7 @@ const pressButton = (button: Button): void => {
   if (button.id === "stats") statsOpen = true;
   if (button.id === "close") statsOpen = false;
   if (button.id === "cancel") closeDealDialog();
+  if (button.id === "background") cycleScene();
 };
 
 // ---------------------------------------------------------------------------
@@ -884,7 +904,7 @@ canvas.addEventListener("pointerdown", (event) => {
   // Primary button only, and one pointer at a time (a second finger is ignored).
   if (event.button !== 0 || drag) return;
   const { x, y } = toLogical(event);
-  const button = activeButtons().find((candidate) => pointInRect(candidate.rect, x, y));
+  const button = activeButtons().find((candidate) => pointInRect(hitRect(candidate), x, y));
   if (button) {
     pressButton(button);
     return;
@@ -1075,6 +1095,9 @@ window.addEventListener("keydown", (event) => {
     undo();
   } else if (key === "n") {
     newGame();
+  } else if (key === "b") {
+    // Holding the key would rebuild a full background every repeat.
+    if (!event.repeat) cycleScene();
   } else {
     return;
   }
@@ -1130,7 +1153,7 @@ const drawSlots = (): void => {
   layout.tableau.forEach((rect) => ctx.drawImage(sprites.slots.K, rect.x, rect.y));
 };
 
-const drawHud = (): void => {
+const drawHud = (now: number): void => {
   ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
   ctx.fillRect(0, 0, SCREEN_W, HUD_H);
   const deal = `DEAL ${session.seed}`;
@@ -1139,11 +1162,47 @@ const drawHud = (): void => {
   ctx.fillStyle = PALETTE.slot;
   const numberX = 4 + textWidth("DEAL ");
   for (let x = numberX; x < 4 + textWidth(deal); x += 2) ctx.fillRect(x, 9, 1, 1);
-  // Fixed left edges, so the labels don't shuffle as the numbers grow.
-  drawText(ctx, `MOVES ${session.moves}`, 70, 3, PALETTE.text);
-  drawText(ctx, `SCORE ${currentScore()}`, 126, 3, PALETTE.text);
+  if (now < sceneLabelUntil) {
+    // Just after a background switch, its name briefly replaces the counters.
+    const label = SCENE_LABELS[scene];
+    drawText(ctx, label, Math.round((SCREEN_W - textWidth(label)) / 2), 3, PALETTE.gold);
+  } else {
+    // Fixed left edges, so the labels don't shuffle as the numbers grow.
+    drawText(ctx, `MOVES ${session.moves}`, 70, 3, PALETTE.text);
+    drawText(ctx, `SCORE ${currentScore()}`, 126, 3, PALETTE.text);
+  }
   const time = formatTime(elapsedSeconds());
   drawText(ctx, time, SCREEN_W - 4 - textWidth(time), 3, PALETTE.text);
+};
+
+// A tiny framed landscape (sun over hills), the usual "picture" symbol.
+const PICTURE_ICON = [
+  "fffffffff",
+  "f.....s.f",
+  "f.......f",
+  "f..h....f",
+  "f.hhh.h.f",
+  "fhhhhhhhf",
+  "fffffffff",
+];
+const PICTURE_COLORS: Readonly<Record<string, string>> = {
+  f: PALETTE.text,
+  s: PALETTE.gold,
+  h: PALETTE.jewel,
+};
+
+const PICTURE_PIXELS = PICTURE_ICON.flatMap((row, y) =>
+  [...row].flatMap((cell, x) => {
+    const color = PICTURE_COLORS[cell];
+    return color ? [{ x, y, color }] : [];
+  }),
+);
+
+const drawPictureIcon = (left: number, top: number): void => {
+  for (const { x, y, color } of PICTURE_PIXELS) {
+    ctx.fillStyle = color;
+    ctx.fillRect(left + x, top + y, 1, 1);
+  }
 };
 
 const drawButton = (button: Button): void => {
@@ -1155,6 +1214,10 @@ const drawButton = (button: Button): void => {
   ctx.fillStyle = button.enabled ? PALETTE.backLight : PALETTE.slot;
   ctx.fillRect(rect.x, rect.y, rect.w, 1);
   const color = button.enabled ? PALETTE.text : PALETTE.textDim;
+  if (button.id === "background") {
+    drawPictureIcon(rect.x + Math.round((rect.w - 9) / 2), rect.y + Math.round((rect.h - 7) / 2));
+    return;
+  }
   drawText(
     ctx,
     button.label,
@@ -1257,12 +1320,6 @@ const drawDealDialog = (now: number): void => {
 };
 
 const drawParticles = (now: number): void => {
-  for (const mote of dust) {
-    if (Math.sin(mote.life) > 0.2) {
-      ctx.fillStyle = mote.color;
-      ctx.fillRect(Math.round(mote.x), Math.round(mote.y), 1, 1);
-    }
-  }
   for (const bit of confetti) {
     ctx.fillStyle = bit.color;
     const wide = Math.sin(bit.life + now / 200) > 0;
@@ -1271,9 +1328,16 @@ const drawParticles = (now: number): void => {
 };
 
 const render = (now: number): void => {
-  ctx.drawImage(background, 0, 0);
+  // Time of day goes stale each minute; rebuild it when the clock moves on,
+  // or if the system clock is set back past the minute it was drawn for.
+  const expiresAt = background.expiresAt;
+  if (expiresAt !== null && (Date.now() >= expiresAt || Date.now() < expiresAt - 60000)) {
+    background = buildBackground(scene, screenH);
+  }
+  ctx.drawImage(background.base, 0, 0);
+  background.overlay?.(ctx, now);
   drawParticles(now);
-  drawHud();
+  drawHud(now);
   drawSlots();
 
   const floating: CardPlacement[] = [];
