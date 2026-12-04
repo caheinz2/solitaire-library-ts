@@ -1,9 +1,11 @@
 import {
+  COMET_FLIGHT_MS,
   COMET_PERIOD_MS,
   DEFAULT_SCENE,
   SCENE_IDS,
   cometAt,
   emberAt,
+  emberTraits,
   hourOf,
   nextMinute,
   nextScene,
@@ -43,6 +45,13 @@ describe("skyAt", () => {
     expect(skyAt(6).height).toBeCloseTo(0);
     expect(skyAt(12.5).height).toBeCloseTo(1);
     expect(skyAt(9).arc).toBeLessThan(skyAt(15).arc);
+  });
+
+  it("hands over between sun and moon on the horizon", () => {
+    expect(skyAt(5.99).height).toBeCloseTo(0, 1);
+    expect(skyAt(18.99).height).toBeCloseTo(0, 1);
+    expect(skyAt(19).body).toBe("moon");
+    expect(skyAt(19).height).toBeCloseTo(0);
   });
 
   it("fills the sky with stars at night and clears them by day", () => {
@@ -109,7 +118,10 @@ describe("seeded geometry", () => {
 
 describe("emberAt", () => {
   it("rises and cools over its life, staying above the fire", () => {
-    const samples = Array.from({ length: 200 }, (_, step) => emberAt(4, step * 50, 219, 300));
+    const [traits] = emberTraits(5, 219, 300).slice(4);
+    expect(traits).toBeDefined();
+    if (!traits) return;
+    const samples = Array.from({ length: 200 }, (_, step) => emberAt(traits, step * 50));
     for (const ember of samples) {
       expect(ember.y).toBeLessThanOrEqual(300);
       expect(ember.heat).toBeGreaterThan(0);
@@ -117,19 +129,23 @@ describe("emberAt", () => {
     }
     // Heat and height move together: hotter embers are lower down.
     const sorted = [...samples].sort((a, b) => b.heat - a.heat);
-    expect(sorted[0]!.y).toBeGreaterThan(sorted.at(-1)!.y);
+    expect(sorted[0]?.y ?? 0).toBeGreaterThan(sorted.at(-1)?.y ?? 0);
   });
 });
 
 describe("cometAt", () => {
-  it("shows at most one short streak per period", () => {
+  it("shows exactly one short streak per period", () => {
+    const stepMs = 10;
     for (let period = 0; period < 20; period += 1) {
-      const frames = Array.from({ length: 700 }, (_, step) =>
-        cometAt(period * COMET_PERIOD_MS + step * 10, 219, 400),
+      const visible = Array.from({ length: COMET_PERIOD_MS / stepMs }, (_, step) =>
+        cometAt(period * COMET_PERIOD_MS + step * stepMs, 219, 400) !== null,
       );
-      const visible = frames.filter((comet) => comet !== null);
-      expect(visible.length).toBeGreaterThan(0);
-      expect(visible.length).toBeLessThan(frames.length / 2);
+      const first = visible.indexOf(true);
+      const last = visible.lastIndexOf(true);
+      expect(first).toBeGreaterThanOrEqual(0);
+      // One contiguous run, no longer than a single flight.
+      expect(visible.slice(first, last + 1).every(Boolean)).toBe(true);
+      expect(last - first + 1).toBeLessThanOrEqual(COMET_FLIGHT_MS / stepMs);
     }
   });
 

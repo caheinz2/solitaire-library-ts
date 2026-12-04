@@ -3,6 +3,7 @@ import { PALETTE } from "./palette";
 import {
   cometAt,
   emberAt,
+  emberTraits,
   hash01,
   hexToRgb,
   hourOf,
@@ -77,6 +78,19 @@ const disc = (
   }
 };
 
+// A radius-5 moon with an offset disc taken out of it. Only moon pixels are
+// drawn, so the dithered sky and stars around it stay intact.
+const crescent = (ctx: CanvasRenderingContext2D, cx: number, cy: number, color: string): void => {
+  ctx.fillStyle = color;
+  for (let dy = -5; dy <= 5; dy += 1) {
+    for (let dx = -5; dx <= 5; dx += 1) {
+      const inMoon = dx * dx + dy * dy <= 27;
+      const inBite = (dx - 2) ** 2 + (dy + 1) ** 2 <= 18;
+      if (inMoon && !inBite) ctx.fillRect(Math.round(cx + dx), Math.round(cy + dy), 1, 1);
+    }
+  }
+};
+
 const newCanvas = (height: number): [HTMLCanvasElement, CanvasRenderingContext2D | null] => {
   const canvas = document.createElement("canvas");
   canvas.width = SCREEN_W;
@@ -90,7 +104,9 @@ const newCanvas = (height: number): [HTMLCanvasElement, CanvasRenderingContext2D
 const buildFelt = (height: number): Background => {
   const [base, ctx] = newCanvas(height);
   if (ctx) {
-    const tones = [PALETTE.void, PALETTE.feltDark, PALETTE.felt, PALETTE.feltLight].map(hexToRgb);
+    const tones = [PALETTE.void, PALETTE.feltDark, PALETTE.felt, PALETTE.feltLight].map(
+      hexToRgb,
+    );
     const lampX = SCREEN_W * 0.18;
     const lampY = -height * 0.1;
     const reach = Math.hypot(SCREEN_W, height) * 0.95;
@@ -154,15 +170,18 @@ const buildCity = (height: number): Background => {
   const flickers = near.flatMap((building, b) =>
     building.windows
       .filter((_, w) => hash01(b * 97 + w) < 0.04)
-      .map((window, w) => ({
+      .map((window, slot) => ({
         x: building.x + window.x,
         y: height - building.h + window.y,
-        seed: b * 31 + w,
+        seed: b * 31 + slot,
       })),
   );
   const beacons = [...near, ...far]
     .filter((building) => building.antenna)
-    .map((building) => ({ x: building.x + Math.floor(building.w / 2), y: height - building.h - 6 }));
+    .map((building) => ({
+      x: building.x + Math.floor(building.w / 2),
+      y: height - building.h - 6,
+    }));
 
   const overlay = (target: CanvasRenderingContext2D, now: number): void => {
     for (const flicker of flickers) {
@@ -206,9 +225,7 @@ const buildClock = (height: number, nowMs: number): Background => {
         disc(ctx, x, y, 9, rgbToCss(mixRgb(sky.horizon, [240, 200, 112], 0.35)));
         disc(ctx, x, y, 6, "#f0c870");
       } else {
-        // A crescent: the moon with a sky-coloured disc bitten out of it.
-        disc(ctx, x, y, 5, "#e6d9bf");
-        disc(ctx, x + 2, y - 1, 4, rgbToCss(mixRgb(sky.top, sky.horizon, y / horizonY)));
+        crescent(ctx, x, y, "#e6d9bf");
       }
     }
 
@@ -243,6 +260,7 @@ const buildCampfire = (height: number): Background => {
   const fireX = Math.round(SCREEN_W / 2);
   // Just above the bottom bar, so the bar doesn't hide the flames.
   const fireY = height - BAR_H - 2;
+  const embers = emberTraits(EMBER_COUNT, SCREEN_W, fireY);
   if (ctx) {
     const reach = height * 0.95;
     ditherField(ctx, SCREEN_W, height, CAMPFIRE_TONES, (x, y) => {
@@ -286,8 +304,8 @@ const buildCampfire = (height: number): Background => {
         pixel(target, fireX + dx, fireY - 1 - dy, color);
       }
     }
-    for (let index = 0; index < EMBER_COUNT; index += 1) {
-      const ember = emberAt(index, now, SCREEN_W, fireY);
+    for (const traits of embers) {
+      const ember = emberAt(traits, now);
       if (ember.heat < 0.08) continue;
       const color = ember.heat > 0.66 ? "#f8d878" : ember.heat > 0.33 ? "#e88830" : "#8a3020";
       pixel(target, ember.x, ember.y, color);

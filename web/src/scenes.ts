@@ -80,9 +80,12 @@ export const hourOf = (date: Date): number =>
 export const skyAt = (hour: number): Sky => {
   const h = ((hour % 24) + 24) % 24;
   const nextIndex = SKY_KEYS.findIndex((key) => key.hour > h);
-  const next = SKY_KEYS[nextIndex] ?? SKY_KEYS[SKY_KEYS.length - 1]!;
-  const prev = SKY_KEYS[nextIndex - 1] ?? SKY_KEYS[0]!;
-  const t = (h - prev.hour) / (next.hour - prev.hour || 1);
+  const prev = SKY_KEYS[nextIndex - 1];
+  const next = SKY_KEYS[nextIndex];
+  if (!prev || !next) {
+    throw new Error("SKY_KEYS must start at hour 0 and end at hour 24");
+  }
+  const t = (h - prev.hour) / (next.hour - prev.hour);
 
   // Sun up 6:00-19:00, moon the rest of the time.
   const day = h >= 6 && h < 19;
@@ -164,29 +167,57 @@ export const skyline = (
 // ---------------------------------------------------------------------------
 // Time-driven motion (stateless: position is a function of the clock)
 
-// Small integer hash, so each ember or comet gets stable random traits.
-export const hash01 = (n: number): number => mulberry32(n * 7919 + 13)();
+// Integer hash to [0, 1): mulberry32's mixing step inlined, so overlays can
+// call it every frame without allocating a generator.
+export const hash01 = (n: number): number => {
+  let t = (Math.imul(n | 0, 0x9e3779b1) + 0x6d2b79f5) | 0;
+  t = Math.imul(t ^ (t >>> 15), 1 | t);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+// Fixed per-ember traits, rolled once when the scene is built.
+export type EmberTraits = Readonly<{
+  index: number;
+  originX: number;
+  // Pixels risen over one life, and how long that life lasts.
+  rise: number;
+  periodMs: number;
+  // Offset into the life, so embers don't all start together.
+  phaseMs: number;
+  // Total sideways drift over one life.
+  drift: number;
+  // y the embers rise from.
+  baseY: number;
+}>;
+
+export const emberTraits = (count: number, width: number, baseY: number): EmberTraits[] =>
+  Array.from({ length: count }, (_, index) => {
+    const speed = 0.012 + hash01(index) * 0.02; // px per ms
+    const rise = baseY * (0.35 + hash01(index + 500) * 0.45);
+    const periodMs = rise / speed;
+    return {
+      index,
+      // Born near the fire in the middle, more spread out further up.
+      originX: width / 2 + (hash01(index + 1500) - 0.5) * width * 0.7,
+      rise,
+      periodMs,
+      phaseMs: hash01(index + 1000) * periodMs,
+      drift: (hash01(index + 2000) - 0.5) * 30,
+      baseY,
+    };
+  });
 
 export type Ember = Readonly<{ x: number; y: number; heat: number }>;
 
-// Embers rise from the bottom edge, drifting and cooling as they go; each
-// loops on its own period. heat runs 1 (fresh) to 0 (burnt out).
-export const emberAt = (
-  index: number,
-  nowMs: number,
-  width: number,
-  height: number,
-): Ember => {
-  const speed = 0.012 + hash01(index) * 0.02; // px per ms
-  const rise = height * (0.35 + hash01(index + 500) * 0.45);
-  const period = rise / speed;
-  const progress = ((nowMs + hash01(index + 1000) * period) % period) / period;
-  // Born near the fire in the middle, more spread out further up.
-  const originX = width / 2 + (hash01(index + 1500) - 0.5) * width * 0.7;
-  const sway = Math.sin(nowMs / 600 + index) * 3 * progress;
+// Embers rise from the fire, drifting and cooling as they go; each loops on
+// its own period. heat runs 1 (fresh) to 0 (burnt out).
+export const emberAt = (traits: EmberTraits, nowMs: number): Ember => {
+  const progress = ((nowMs + traits.phaseMs) % traits.periodMs) / traits.periodMs;
+  const sway = Math.sin(nowMs / 600 + traits.index) * 3 * progress;
   return {
-    x: originX + sway + (hash01(index + 2000) - 0.5) * 30 * progress,
-    y: height - progress * rise,
+    x: traits.originX + sway + traits.drift * progress,
+    y: traits.baseY - progress * traits.rise,
     heat: 1 - progress,
   };
 };
@@ -202,7 +233,7 @@ export type Comet = Readonly<{
 }>;
 
 export const COMET_PERIOD_MS = 7000;
-const COMET_FLIGHT_MS = 1400;
+export const COMET_FLIGHT_MS = 1400;
 
 // At most one comet each period, crossing the upper part of the sky in a
 // shallow diagonal; null between comets.
@@ -216,7 +247,7 @@ export const cometAt = (nowMs: number, width: number, height: number): Comet | n
   const angle = 0.25 + hash01(slot + 600) * 0.35; // radians below horizontal
   const dx = Math.cos(angle) * (leftToRight ? 1 : -1);
   const dy = Math.sin(angle);
-  const startX = leftToRight ? width * hash01(slot + 900) * 0.5 : width * (0.5 + hash01(slot + 900) * 0.5);
+  const startX = width * (hash01(slot + 900) * 0.5 + (leftToRight ? 0 : 0.5));
   const startY = height * hash01(slot + 1200) * 0.35;
   const distance = width * 0.7;
   return {

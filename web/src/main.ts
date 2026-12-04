@@ -832,7 +832,8 @@ window.addEventListener("keydown", (event) => {
   } else if (key === "n") {
     newGame();
   } else if (key === "b") {
-    cycleScene();
+    // Holding the key would rebuild a full background every repeat.
+    if (!event.repeat) cycleScene();
   } else {
     return;
   }
@@ -970,8 +971,10 @@ const drawParticles = (now: number): void => {
 };
 
 const render = (now: number): void => {
-  // Time of day goes stale each minute; rebuild it when the clock moves on.
-  if (background.expiresAt !== null && Date.now() >= background.expiresAt) {
+  // Time of day goes stale each minute; rebuild it when the clock moves on,
+  // or if the system clock is set back past the minute it was drawn for.
+  const expiresAt = background.expiresAt;
+  if (expiresAt !== null && (Date.now() >= expiresAt || Date.now() < expiresAt - 60000)) {
     background = buildBackground(scene, screenH);
   }
   ctx.drawImage(background.base, 0, 0);
