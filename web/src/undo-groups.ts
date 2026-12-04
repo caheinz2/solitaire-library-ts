@@ -6,7 +6,16 @@
 export type UndoGroup = { coreMoves: number; counted: boolean };
 
 export class UndoGroups {
-  private readonly groups: UndoGroup[] = [];
+  private readonly groups: UndoGroup[];
+
+  constructor(groups: ReadonlyArray<UndoGroup> = []) {
+    this.groups = groups.map((group) => ({ ...group }));
+  }
+
+  // A copy for saving; `new UndoGroups(saved)` restores it.
+  toJSON(): UndoGroup[] {
+    return this.groups.map((group) => ({ ...group }));
+  }
 
   startPlayerMove(): void {
     this.groups.push({ coreMoves: 1, counted: true });

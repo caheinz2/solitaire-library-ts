@@ -1,0 +1,28 @@
+import type { CoreMove } from "../recording-game";
+import type { Stats } from "../stats";
+import type { UndoGroup } from "../undo-groups";
+
+// Everything needed to resume a game exactly where it was left.
+export type SavedGame = Readonly<{
+  version: 1;
+  seed: number;
+  log: ReadonlyArray<CoreMove>;
+  moves: number;
+  // Play time so far; null until the first player move starts the clock.
+  elapsedMs: number | null;
+  finishedSeconds: number | null;
+  winRecorded: boolean;
+  undoGroups: ReadonlyArray<UndoGroup>;
+  heldBack: ReadonlyArray<string>;
+}>;
+
+// Where games and stats are kept. The app only talks to this interface, so
+// localStorage can later be swapped for (or mirrored to) a server or DB.
+// Methods are async for that reason, even though localStorage is not.
+export interface GameStore {
+  loadGame(): Promise<SavedGame | null>;
+  saveGame(game: SavedGame): Promise<void>;
+  clearGame(): Promise<void>;
+  loadStats(): Promise<Stats>;
+  saveStats(stats: Stats): Promise<void>;
+}

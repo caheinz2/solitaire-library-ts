@@ -63,6 +63,10 @@ up with nearest-neighbour filtering; all game rules come from `core`.
   sent up; **NEW** / `N`; draw with `Space` or `D`
 - A card you pull down from a foundation stays put until it is covered or moved
 - Each deal has a number in the URL hash (`#4821`) so you can replay it
+- The game in progress (with its undo history) and your stats are saved in the
+  browser, so a refresh picks up where you left off; **STATS** shows games
+  played, won, win rate and best time. Storage sits behind a small `GameStore`
+  interface (`web/src/storage/`), so a server-side store can be added later
 
 `npm run build:web` produces a fully static `web/dist/` that can be served from
 any file host.
