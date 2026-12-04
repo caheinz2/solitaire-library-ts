@@ -38,6 +38,7 @@ import {
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
+import { displayScore, finalScore } from "./scoring";
 
 // ---------------------------------------------------------------------------
 // Canvas setup
@@ -205,6 +206,15 @@ function readBoard(): BoardView {
   };
 }
 
+// The score as shown: with the time penalty while playing, and with the
+// win bonus once the game is won.
+const currentScore = (): number => {
+  const { points } = session.game.score;
+  return session.finishedSeconds === null
+    ? displayScore(points, elapsedSeconds())
+    : finalScore(points, session.finishedSeconds);
+};
+
 const elapsedSeconds = (): number => {
   if (session.finishedSeconds !== null) {
     return session.finishedSeconds;
@@ -229,9 +239,12 @@ const afterMove = (delta: number): void => {
   if (session.game.isWon && session.finishedSeconds === null) {
     session.finishedSeconds = elapsedSeconds();
     session.autoPlaying = false;
+    // Like the best time, the best score counts only the deal's first win:
+    // undoing a win and winning again doesn't update stats.
     if (!session.winRecorded) {
       session.winRecorded = true;
-      updateStats(recordWin(stats, session.finishedSeconds));
+      const seconds = session.finishedSeconds;
+      updateStats(recordWin(stats, seconds, finalScore(session.game.score.points, seconds)));
     }
     startConfetti();
   }
@@ -646,7 +659,7 @@ const bottomButtons = (): Button[] => [
   { id: "stats", label: "STATS", rect: { x: 61, y: barY(), w: 27, h: 10 }, enabled: true },
 ];
 
-const panel = (): Rect => ({ x: 40, y: Math.round(screenH / 2 - 46), w: SCREEN_W - 80, h: 72 });
+const panel = (): Rect => ({ x: 40, y: Math.round(screenH / 2 - 50), w: SCREEN_W - 80, h: 81 });
 const againButton = (): Button => {
   const PANEL = panel();
   return {
@@ -949,8 +962,9 @@ const drawHud = (): void => {
   ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
   ctx.fillRect(0, 0, SCREEN_W, HUD_H);
   drawText(ctx, `DEAL ${session.seed}`, 4, 3, PALETTE.textDim);
-  const moves = `MOVES ${session.moves}`;
-  drawText(ctx, moves, Math.round((SCREEN_W - textWidth(moves)) / 2), 3, PALETTE.text);
+  // Fixed left edges, so the labels don't shuffle as the numbers grow.
+  drawText(ctx, `MOVES ${session.moves}`, 70, 3, PALETTE.text);
+  drawText(ctx, `SCORE ${currentScore()}`, 126, 3, PALETTE.text);
   const time = formatTime(elapsedSeconds());
   drawText(ctx, time, SCREEN_W - 4 - textWidth(time), 3, PALETTE.text);
 };
@@ -1000,12 +1014,14 @@ const drawPanel = (title: string, bob: number, lines: string[], button: Button):
 
 const bestTime = (): string =>
   stats.bestSeconds === null ? "--:--" : formatTime(stats.bestSeconds);
+const bestScore = (): string => (stats.bestScore === null ? "--" : String(stats.bestScore));
 
 const drawWinPanel = (now: number): void => {
   const seconds = session.finishedSeconds ?? 0;
   drawPanel("YOU WIN!", Math.round(Math.sin(now / 300)), [
     `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
-    `WINS ${stats.won}/${stats.played}  BEST ${bestTime()}`,
+    `SCORE ${currentScore()}  BEST ${bestScore()}`,
+    `WINS ${stats.won}/${stats.played}  BEST TIME ${bestTime()}`,
   ], againButton());
 };
 
@@ -1013,7 +1029,8 @@ const drawStatsPanel = (): void => {
   const rate = winRate(stats);
   drawPanel("STATS", 0, [
     `PLAYED ${stats.played}  WON ${stats.won}`,
-    `WIN RATE ${rate === null ? "--" : `${rate}%`}  BEST ${bestTime()}`,
+    `WIN RATE ${rate === null ? "--" : `${rate}%`}  BEST TIME ${bestTime()}`,
+    `BEST SCORE ${bestScore()}`,
   ], closeButton());
 };
 
@@ -1104,5 +1121,6 @@ if (import.meta.env.DEV) {
   (window as unknown as { __solitaire: unknown }).__solitaire = {
     board: () => board,
     moves: () => session.moves,
+    score: () => ({ ...session.game.score, shown: currentScore() }),
   };
 }

@@ -8,6 +8,8 @@ import type {
   Waste,
 } from "@caheinz2/solitaire-core";
 import { mulberry32 } from "./rng";
+import { START_SCORE, scoreMove } from "./scoring";
+import type { MoveScore, ScoreBoard } from "./scoring";
 
 // One applied core move. A saved game is its seed plus this log, so the log
 // stays small and replaying it rebuilds the board and the undo history.
@@ -21,8 +23,11 @@ export type CoreMove =
 
 // A core Game that remembers the moves applied to it (undone moves are
 // dropped), with the same move methods so the rest of the app is unchanged.
+// It also keeps the score after each move, so undo restores the exact score
+// before the move and replaying a save rebuilds it.
 export class RecordingGame {
   private readonly moveLog: CoreMove[] = [];
+  private readonly scores: MoveScore[] = [];
 
   private constructor(private readonly game: Game) {}
 
@@ -44,6 +49,11 @@ export class RecordingGame {
 
   get log(): ReadonlyArray<CoreMove> {
     return this.moveLog;
+  }
+
+  // Points from moves so far (before the time penalty or win bonus).
+  get score(): MoveScore {
+    return this.scores.at(-1) ?? START_SCORE;
   }
 
   get stock(): Stock {
@@ -73,6 +83,7 @@ export class RecordingGame {
   undo(): boolean {
     if (!this.game.undo()) return false;
     this.moveLog.pop();
+    this.scores.pop();
     return true;
   }
 
@@ -101,9 +112,22 @@ export class RecordingGame {
   }
 
   private apply(move: CoreMove): boolean {
+    const before = this.snapshot();
     const applied = this.run(move);
-    if (applied) this.moveLog.push(move);
+    if (applied) {
+      this.moveLog.push(move);
+      this.scores.push(scoreMove(this.score, move, before, this.snapshot()));
+    }
     return applied;
+  }
+
+  private snapshot(): ScoreBoard {
+    return {
+      stock: this.game.stock,
+      waste: this.game.waste,
+      foundations: this.game.foundations,
+      tableau: this.game.tableau,
+    };
   }
 
   private run(move: CoreMove): boolean {

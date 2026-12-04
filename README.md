@@ -62,10 +62,15 @@ up with nearest-neighbour filtering; all game rules come from `core`.
 - **UNDO** / `U` / `Ctrl+Z` takes back your last move together with the cards it
   sent up; **NEW** / `N`; draw with `Space` or `D`
 - A card you pull down from a foundation stays put until it is covered or moved
+- **SCORE** uses classic Windows "Standard" scoring: waste → tableau +5, any
+  card → foundation +10, turning a tableau card over +5, foundation → tableau
+  −15, recycling the stock −20 from the fourth pass on, −2 every 10 seconds,
+  and a win bonus of 700,000 ÷ seconds (for wins of 30 s or more). Undo takes
+  the points back too
 - Each deal has a number in the URL hash (`#4821`) so you can replay it
 - The game in progress (with its undo history) and your stats are saved in the
   browser, so a refresh picks up where you left off; **STATS** shows games
-  played, won, win rate and best time. Storage sits behind a small `GameStore`
+  played, won, win rate, best time and best score. Storage sits behind a small `GameStore`
   interface (`web/src/storage/`), so a server-side store can be added later (two open tabs
   share one save, so the last one to move wins)
 
