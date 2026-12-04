@@ -4,6 +4,7 @@
 
 import { FOUNDATION_INDICES, TABLEAU_INDICES } from "./game-constants.js";
 import { drawCards } from "./moves/draw-cards.js";
+import { moveFoundationCardToTableau } from "./moves/move-foundation-to-tableau.js";
 import type { Card } from "./types/cards.js";
 import type { Move } from "./types/moves.js";
 import type { GameState, TableauPile } from "./types/state.js";
@@ -21,7 +22,7 @@ import {
   canMoveCardToTableau,
   canMoveTableauRunToTableau,
 } from "./utils/tableau-ops.js";
-import { isStockAndWasteEmpty } from "./utils/state-ops.js";
+import { copyState, isStockAndWasteEmpty } from "./utils/state-ops.js";
 
 // How many cards at the top of a tableau pile are face up.
 const faceUpRunLength = (pile: TableauPile): number => {
@@ -133,9 +134,17 @@ type Tier = (typeof TIER)[keyof typeof TIER];
 
 // Legal moves that make progress, best first: moves to a foundation, then
 // tableau moves that turn a card over, then building moves, then drawing.
-// Moves that only shuffle cards around are left out, so a hint never sends
-// the player in circles, and an empty list means the game is stuck.
-export const usefulMoves = (state: GameState): Move[] => {
+// Moves that only shuffle cards around are left out, and an empty list means
+// the game is stuck.
+//
+// The list is a judgement on this position alone, with no memory of earlier
+// moves: a card just pulled down from a foundation is listed going straight
+// back up. Callers that act on the first move repeatedly should remember what
+// they pulled down (the web app does).
+export const usefulMoves = (state: GameState): Move[] =>
+  rankUsefulMoves(state, true);
+
+const rankUsefulMoves = (state: GameState, allowPulls: boolean): Move[] => {
   if (areFoundationsComplete(state.foundations)) return [];
 
   const reachable = reachableWasteCards(state);
@@ -149,14 +158,24 @@ export const usefulMoves = (state: GameState): Move[] => {
     );
 
   // A card pulled down from a foundation is only worth it if something can
-  // then be built on it: a waste card, or a run that turns a card over.
-  const somethingBuildsOn = (target: Card, targetPile: number): boolean =>
-    reachable.some((card) => buildsOn(card, target)) ||
-    state.tableau.some((pile, pileIndex) => {
-      if (pileIndex === targetPile) return false;
-      const base = pile[pile.length - faceUpRunLength(pile)];
-      return pile.length > faceUpRunLength(pile) && !!base && buildsOn(base, target);
-    });
+  // then be built on it: a waste card the deck cycle brings up, or a move
+  // onto it that is useful in its own right once it is there. One pull deep
+  // only: lines that need two pulls in a row aren't found.
+  const pullHelps = (move: Move & { kind: "foundationToTableau" }): boolean => {
+    const card = peekTopCard(state.foundations[move.foundationIndex].cards);
+    if (!card) return false;
+    if (reachable.some((waiting) => buildsOn(waiting, card))) return true;
+    const pulled = moveFoundationCardToTableau(
+      copyState(state),
+      move.foundationIndex,
+      move.tableauIndex,
+    );
+    return rankUsefulMoves(pulled, false).some(
+      (next) =>
+        (next.kind === "wasteToTableau" && next.tableauIndex === move.tableauIndex) ||
+        (next.kind === "tableauToTableau" && next.to === move.tableauIndex),
+    );
+  };
 
   const ranked: { move: Move; tier: Tier }[] = [];
   // Several empty columns or foundations are all the same move; list one.
@@ -218,12 +237,11 @@ export const usefulMoves = (state: GameState): Move[] => {
         break;
       }
       case "foundationToTableau": {
-        const card = peekTopCard(state.foundations[move.foundationIndex].cards);
         const targetEmpty = state.tableau[move.tableauIndex].length === 0;
         if (
-          card &&
-          somethingBuildsOn(card, move.tableauIndex) &&
-          (!targetEmpty || firstEmpty(`f${move.foundationIndex}>tableau`))
+          allowPulls &&
+          (!targetEmpty || firstEmpty(`f${move.foundationIndex}>tableau`)) &&
+          pullHelps(move)
         ) {
           ranked.push({ move, tier: TIER.build });
         }
@@ -246,6 +264,8 @@ export const usefulMoves = (state: GameState): Move[] => {
 };
 
 // Stuck: no move makes progress, even after cycling through the whole deck.
-// A won game is not stuck.
+// A won game is not stuck. Like usefulMoves, this looks one foundation pull
+// ahead, so a rare position that needs several pulls in a row to get going
+// counts as stuck.
 export const isStuck = (state: GameState): boolean =>
   !areFoundationsComplete(state.foundations) && usefulMoves(state).length === 0;

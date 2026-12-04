@@ -122,8 +122,10 @@ type Session = {
 type HintState = { moves: ReadonlyArray<Move>; index: number; shownAt: number };
 let hint: HintState | null = null;
 
-// The NO MOVES LEFT notice waits for auto-play and the last card to settle,
-// and once dismissed stays away until the board changes.
+// The NO MOVES LEFT notice waits for auto-play and the last card to settle.
+// It comes up once each time the game becomes stuck: once dismissed (or
+// after its UNDO), it stays away while the player cycles the deck or undoes,
+// until the game gets going again and then gets stuck again.
 const STUCK_DELAY_MS = 600;
 let stuckDismissed = false;
 let stuckVisibleAt = 0;
@@ -190,8 +192,11 @@ const afterMove = (delta: number): void => {
   board = readBoard();
   layout = computeLayout(board, screenH);
   hint = null;
+  const wasStuck = session.stuck;
   session.stuck = session.game.isStuck;
-  stuckDismissed = false;
+  if (session.stuck && !wasStuck) {
+    stuckDismissed = false;
+  }
   stuckVisibleAt = performance.now() + STUCK_DELAY_MS;
 
   if (session.game.isWon && session.finishedSeconds === null) {
@@ -322,6 +327,8 @@ const newGame = (seed = randomSeed()): void => {
 const showHint = (): void => {
   if (session.finishedSeconds !== null) return;
   const now = performance.now();
+  // Once a highlight has faded, the next press starts again from the best move.
+  if (hint && now - hint.shownAt > HINT_MS) hint = null;
   if (hint) {
     hint = { ...hint, index: nextHintIndex(hint.index, hint.moves.length), shownAt: now };
     return;
@@ -674,6 +681,8 @@ const activeButtons = (): Button[] => {
 
 const pressButton = (button: Button): void => {
   if (!button.enabled) return;
+  // Undoing from the notice (or anywhere) means the player has seen it.
+  if (button.id === "undo" && stuckNoticeShown(performance.now())) stuckDismissed = true;
   if (button.id === "undo") undo();
   if (button.id === "new" || button.id === "again") newGame();
   if (button.id === "hint") showHint();
@@ -876,7 +885,9 @@ window.addEventListener("keydown", (event) => {
   } else if (event.ctrlKey || event.metaKey || event.altKey) {
     return;
   } else if (key === " " || key === "d") {
-    if (session.finishedSeconds === null) draw();
+    // Like a tap, a draw key first just closes the notice.
+    if (stuckNoticeShown(performance.now())) stuckDismissed = true;
+    else if (session.finishedSeconds === null) draw();
   } else if (key === "u" || key === "backspace") {
     undo();
   } else if (key === "n") {
@@ -999,7 +1010,10 @@ const drawHintOutlines = (shown: FrameHint): void => {
 const drawCard = (placement: CardPlacement, now: number, floating: boolean): void => {
   const motion = motions.get(placement.id);
   if (!motion) return;
-  const nudge = frameHint?.highlight.sourceIds.includes(placement.id) ? frameHint.nudge : null;
+  const nudge =
+    frameHint?.highlight.sourceIds.includes(placement.id) && !isDragged(placement.id)
+      ? frameHint.nudge
+      : null;
   const x = Math.round(motion.x) + shakeOffset(placement.id, now) + (nudge?.x ?? 0);
   const y = Math.round(motion.y) + (nudge?.y ?? 0);
 

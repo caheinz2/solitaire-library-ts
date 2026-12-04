@@ -177,6 +177,25 @@ describe("Game.usefulMoves", () => {
     ]);
   });
 
+  it("pulls a card down when that frees a card in the middle of a run for its foundation", () => {
+    // 5H onto 6S, then 4C onto 5H, uncovers 5D for the diamonds.
+    const game = createGameWithState({
+      foundations: createFoundations({
+        0: createFoundation("hearts", run("hearts", "5")),
+        1: createFoundation("diamonds", run("diamonds", "4")),
+      }),
+      tableau: createTableau({
+        0: [down("Q", "hearts"), createCard("6", "spades")],
+        1: [down("Q", "clubs"), createCard("6", "clubs"), createCard("5", "diamonds"), createCard("4", "clubs")],
+      }),
+    });
+
+    expect(game.usefulMoves()).toEqual<Move[]>([
+      { kind: "foundationToTableau", foundationIndex: 0, tableauIndex: 0 },
+    ]);
+    expect(game.isStuck).toBe(false);
+  });
+
   it("draws only when the deck cycle brings up a playable card", () => {
     const tableau = createTableau({ 0: [createCard("9", "spades")] });
     const dead = createGameWithState({

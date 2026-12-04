@@ -76,7 +76,8 @@ export class Game {
   // Legal moves that make progress, best first: moves to a foundation, then
   // tableau moves that turn a card over, then building moves, and drawing
   // last. Moves that only shuffle cards around are left out. Reads the game
-  // without changing it.
+  // without changing it, and judges this position alone: a card just pulled
+  // down from a foundation is listed going straight back up.
   public usefulMoves(): Move[] {
     return usefulMoves(this.gameState);
   }
