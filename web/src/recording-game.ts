@@ -34,7 +34,12 @@ export class RecordingGame {
   // (for example a save from an older version with different rules).
   static replay(seed: number, log: ReadonlyArray<CoreMove>): RecordingGame | null {
     const game = RecordingGame.deal(seed);
-    return log.every((move) => game.apply(move)) ? game : null;
+    try {
+      return log.every((move) => game.apply(move)) ? game : null;
+    } catch {
+      // Core can throw on malformed moves (e.g. a pile index out of range).
+      return null;
+    }
   }
 
   get log(): ReadonlyArray<CoreMove> {

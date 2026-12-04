@@ -12,6 +12,8 @@ export type SavedGame = Readonly<{
   elapsedMs: number | null;
   finishedSeconds: number | null;
   winRecorded: boolean;
+  // Whether auto-play was mid-chain, so a refresh finishes it (and only then).
+  autoPlaying: boolean;
   undoGroups: ReadonlyArray<UndoGroup>;
   heldBack: ReadonlyArray<string>;
 }>;

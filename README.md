@@ -66,7 +66,8 @@ up with nearest-neighbour filtering; all game rules come from `core`.
 - The game in progress (with its undo history) and your stats are saved in the
   browser, so a refresh picks up where you left off; **STATS** shows games
   played, won, win rate and best time. Storage sits behind a small `GameStore`
-  interface (`web/src/storage/`), so a server-side store can be added later
+  interface (`web/src/storage/`), so a server-side store can be added later (two open tabs
+  share one save, so the last one to move wins)
 
 `npm run build:web` produces a fully static `web/dist/` that can be served from
 any file host.

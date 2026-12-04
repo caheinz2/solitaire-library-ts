@@ -1,5 +1,6 @@
 import type { SavedGame } from "../src/storage/game-store";
-import { createLocalStore } from "../src/storage/local-store";
+import { createLocalStore, isSavedGame } from "../src/storage/local-store";
+import { shouldResume } from "../src/storage/resume";
 
 const memoryStorage = () => {
   const data = new Map<string, string>();
@@ -19,6 +20,7 @@ const saved: SavedGame = {
   elapsedMs: 4200,
   finishedSeconds: null,
   winRecorded: false,
+  autoPlaying: false,
   undoGroups: [{ coreMoves: 1, counted: true }],
   heldBack: [],
 };
@@ -64,5 +66,30 @@ describe("createLocalStore", () => {
     await expect(store.saveGame(saved)).resolves.toBeUndefined();
     expect(await store.loadGame()).toBeNull();
     expect((await store.loadStats()).played).toBe(0);
+  });
+});
+
+describe("isSavedGame", () => {
+  it("accepts a complete save and rejects missing or wrongly typed fields", () => {
+    expect(isSavedGame(saved)).toBe(true);
+    const { finishedSeconds: _unused, ...withoutFinished } = saved;
+    expect(isSavedGame(withoutFinished)).toBe(false);
+    expect(isSavedGame({ ...saved, seed: 1.5 })).toBe(false);
+    expect(isSavedGame({ ...saved, seed: 0 })).toBe(false);
+    expect(isSavedGame({ ...saved, elapsedMs: "5" })).toBe(false);
+    expect(isSavedGame({ ...saved, moves: undefined })).toBe(false);
+    expect(isSavedGame({ ...saved, autoPlaying: undefined })).toBe(false);
+  });
+});
+
+describe("shouldResume", () => {
+  it("resumes without a deal number or with the save's own number", () => {
+    expect(shouldResume(saved, null)).toBe(true);
+    expect(shouldResume(saved, 12)).toBe(true);
+  });
+
+  it("deals the linked deal instead when it differs, or when nothing is saved", () => {
+    expect(shouldResume(saved, 77)).toBe(false);
+    expect(shouldResume(null, null)).toBe(false);
   });
 });

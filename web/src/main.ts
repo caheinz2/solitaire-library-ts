@@ -29,7 +29,8 @@ import { randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
 import { UndoGroups } from "./undo-groups";
 import type { GameStore, SavedGame } from "./storage/game-store";
-import { createLocalStore } from "./storage/local-store";
+import { createBrowserStore } from "./storage/local-store";
+import { shouldResume } from "./storage/resume";
 import {
   formatTime,
   recordGameStarted,
@@ -117,16 +118,16 @@ type Session = {
 
 // Games and stats survive a refresh. The store is the only thing that knows
 // where they live (localStorage for now).
-const store: GameStore = createLocalStore(window.localStorage);
+const store: GameStore = createBrowserStore();
 let stats: Stats = await store.loadStats();
 const savedGame = await store.loadGame();
 // A deal number in the URL that differs from the saved game starts that deal;
 // otherwise (no number, or the same one after a refresh) the game resumes.
 const linkedSeed = seedFromHash();
-const resumed =
-  savedGame && (linkedSeed === null || linkedSeed === savedGame.seed)
-    ? restoreSession(savedGame)
-    : null;
+const resumed = savedGame && shouldResume(savedGame, linkedSeed) ? restoreSession(savedGame) : null;
+// A save that can't be restored is dropped, so it can't break every reload.
+if (savedGame && shouldResume(savedGame, linkedSeed) && !resumed) void store.clearGame();
+const resumeAutoPlay = resumed !== null && savedGame?.autoPlaying === true;
 let session: Session = resumed ?? createSession(linkedSeed ?? randomSeed());
 let board: BoardView = readBoard();
 let layout: Layout = computeLayout(board, screenH);
@@ -154,7 +155,7 @@ function restoreSession(saved: SavedGame): Session | null {
     game,
     seed: saved.seed,
     moves: saved.moves,
-    // The clock carries on from where it stopped; time away doesn't count.
+    // The clock carries on from where it stopped when the page was closed.
     startedAt: saved.elapsedMs === null ? null : performance.now() - saved.elapsedMs,
     finishedSeconds: saved.finishedSeconds,
     winRecorded: saved.winRecorded,
@@ -173,6 +174,7 @@ const saveGame = (): void => {
     elapsedMs: session.startedAt === null ? null : performance.now() - session.startedAt,
     finishedSeconds: session.finishedSeconds,
     winRecorded: session.winRecorded,
+    autoPlaying: session.autoPlaying,
     undoGroups: session.undoGroups.toJSON(),
     heldBack: [...session.heldBack],
   });
@@ -869,6 +871,14 @@ canvas.addEventListener("lostpointercapture", (event) => {
 
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
+  // The stats panel is modal: Esc closes it and other game keys do nothing.
+  if (statsOpen) {
+    if (key === "escape") {
+      statsOpen = false;
+      event.preventDefault();
+    }
+    return;
+  }
   if (key === "z" && (event.ctrlKey || event.metaKey)) {
     undo();
   } else if (event.ctrlKey || event.metaKey || event.altKey) {
@@ -879,8 +889,6 @@ window.addEventListener("keydown", (event) => {
     undo();
   } else if (key === "n") {
     newGame();
-  } else if (key === "escape" && statsOpen) {
-    statsOpen = false;
   } else {
     return;
   }
@@ -1076,7 +1084,7 @@ window.addEventListener("resize", fitToWindow);
 fitToWindow();
 if (resumed) {
   // Cards appear in place; finish any auto-play the refresh interrupted.
-  if (session.finishedSeconds === null) startAutoPlay(AUTO_START_MS);
+  if (resumeAutoPlay && session.finishedSeconds === null) startAutoPlay(AUTO_START_MS);
 } else {
   dealAnimation();
   startDealAutoPlay();

@@ -28,14 +28,28 @@ const writeJson = (storage: KeyValue, key: string, value: unknown): void => {
   }
 };
 
-const isSavedGame = (value: unknown): value is SavedGame =>
-  typeof value === "object" &&
-  value !== null &&
-  (value as { version?: unknown }).version === 1 &&
-  typeof (value as { seed?: unknown }).seed === "number" &&
-  Array.isArray((value as { log?: unknown }).log) &&
-  Array.isArray((value as { undoGroups?: unknown }).undoGroups) &&
-  Array.isArray((value as { heldBack?: unknown }).heldBack);
+const isNumberOrNull = (value: unknown): boolean =>
+  value === null || (typeof value === "number" && Number.isFinite(value));
+
+// Shape check for a stored save. Individual moves are checked by replaying
+// them, which rejects anything the rules don't allow.
+export const isSavedGame = (value: unknown): value is SavedGame => {
+  if (typeof value !== "object" || value === null) return false;
+  const save = value as Record<string, unknown>;
+  return (
+    save.version === 1 &&
+    Number.isInteger(save.seed) &&
+    (save.seed as number) > 0 &&
+    Array.isArray(save.log) &&
+    Number.isInteger(save.moves) &&
+    isNumberOrNull(save.elapsedMs) &&
+    isNumberOrNull(save.finishedSeconds) &&
+    typeof save.winRecorded === "boolean" &&
+    typeof save.autoPlaying === "boolean" &&
+    Array.isArray(save.undoGroups) &&
+    Array.isArray(save.heldBack)
+  );
+};
 
 export const createLocalStore = (storage: KeyValue): GameStore => ({
   async loadGame() {
@@ -62,3 +76,26 @@ export const createLocalStore = (storage: KeyValue): GameStore => ({
     writeJson(storage, STATS_KEY, stats);
   },
 });
+
+// In-memory stand-in for when the browser refuses storage entirely: the game
+// still works, it just won't survive a refresh.
+const memoryStorage = (): KeyValue => {
+  const data = new Map<string, string>();
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  };
+};
+
+// The browser's store. Even reading window.localStorage can throw (cookies
+// blocked, sandboxed frames), so that falls back to memory too.
+export const createBrowserStore = (): GameStore => {
+  let storage: KeyValue;
+  try {
+    storage = window.localStorage;
+  } catch {
+    storage = memoryStorage();
+  }
+  return createLocalStore(storage);
+};
