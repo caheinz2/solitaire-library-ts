@@ -2,9 +2,12 @@ export type Stats = Readonly<{
   played: number;
   won: number;
   bestSeconds: number | null;
+  // Highest final score of a won game. Stats saved before scoring existed
+  // have no such field and load with null.
+  bestScore: number | null;
 }>;
 
-export const EMPTY_STATS: Stats = { played: 0, won: 0, bestSeconds: null };
+export const EMPTY_STATS: Stats = { played: 0, won: 0, bestSeconds: null, bestScore: null };
 
 // Pure updates; saving goes through the GameStore.
 export const recordGameStarted = (stats: Stats): Stats => ({
@@ -12,11 +15,12 @@ export const recordGameStarted = (stats: Stats): Stats => ({
   played: stats.played + 1,
 });
 
-export const recordWin = (stats: Stats, seconds: number): Stats => ({
+export const recordWin = (stats: Stats, seconds: number, score: number): Stats => ({
   ...stats,
   won: stats.won + 1,
   bestSeconds:
     stats.bestSeconds === null ? seconds : Math.min(stats.bestSeconds, seconds),
+  bestScore: stats.bestScore === null ? score : Math.max(stats.bestScore, score),
 });
 
 // Whole percent of games won, or null before any game has been played.
