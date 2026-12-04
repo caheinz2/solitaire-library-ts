@@ -762,7 +762,10 @@ const bottomButtons = (): Button[] => [
   { id: "background", label: "", rect: { x: SCREEN_W - 7 - 15, y: barY(), w: 15, h: 10 }, enabled: true },
 ];
 
-const panel = (): Rect => ({ x: 40, y: Math.round(screenH / 2 - 50), w: SCREEN_W - 80, h: 81 });
+// Panels keep a fixed width, sized for their text, centred on the board.
+const centredX = (w: number): number => Math.round((SCREEN_W - w) / 2);
+const PANEL_W = 139;
+const panel = (): Rect => ({ x: centredX(PANEL_W), y: Math.round(screenH / 2 - 50), w: PANEL_W, h: 81 });
 const againButton = (): Button => {
   const PANEL = panel();
   return {
@@ -793,7 +796,13 @@ const closeButton = (): Button => {
 
 // A smaller panel than the win screen: being stuck isn't the end of the
 // world, and the board stays visible around it.
-const stuckPanel = (): Rect => ({ x: 34, y: Math.round(screenH / 2 - 34), w: SCREEN_W - 68, h: 52 });
+const STUCK_PANEL_W = 151;
+const stuckPanel = (): Rect => ({
+  x: centredX(STUCK_PANEL_W),
+  y: Math.round(screenH / 2 - 34),
+  w: STUCK_PANEL_W,
+  h: 52,
+});
 const stuckButtons = (): Button[] => {
   const PANEL = stuckPanel();
   const y = PANEL.y + PANEL.h - 16;
@@ -1374,8 +1383,10 @@ const drawHud = (now: number): void => {
     drawText(ctx, label, Math.round((SCREEN_W - textWidth(label)) / 2), 3, PALETTE.gold);
   } else {
     // Fixed left edges, so the labels don't shuffle as the numbers grow.
-    drawText(ctx, `MOVES ${session.moves}`, 70, 3, PALETTE.text);
-    drawText(ctx, `SCORE ${currentScore()}`, 126, 3, PALETTE.text);
+    // They leave room for a nine-digit deal number on the left and a
+    // three-digit-minute timer on the right.
+    drawText(ctx, `MOVES ${session.moves}`, 66, 3, PALETTE.text);
+    drawText(ctx, `SCORE ${currentScore()}`, 112, 3, PALETTE.text);
   }
   const time = formatTime(elapsedSeconds());
   drawText(ctx, time, SCREEN_W - 4 - textWidth(time), 3, PALETTE.text);
