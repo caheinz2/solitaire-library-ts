@@ -1,5 +1,5 @@
 import type { Rank, Suit } from "./types/cards.js";
-import type { TableauIndex } from "./types/state.js";
+import type { FoundationIndex, TableauIndex } from "./types/state.js";
 
 export const SUITS: readonly Suit[] = ["clubs", "diamonds", "hearts", "spades"];
 
@@ -20,5 +20,7 @@ export const RANKS: readonly Rank[] = [
 ];
 
 export const TABLEAU_INDICES: readonly TableauIndex[] = [0, 1, 2, 3, 4, 5, 6];
+
+export const FOUNDATION_INDICES: readonly FoundationIndex[] = [0, 1, 2, 3];
 
 export const DRAW_COUNT = 3;

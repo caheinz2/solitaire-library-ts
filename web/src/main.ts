@@ -1,4 +1,4 @@
-import type { Card } from "@caheinz2/solitaire-core";
+import type { Card, Move } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
 import { MAX_FIELD_DIGITS, parseDealNumber, sanitizeDealInput } from "./deal-number";
 import {
@@ -16,6 +16,8 @@ import {
   pointInRect,
 } from "./layout";
 import type { BoardView, CardPlacement, Layout, Rect } from "./layout";
+import { hintHighlight, hintMoves, nextHintIndex, playMove } from "./hints";
+import type { HintHighlight, HintTarget } from "./hints";
 import {
   autoFoundationStep,
   smartTargets,
@@ -147,7 +149,22 @@ type Session = {
   // Cards the player just pulled down from a foundation. Auto-play leaves
   // them alone until they are covered or moved, or it would undo the pull.
   heldBack: Set<string>;
+  // No move can make progress any more (see Game.isStuck).
+  stuck: boolean;
 };
+
+// The hint cycle: the useful moves when HINT was first pressed, and which
+// one is showing. Any move clears it, so the next press starts afresh.
+type HintState = { moves: ReadonlyArray<Move>; index: number; shownAt: number };
+let hint: HintState | null = null;
+
+// The NO MOVES LEFT notice waits for auto-play and the last card to settle.
+// It comes up once each time the game becomes stuck: once dismissed (or
+// after an undo), it stays away while the player cycles the deck or undoes,
+// until the game gets going again and then gets stuck again.
+const STUCK_DELAY_MS = 600;
+let stuckDismissed = false;
+let stuckVisibleAt = 0;
 
 // Games and stats survive a refresh. The store is the only thing that knows
 // where they live (localStorage for now).
@@ -168,8 +185,9 @@ let layout: Layout = computeLayout(board, screenH);
 
 function createSession(seed: number): Session {
   history.replaceState(null, "", `#${seed}`);
+  const game = RecordingGame.deal(seed);
   return {
-    game: RecordingGame.deal(seed),
+    game,
     seed,
     moves: 0,
     startedAt: null,
@@ -178,6 +196,7 @@ function createSession(seed: number): Session {
     autoPlaying: false,
     undoGroups: new UndoGroups(),
     heldBack: new Set(),
+    stuck: game.isStuck,
   };
 }
 
@@ -196,6 +215,7 @@ function restoreSession(saved: SavedGame): Session | null {
     autoPlaying: false,
     undoGroups: new UndoGroups(saved.undoGroups),
     heldBack: new Set(saved.heldBack),
+    stuck: game.isStuck,
   };
 }
 
@@ -267,6 +287,13 @@ const afterMove = (delta: number): void => {
   wasteSteps = [];
   board = readBoard();
   layout = computeLayout(board, screenH);
+  hint = null;
+  const wasStuck = session.stuck;
+  session.stuck = session.game.isStuck;
+  if (session.stuck && !wasStuck) {
+    stuckDismissed = false;
+  }
+  stuckVisibleAt = performance.now() + STUCK_DELAY_MS;
 
   if (session.game.isWon && session.finishedSeconds === null) {
     session.finishedSeconds = elapsedSeconds();
@@ -365,6 +392,8 @@ const draw = (): void => {
 const undo = (): void => {
   // Nothing to undo: leave a running auto-play (e.g. the deal's aces) alone.
   if (!session.undoGroups.canUndo) return;
+  // Undoing (button or key) means the player has seen the stuck notice.
+  stuckDismissed = true;
   cancelDrag();
   stopAutoPlay();
   const group = session.undoGroups.takeUndo();
@@ -396,11 +425,43 @@ const newGame = (seed = randomSeed()): void => {
   session = createSession(seed);
   board = readBoard();
   layout = computeLayout(board, screenH);
+  hint = null;
+  stuckDismissed = false;
+  stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
   confetti.length = 0;
   dealAnimation();
   startDealAutoPlay();
   saveGame();
 };
+
+// Each press of HINT shows the next useful move. With none left, it brings
+// back the NO MOVES LEFT notice instead.
+const showHint = (): void => {
+  if (session.finishedSeconds !== null) return;
+  const now = performance.now();
+  // Once a highlight has faded, the next press starts again from the best move.
+  if (hint && now - hint.shownAt > HINT_MS) hint = null;
+  if (hint) {
+    hint = { ...hint, index: nextHintIndex(hint.index, hint.moves.length), shownAt: now };
+    return;
+  }
+  const moves = hintMoves(session.game.usefulMoves(), board, session.heldBack);
+  if (moves.length === 0) {
+    stuckDismissed = false;
+    stuckVisibleAt = now;
+    return;
+  }
+  hint = { moves, index: 0, shownAt: now };
+};
+
+const stuckNoticeShown = (now: number): boolean =>
+  session.stuck &&
+  !stuckDismissed &&
+  !session.autoPlaying &&
+  session.finishedSeconds === null &&
+  !statsOpen &&
+  !dealDialogOpen &&
+  now >= stuckVisibleAt;
 
 // Aces showing in a fresh deal go up once the deal has landed.
 function startDealAutoPlay(): void {
@@ -665,7 +726,18 @@ const updateParticles = (dt: number): void => {
 // Buttons (bottom bar and win panel)
 
 type Button = {
-  id: "undo" | "new" | "stats" | "background" | "again" | "close" | "start" | "cancel";
+  id:
+    | "undo"
+    | "new"
+    | "stats"
+    | "hint"
+    | "background"
+    | "again"
+    | "close"
+    | "start"
+    | "cancel"
+    | "stuckUndo"
+    | "stuckNew";
   label: string;
   rect: Rect;
   enabled: boolean;
@@ -680,6 +752,12 @@ const bottomButtons = (): Button[] => [
   { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.undoGroups.canUndo },
   { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
   { id: "stats", label: "STATS", rect: { x: 61, y: barY(), w: 27, h: 10 }, enabled: true },
+  {
+    id: "hint",
+    label: "HINT",
+    rect: { x: 92, y: barY(), w: 25, h: 10 },
+    enabled: session.finishedSeconds === null,
+  },
   // Picture icon (no label) at the far right: switches the background.
   { id: "background", label: "", rect: { x: SCREEN_W - 7 - 15, y: barY(), w: 15, h: 10 }, enabled: true },
 ];
@@ -697,7 +775,7 @@ const againButton = (): Button => {
 
 // Bar buttons are only 10px tall (about 18 CSS px on a phone), so taps count
 // anywhere in the bar's full height above or below them.
-const BAR_BUTTONS: ReadonlySet<Button["id"]> = new Set(["undo", "new", "stats", "background"]);
+const BAR_BUTTONS: ReadonlySet<Button["id"]> = new Set(["undo", "new", "stats", "hint", "background"]);
 const hitRect = (button: Button): Rect =>
   BAR_BUTTONS.has(button.id)
     ? { x: button.rect.x - 1, y: screenH - BAR_H, w: button.rect.w + 2, h: BAR_H }
@@ -713,10 +791,25 @@ const closeButton = (): Button => {
   };
 };
 
+// A smaller panel than the win screen: being stuck isn't the end of the
+// world, and the board stays visible around it.
+const stuckPanel = (): Rect => ({ x: 34, y: Math.round(screenH / 2 - 34), w: SCREEN_W - 68, h: 52 });
+const stuckButtons = (): Button[] => {
+  const PANEL = stuckPanel();
+  const y = PANEL.y + PANEL.h - 16;
+  const center = Math.round(SCREEN_W / 2);
+  return [
+    { id: "stuckUndo", label: "UNDO", rect: { x: center - 29, y, w: 25, h: 10 }, enabled: session.undoGroups.canUndo },
+    { id: "stuckNew", label: "NEW", rect: { x: center + 4, y, w: 25, h: 10 }, enabled: true },
+  ];
+};
+
 const activeButtons = (): Button[] => {
   if (dealDialogOpen) return dealDialogButtons();
   if (statsOpen) return [closeButton()];
-  return session.finishedSeconds !== null ? [againButton(), ...bottomButtons()] : bottomButtons();
+  if (session.finishedSeconds !== null) return [againButton(), ...bottomButtons()];
+  if (stuckNoticeShown(performance.now())) return [...stuckButtons(), ...bottomButtons()];
+  return bottomButtons();
 };
 
 const pressButton = (button: Button): void => {
@@ -724,11 +817,12 @@ const pressButton = (button: Button): void => {
   // phone isn't silently ignored.
   if (button.id === "start") confirmDealDialog();
   if (!button.enabled) return;
-  if (button.id === "undo") undo();
-  if (button.id === "new" || button.id === "again") newGame();
+  if (button.id === "undo" || button.id === "stuckUndo") undo();
+  if (button.id === "new" || button.id === "again" || button.id === "stuckNew") newGame();
   if (button.id === "stats") statsOpen = true;
   if (button.id === "close") statsOpen = false;
   if (button.id === "cancel") closeDealDialog();
+  if (button.id === "hint") showHint();
   if (button.id === "background") cycleScene();
 };
 
@@ -932,6 +1026,11 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   if (session.finishedSeconds !== null) return;
+  // Tapping anywhere else just closes the notice, so the player can look.
+  if (stuckNoticeShown(performance.now())) {
+    stuckDismissed = true;
+    return;
+  }
 
   const hit = hitTestCard(layout, x, y);
   if ((!hit && pointInRect(layout.stock, x, y)) || hit?.location.kind === "stock") {
@@ -1090,11 +1189,17 @@ window.addEventListener("keydown", (event) => {
   } else if (event.ctrlKey || event.metaKey || event.altKey) {
     return;
   } else if (key === " " || key === "d") {
-    if (session.finishedSeconds === null) draw();
+    // Like a tap, a draw key first just closes the notice.
+    if (stuckNoticeShown(performance.now())) stuckDismissed = true;
+    else if (session.finishedSeconds === null) draw();
   } else if (key === "u" || key === "backspace") {
     undo();
   } else if (key === "n") {
     newGame();
+  } else if (key === "h") {
+    showHint();
+  } else if (key === "escape" && stuckNoticeShown(performance.now())) {
+    stuckDismissed = true;
   } else if (key === "b") {
     // Holding the key would rebuild a full background every repeat.
     if (!event.repeat) cycleScene();
@@ -1112,11 +1217,112 @@ window.addEventListener("hashchange", () => {
 // ---------------------------------------------------------------------------
 // Rendering
 
+// ---------------------------------------------------------------------------
+// Hint highlight: the cards to move get a gold outline and nudge toward
+// where they go, which is outlined too. For a draw, the deck does.
+
+const HINT_MS = 2600;
+const HINT_NUDGE_MS = 700;
+const HINT_FADE_MS = 300;
+
+type FrameHint = {
+  highlight: HintHighlight;
+  source: Rect;
+  target: Rect | null;
+  nudge: { x: number; y: number };
+  alpha: number;
+};
+let frameHint: FrameHint | null = null;
+
+const cardRectAt = (x: number, y: number): Rect => ({ x, y, w: CARD_W, h: CARD_H });
+
+const boundingRect = (rects: ReadonlyArray<Rect>): Rect | null => {
+  if (rects.length === 0) return null;
+  const left = Math.min(...rects.map((rect) => rect.x));
+  const top = Math.min(...rects.map((rect) => rect.y));
+  const right = Math.max(...rects.map((rect) => rect.x + rect.w));
+  const bottom = Math.max(...rects.map((rect) => rect.y + rect.h));
+  return { x: left, y: top, w: right - left, h: bottom - top };
+};
+
+const hintTargetRect = (target: HintTarget): Rect => {
+  const topOf = (match: (placement: CardPlacement) => boolean): Rect | null => {
+    const top = layout.cards.filter(match).at(-1);
+    return top ? cardRectAt(top.x, top.y) : null;
+  };
+  switch (target.kind) {
+    case "waste":
+      return topOf((placement) => placement.location.kind === "waste") ??
+        cardRectAt(layout.waste.x, layout.waste.y);
+    case "foundation": {
+      const slot = layout.foundations[target.foundationIndex] ?? layout.stock;
+      return cardRectAt(slot.x, slot.y);
+    }
+    case "tableau": {
+      const slot = layout.tableau[target.tableauIndex] ?? layout.stock;
+      return topOf(
+        (placement) =>
+          placement.location.kind === "tableau" &&
+          placement.location.tableauIndex === target.tableauIndex,
+      ) ?? cardRectAt(slot.x, slot.y);
+    }
+  }
+};
+
+const computeFrameHint = (now: number): FrameHint | null => {
+  const move = hint?.moves[hint.index];
+  if (!hint || !move) return null;
+  const age = now - hint.shownAt;
+  if (age > HINT_MS) return null;
+  const highlight = hintHighlight(move, board);
+  const ids = new Set(highlight.sourceIds);
+  const source =
+    boundingRect(
+      layout.cards
+        .filter((placement) => ids.has(placement.id))
+        .map((placement) => cardRectAt(placement.x, placement.y)),
+    ) ?? layout.stock;
+  const target = hintTargetRect(highlight.target);
+  // Two quick bumps toward the target, then the outline carries on alone.
+  const dx = target.x + target.w / 2 - (source.x + source.w / 2);
+  const dy = target.y + target.h / 2 - (source.y + source.h / 2);
+  const length = Math.hypot(dx, dy) || 1;
+  const bump = age < HINT_NUDGE_MS ? Math.abs(Math.sin((Math.PI * age) / (HINT_NUDGE_MS / 2))) * 3 : 0;
+  return {
+    highlight,
+    source,
+    // A draw only needs the deck lit up; the waste is right next to it.
+    target: highlight.fromStock ? null : target,
+    nudge: { x: Math.round((dx / length) * bump), y: Math.round((dy / length) * bump) },
+    alpha: Math.min(1, (HINT_MS - age) / HINT_FADE_MS) * (0.65 + 0.35 * Math.cos(age / 120)),
+  };
+};
+
+const outlineRect = (rect: Rect, color: string): void => {
+  ctx.fillStyle = color;
+  ctx.fillRect(rect.x - 1, rect.y - 1, rect.w + 2, 1);
+  ctx.fillRect(rect.x - 1, rect.y + rect.h, rect.w + 2, 1);
+  ctx.fillRect(rect.x - 1, rect.y, 1, rect.h);
+  ctx.fillRect(rect.x + rect.w, rect.y, 1, rect.h);
+};
+
+const drawHintOutlines = (shown: FrameHint): void => {
+  ctx.globalAlpha = Math.max(0, shown.alpha);
+  const { source, nudge } = shown;
+  outlineRect({ ...source, x: source.x + nudge.x, y: source.y + nudge.y }, PALETTE.gold);
+  if (shown.target) outlineRect(shown.target, PALETTE.goldDim);
+  ctx.globalAlpha = 1;
+};
+
 const drawCard = (placement: CardPlacement, now: number, floating: boolean): void => {
   const motion = motions.get(placement.id);
   if (!motion) return;
-  const x = Math.round(motion.x) + shakeOffset(placement.id, now);
-  const y = Math.round(motion.y);
+  const nudge =
+    frameHint?.highlight.sourceIds.includes(placement.id) && !isDragged(placement.id)
+      ? frameHint.nudge
+      : null;
+  const x = Math.round(motion.x) + shakeOffset(placement.id, now) + (nudge?.x ?? 0);
+  const y = Math.round(motion.y) + (nudge?.y ?? 0);
 
   const flipProgress = (now - motion.flipStartedAt) / motion.flipMs;
   const flipping = flipProgress < 1;
@@ -1233,6 +1439,24 @@ const drawBottomBar = (): void => {
   bottomButtons().forEach(drawButton);
 };
 
+const drawStuckNotice = (): void => {
+  const PANEL = stuckPanel();
+  ctx.fillStyle = "rgba(12, 9, 18, 0.3)";
+  ctx.fillRect(0, 0, SCREEN_W, screenH);
+  ctx.fillStyle = PALETTE.outline;
+  ctx.fillRect(PANEL.x - 1, PANEL.y - 1, PANEL.w + 2, PANEL.h + 3);
+  ctx.fillStyle = PALETTE.feltDark;
+  ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, PANEL.h);
+  ctx.fillStyle = PALETTE.goldDim;
+  ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, 1);
+
+  const title = "NO MOVES LEFT";
+  drawText(ctx, title, Math.round((SCREEN_W - textWidth(title)) / 2), PANEL.y + 9, PALETTE.gold);
+  const line = "UNDO OR TRY A NEW DEAL";
+  drawText(ctx, line, Math.round((SCREEN_W - textWidth(line)) / 2), PANEL.y + 19, PALETTE.textDim);
+  stuckButtons().forEach(drawButton);
+};
+
 // A dimmed board with a framed panel: a big title, centred lines, a button.
 const drawPanel = (
   title: string,
@@ -1328,6 +1552,7 @@ const drawParticles = (now: number): void => {
 };
 
 const render = (now: number): void => {
+  frameHint = computeFrameHint(now);
   // Time of day goes stale each minute; rebuild it when the clock moves on,
   // or if the system clock is set back past the minute it was drawn for.
   const expiresAt = background.expiresAt;
@@ -1357,6 +1582,7 @@ const render = (now: number): void => {
   }
   floating.sort((a, b) => Number(isDragged(a.id)) - Number(isDragged(b.id)));
   floating.forEach((placement) => drawCard(placement, now, true));
+  if (frameHint) drawHintOutlines(frameHint);
 
   drawBottomBar();
   if (dealDialogOpen) {
@@ -1365,6 +1591,8 @@ const render = (now: number): void => {
     drawStatsPanel();
   } else if (session.finishedSeconds !== null) {
     drawWinPanel(now);
+  } else if (stuckNoticeShown(now)) {
+    drawStuckNotice();
   }
 };
 
@@ -1410,5 +1638,22 @@ if (import.meta.env.DEV) {
     board: () => board,
     moves: () => session.moves,
     score: () => ({ ...session.game.score, shown: currentScore() }),
+    hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
+    stuck: () => session.stuck,
+    stuckNotice: () => stuckNoticeShown(performance.now()),
+    // Plays a core move as if the player had made it, so browser tests can
+    // reach a given position quickly.
+    play: (move: Move): boolean => {
+      if (move.kind === "draw") {
+        const before = session.moves;
+        draw();
+        return session.moves !== before;
+      }
+      cancelDrag();
+      if (!playMove(session.game, move)) return false;
+      afterPlayerMove();
+      return true;
+    },
+    usefulMoves: () => session.game.usefulMoves(),
   };
 }

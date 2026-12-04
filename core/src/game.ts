@@ -7,6 +7,7 @@ import type {
   Tableau,
   Waste,
 } from "./types/state.js";
+import type { Move } from "./types/moves.js";
 import { createOrderedDeck, shuffleDeck } from "./deck.js";
 import { dealInitialState } from "./moves/deal-initial-state.js";
 import { drawCards } from "./moves/draw-cards.js";
@@ -15,6 +16,7 @@ import { moveTableauCardToFoundation } from "./moves/move-tableau-to-foundation.
 import { moveTableauCardsToTableau } from "./moves/move-tableau-to-tableau.js";
 import { moveWasteCardToFoundation } from "./moves/move-waste-to-foundation.js";
 import { moveWasteCardToTableau } from "./moves/move-waste-to-tableau.js";
+import { isStuck, usefulMoves } from "./useful-moves.js";
 import { areFoundationsComplete } from "./utils/foundation-ops.js";
 import { copyStack } from "./utils/stack-ops.js";
 import {
@@ -63,6 +65,21 @@ export class Game {
 
   public get isWon(): boolean {
     return areFoundationsComplete(this.gameState.foundations);
+  }
+
+  // True when no move can make progress, even after cycling through the
+  // whole stock. A won game is not stuck.
+  public get isStuck(): boolean {
+    return isStuck(this.gameState);
+  }
+
+  // Legal moves that make progress, best first: moves to a foundation, then
+  // tableau moves that turn a card over, then building moves, and drawing
+  // last. Moves that only shuffle cards around are left out. Reads the game
+  // without changing it, and judges this position alone: a card just pulled
+  // down from a foundation is listed going straight back up.
+  public usefulMoves(): Move[] {
+    return usefulMoves(this.gameState);
   }
 
   // True when there is at least one applied move that undo() can revert.

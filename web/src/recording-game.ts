@@ -2,6 +2,7 @@ import { Game } from "@caheinz2/solitaire-core";
 import type {
   FoundationIndex,
   Foundations,
+  Move,
   Stock,
   Tableau,
   TableauIndex,
@@ -78,6 +79,14 @@ export class RecordingGame {
 
   get canUndo(): boolean {
     return this.game.canUndo;
+  }
+
+  get isStuck(): boolean {
+    return this.game.isStuck;
+  }
+
+  usefulMoves(): Move[] {
+    return this.game.usefulMoves();
   }
 
   undo(): boolean {
