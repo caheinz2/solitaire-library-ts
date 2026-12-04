@@ -30,6 +30,7 @@ describe("scene choice", () => {
 
   it("restores a stored scene and falls back on anything unknown", () => {
     expect(parseScene("campfire")).toBe("campfire");
+    expect(parseScene("monkeys")).toBe("monkeys");
     expect(parseScene(null)).toBe(DEFAULT_SCENE);
     expect(parseScene("disco")).toBe(DEFAULT_SCENE);
   });
