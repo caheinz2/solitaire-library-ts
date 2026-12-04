@@ -10,8 +10,11 @@ import type {
 
 export const CARD_W = 25;
 export const CARD_H = 35;
-const GAP = 5;
-const MARGIN = 7;
+// Tight gaps and margins: on a portrait phone the board's width sets the
+// scale, so every spare pixel here makes the cards smaller (issue #39). At
+// this width a 390pt-wide iPhone gets an exact 2x scale.
+const GAP = 2;
+const MARGIN = 3;
 export const HUD_H = 11;
 const TOP_Y = HUD_H + 4;
 const TABLEAU_Y = TOP_Y + CARD_H + 7;
@@ -22,10 +25,17 @@ export const SCREEN_W = MARGIN * 2 + CARD_W * 7 + GAP * 6;
 export const SCREEN_H = 252;
 export const MAX_SCREEN_H = 480;
 const FACE_UP_OFFSET = 11;
+// Taller boards spread face-up runs further apart, so the columns use the
+// height and each card is a bigger tap target.
+const MAX_FACE_UP_OFFSET = 16;
+// One more pixel of face-up spacing per this many pixels of extra height.
+const FACE_UP_GROWTH_PER = 25;
 const FACE_DOWN_OFFSET = 4;
 const MIN_FACE_UP_OFFSET = 10;
 const MIN_FACE_DOWN_OFFSET = 2;
-const WASTE_FAN = 17;
+// Just wider than a corner index (rank + suit), so the fan of three stays
+// clear of the first foundation at the tight column spacing.
+export const WASTE_FAN = 14;
 
 const FOUNDATION_INDICES: ReadonlyArray<FoundationIndex> = [0, 1, 2, 3];
 const TABLEAU_INDICES: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
@@ -77,18 +87,25 @@ const cardRect = (x: number, y: number): Rect => ({
   h: CARD_H,
 });
 
+const preferredFaceUpOffset = (screenH: number): number =>
+  Math.min(
+    MAX_FACE_UP_OFFSET,
+    FACE_UP_OFFSET + Math.max(0, Math.floor((screenH - SCREEN_H) / FACE_UP_GROWTH_PER)),
+  );
+
 // Shrinks vertical offsets for very tall piles so they stay on screen.
 const pileOffsets = (
   pile: ReadonlyArray<Card>,
   screenH: number,
 ): { down: number; up: number } => {
+  const preferredUp = preferredFaceUpOffset(screenH);
   const downCount = pile.filter((card) => !card.faceUp).length;
   const upCount = Math.max(0, pile.length - downCount - 1);
   const available = screenH - BAR_H - 3 - TABLEAU_Y - CARD_H;
-  const needed = downCount * FACE_DOWN_OFFSET + upCount * FACE_UP_OFFSET;
+  const needed = downCount * FACE_DOWN_OFFSET + upCount * preferredUp;
 
   if (needed <= available || needed === 0) {
-    return { down: FACE_DOWN_OFFSET, up: FACE_UP_OFFSET };
+    return { down: FACE_DOWN_OFFSET, up: preferredUp };
   }
 
   const down = Math.max(
@@ -100,7 +117,7 @@ const pileOffsets = (
     Math.floor((available - downCount * down) / Math.max(1, upCount)),
   );
 
-  return { down, up: Math.min(FACE_UP_OFFSET, up) };
+  return { down, up: Math.min(preferredUp, up) };
 };
 
 export const computeLayout = (

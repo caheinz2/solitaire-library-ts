@@ -97,11 +97,20 @@ const cycleScene = (): void => {
   sceneLabelUntil = performance.now() + SCENE_LABEL_MS;
 };
 
+// The window minus the safe-area padding index.html puts on <body>.
+const availableArea = (): { w: number; h: number } => {
+  const style = getComputedStyle(document.body);
+  const px = (value: string): number => Number.parseFloat(value) || 0;
+  return {
+    w: Math.max(1, window.innerWidth - px(style.paddingLeft) - px(style.paddingRight)),
+    h: Math.max(1, window.innerHeight - px(style.paddingTop) - px(style.paddingBottom)),
+  };
+};
+
 // Portrait screens get a taller logical board instead of letterboxing.
 const fitToWindow = (): void => {
-  const aspectHeight = Math.round(
-    (SCREEN_W * window.innerHeight) / window.innerWidth,
-  );
+  const area = availableArea();
+  const aspectHeight = Math.round((SCREEN_W * area.h) / area.w);
   const nextH = Math.min(MAX_SCREEN_H, Math.max(SCREEN_H, aspectHeight));
   if (nextH !== screenH) {
     screenH = nextH;
@@ -110,10 +119,7 @@ const fitToWindow = (): void => {
     relayout();
   }
 
-  const fit = Math.min(
-    window.innerWidth / SCREEN_W,
-    window.innerHeight / screenH,
-  );
+  const fit = Math.min(area.w / SCREEN_W, area.h / screenH);
   // Whole-number scaling keeps pixels square when there's room for it.
   const scale = fit >= 2 ? Math.floor(fit) : fit;
   const cssW = Math.floor(SCREEN_W * scale);
@@ -762,7 +768,10 @@ const bottomButtons = (): Button[] => [
   { id: "background", label: "", rect: { x: SCREEN_W - 7 - 15, y: barY(), w: 15, h: 10 }, enabled: true },
 ];
 
-const panel = (): Rect => ({ x: 40, y: Math.round(screenH / 2 - 50), w: SCREEN_W - 80, h: 81 });
+// Panels keep a fixed width, sized for their text, centred on the board.
+const centredX = (w: number): number => Math.round((SCREEN_W - w) / 2);
+const PANEL_W = 139;
+const panel = (): Rect => ({ x: centredX(PANEL_W), y: Math.round(screenH / 2 - 50), w: PANEL_W, h: 81 });
 const againButton = (): Button => {
   const PANEL = panel();
   return {
@@ -793,7 +802,13 @@ const closeButton = (): Button => {
 
 // A smaller panel than the win screen: being stuck isn't the end of the
 // world, and the board stays visible around it.
-const stuckPanel = (): Rect => ({ x: 34, y: Math.round(screenH / 2 - 34), w: SCREEN_W - 68, h: 52 });
+const STUCK_PANEL_W = 151;
+const stuckPanel = (): Rect => ({
+  x: centredX(STUCK_PANEL_W),
+  y: Math.round(screenH / 2 - 34),
+  w: STUCK_PANEL_W,
+  h: 52,
+});
 const stuckButtons = (): Button[] => {
   const PANEL = stuckPanel();
   const y = PANEL.y + PANEL.h - 16;
@@ -1374,8 +1389,10 @@ const drawHud = (now: number): void => {
     drawText(ctx, label, Math.round((SCREEN_W - textWidth(label)) / 2), 3, PALETTE.gold);
   } else {
     // Fixed left edges, so the labels don't shuffle as the numbers grow.
-    drawText(ctx, `MOVES ${session.moves}`, 70, 3, PALETTE.text);
-    drawText(ctx, `SCORE ${currentScore()}`, 126, 3, PALETTE.text);
+    // They leave room for a nine-digit deal number on the left and a
+    // three-digit-minute timer on the right.
+    drawText(ctx, `MOVES ${session.moves}`, 66, 3, PALETTE.text);
+    drawText(ctx, `SCORE ${currentScore()}`, 112, 3, PALETTE.text);
   }
   const time = formatTime(elapsedSeconds());
   drawText(ctx, time, SCREEN_W - 4 - textWidth(time), 3, PALETTE.text);
@@ -1614,7 +1631,12 @@ const tick = (now: number): void => {
   requestAnimationFrame(tick);
 };
 
-window.addEventListener("resize", fitToWindow);
+// Re-fit again a frame later too: on rotation WebKit can update the
+// safe-area insets after the resize event has fired.
+window.addEventListener("resize", () => {
+  fitToWindow();
+  requestAnimationFrame(fitToWindow);
+});
 fitToWindow();
 if (resumed) {
   // Cards appear in place; finish any auto-play the refresh interrupted.

@@ -2,12 +2,17 @@ import { Game } from "@caheinz2/solitaire-core";
 import type { Card } from "@caheinz2/solitaire-core";
 import {
   CARD_H,
+  CARD_W,
+  MAX_SCREEN_H,
   SCREEN_H,
+  SCREEN_W,
+  WASTE_FAN,
   computeLayout,
   hitTestCard,
   overlapArea,
 } from "../src/layout";
 import type { BoardView } from "../src/layout";
+import { cornerIndexRight } from "../src/sprites";
 
 const boardOf = (game: Game): BoardView => ({
   stock: game.stock,
@@ -65,6 +70,62 @@ describe("computeLayout", () => {
     const lastCard = layout.cards.at(-1)!;
 
     expect(lastCard.y + CARD_H).toBeLessThanOrEqual(SCREEN_H - 16);
+  });
+
+  it("keeps a full waste fan clear of the first foundation", () => {
+    const waste: Card[] = (["2", "3", "4"] as const).map((rank) => ({ rank, suit: "clubs", faceUp: true }));
+    const layout = computeLayout({ ...emptyBoard, waste });
+    const topWaste = layout.cards.at(-1)!;
+
+    expect(topWaste.x + CARD_W).toBeLessThan(layout.foundations[0]!.x);
+    expect(layout.waste.x + layout.waste.w).toBeLessThan(layout.foundations[0]!.x);
+  });
+
+  it("fans the waste wide enough to show every corner index", () => {
+    const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
+    const suits = ["clubs", "diamonds", "hearts", "spades"] as const;
+    const widest = Math.max(
+      ...ranks.flatMap((rank) => suits.map((suit) => cornerIndexRight({ rank, suit, faceUp: true }))),
+    );
+
+    expect(widest).toBeLessThan(WASTE_FAN);
+  });
+
+  it("fits every pile inside the board's width", () => {
+    const layout = computeLayout(emptyBoard);
+    const rights = [...layout.foundations, ...layout.tableau].map((rect) => rect.x + rect.w);
+
+    expect(Math.max(...rights)).toBeLessThanOrEqual(SCREEN_W);
+    expect(layout.stock.x).toBeGreaterThanOrEqual(0);
+  });
+
+  it("spreads face-up runs further apart on a tall board", () => {
+    const pile: Card[] = (["K", "Q", "J"] as const).map(
+      (rank, index): Card => ({ rank, suit: index % 2 ? "hearts" : "spades", faceUp: true }),
+    );
+    const step = (screenH: number): number => {
+      const cards = computeLayout({ ...emptyBoard, tableau: [pile, [], [], [], [], [], []] }, screenH).cards;
+      return cards[1]!.y - cards[0]!.y;
+    };
+
+    expect(step(SCREEN_H)).toBe(11);
+    expect(step(380)).toBeGreaterThan(step(SCREEN_H));
+    expect(step(MAX_SCREEN_H)).toBe(16);
+  });
+
+  it("squeezes a very tall pile back to the base spacing on a slightly taller board", () => {
+    const pile: Card[] = [
+      ...Array.from({ length: 6 }, (): Card => ({ rank: "2", suit: "clubs", faceUp: false })),
+      ...(["K", "Q", "J", "10", "9", "8", "7", "6", "5", "4", "3", "2", "A"] as const).map(
+        (rank, index): Card => ({ rank, suit: index % 2 ? "hearts" : "spades", faceUp: true }),
+      ),
+    ];
+    // Tall enough to prefer 12px face-up spacing, too short for this pile at 12.
+    const screenH = 277;
+    const cards = computeLayout({ ...emptyBoard, tableau: [pile, [], [], [], [], [], []] }, screenH).cards;
+
+    expect(cards.at(-1)!.y - cards.at(-2)!.y).toBe(11);
+    expect(cards.at(-1)!.y + CARD_H).toBeLessThanOrEqual(screenH - 16);
   });
 
   it("hit-tests the topmost overlapping card", () => {
