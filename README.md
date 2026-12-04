@@ -63,3 +63,17 @@ up with nearest-neighbour filtering; all game rules come from `core`.
 
 `npm run build:web` produces a fully static `web/dist/` that can be served from
 any file host.
+
+### Docker / Portainer
+
+The repo's `Dockerfile` builds the site and serves it with nginx; `compose.yaml`
+runs it as the `solitaire` stack on port 4173.
+
+```sh
+docker compose up -d --build   # first run, and after pulling changes
+```
+
+Portainer lists the running stack and can start, stop, restart and show logs
+for it. To have Portainer own the stack instead (redeploy from its UI), stop
+the compose stack (`docker compose down`) and add a stack in Portainer with
+**Build method: Repository**, the repo URL, and compose path `compose.yaml`.
