@@ -3,6 +3,7 @@
 // lives in background.ts.
 
 import { BAR_H } from "./layout";
+import type { Rect } from "./layout";
 import { hash01 } from "./scenes";
 
 // One character per pixel, "." for transparent. Letters are looked up in the
@@ -169,9 +170,12 @@ export const PRIMATES: Readonly<Record<PrimateId, Sprite>> = {
   }),
 };
 
-export const PRIMATE_IDS = Object.keys(PRIMATES) as ReadonlyArray<PrimateId>;
+// The gorilla's left eye ("owe" on row 5), which closes for the wink, and
+// where its hearts float up from (beside the flower), relative to the sprite.
+export const GORILLA_WINK = { x: 5, y: 5, w: 3 } as const;
+export const GORILLA_HEART = { x: 15, y: -1 } as const;
 
-export type Rect = Readonly<{ x: number; y: number; w: number; h: number }>;
+export const PRIMATE_IDS = Object.keys(PRIMATES) as ReadonlyArray<PrimateId>;
 
 export type Spot = Readonly<{ id: PrimateId; x: number; y: number }>;
 
@@ -179,7 +183,7 @@ export type Clearing = Readonly<{
   // Centre of the flames' base.
   fireX: number;
   fireY: number;
-  // Everything stands on this row: the top of the bottom bar.
+  // The top row of the bottom bar; everyone stands on the row just above.
   groundY: number;
   // The bough the monkey hangs from: from the left edge out to branchEnd.
   branchY: number;

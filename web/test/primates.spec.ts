@@ -1,6 +1,8 @@
 import { BAR_H, SCREEN_H, MAX_SCREEN_H, SCREEN_W } from "../src/layout";
 import {
   GLINT_MS,
+  GORILLA_HEART,
+  GORILLA_WINK,
   GLINT_PERIOD_MS,
   HEART_FLIGHT_MS,
   HEART_PERIOD_MS,
@@ -16,7 +18,7 @@ import {
   spotRect,
   winking,
 } from "../src/primates";
-import type { Rect } from "../src/primates";
+import type { Rect } from "../src/layout";
 
 const overlaps = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -44,8 +46,12 @@ describe("primate sprites", () => {
   it("gives the glinting primates sunglasses and the gorilla its eye", () => {
     expect(pixelsOf(PRIMATES.chimp, "g").length).toBeGreaterThan(0);
     expect(pixelsOf(PRIMATES.orangutan, "g").length).toBeGreaterThan(0);
-    // The wink redraws the gorilla's left eye: "owe" at x 5..7 on row 5.
-    expect(PRIMATES.gorilla.rows[5]?.slice(5, 8)).toBe("owe");
+    // The wink redraws the gorilla's open left eye, and closes it onto skin.
+    const { x, y, w } = GORILLA_WINK;
+    expect(PRIMATES.gorilla.rows[y]?.slice(x, x + w)).toBe("owe");
+    expect(PRIMATES.gorilla.rows[y + 1]?.slice(x, x + w)).toMatch(/^[sz]+$/);
+    // Hearts start just beside the flower.
+    expect(PRIMATES.gorilla.rows[GORILLA_HEART.y + 3]?.[GORILLA_HEART.x]).toBe("p");
   });
 });
 

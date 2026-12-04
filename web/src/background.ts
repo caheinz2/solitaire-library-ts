@@ -16,7 +16,7 @@ import {
   starfield,
 } from "./scenes";
 import type { Building, Rgb, SceneId } from "./scenes";
-import { PRIMATES, clearing, glintAt, heartAt, pixelsOf, winking } from "./primates";
+import { GORILLA_HEART, GORILLA_WINK, PRIMATES, clearing, glintAt, heartAt, pixelsOf, winking } from "./primates";
 import type { PrimateId, Spot, Sprite } from "./primates";
 
 // A background is a static layer, built once per screen size, plus an
@@ -474,17 +474,19 @@ const buildMonkeys = (height: number): Background => {
       offsetMs: index * 1700,
     };
   });
-  // The gorilla's sultry left eye ("owe" on row 5) closes into a lash line.
+  // The gorilla's sultry left eye closes into a lash line.
   const gorilla = at("gorilla");
   const gorillaSkin = PRIMATES.gorilla.palette.s ?? PINE;
-  const heartFrom = { x: gorilla.x + 15, y: gorilla.y - 1 };
+  const gorillaLash = PRIMATES.gorilla.palette.o ?? PINE;
+  const heartFrom = { x: gorilla.x + GORILLA_HEART.x, y: gorilla.y + GORILLA_HEART.y };
 
   const overlay = (target: CanvasRenderingContext2D, now: number): void => {
     fire.overlay?.(target, now);
     if (winking(now)) {
-      for (const dx of [5, 6, 7]) {
-        pixel(target, gorilla.x + dx, gorilla.y + 5, gorillaSkin);
-        pixel(target, gorilla.x + dx, gorilla.y + 6, PINE);
+      for (let dx = 0; dx < GORILLA_WINK.w; dx += 1) {
+        const x = gorilla.x + GORILLA_WINK.x + dx;
+        pixel(target, x, gorilla.y + GORILLA_WINK.y, gorillaSkin);
+        pixel(target, x, gorilla.y + GORILLA_WINK.y + 1, gorillaLash);
       }
     }
     for (const pair of shades) {
