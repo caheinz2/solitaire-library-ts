@@ -35,6 +35,23 @@
         -webkit-tap-highlight-color: transparent;
         cursor: pointer;
       }
+      /* The deal dialog's number field is drawn on the canvas; this invisible
+         input sits over it so phones show the numeric keypad and typing,
+         pasting and IME all work. 16px stops iOS zooming in on focus. */
+      #deal-input {
+        position: absolute;
+        display: none;
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        outline: none;
+        opacity: 0;
+        font-size: 16px;
+        background: transparent;
+        color: transparent;
+        caret-color: transparent;
+      }
       /* Soft scanlines + vignette for that worn-out screen feel. */
       #frame::after {
         content: "";
@@ -54,7 +71,9 @@
     </style>
   </head>
   <body>
-    <div id="frame"><canvas id="screen" aria-label="Solitaire board"></canvas></div>
+    <div id="frame"><canvas id="screen" aria-label="Solitaire board"></canvas><input
+        id="deal-input" type="text" inputmode="numeric" pattern="[0-9]*"
+        autocomplete="off" enterkeyhint="go" aria-label="Deal number" /></div>
     <noscript>This game needs JavaScript.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
