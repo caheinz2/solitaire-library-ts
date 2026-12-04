@@ -1,0 +1,12 @@
+# Lofi Solitaire web front end. Deploy with `docker compose up -d --build`
+# from the repo root, or as a Portainer stack (see README).
+name: solitaire
+
+services:
+  web:
+    build: .
+    image: lofi-solitaire-web:latest
+    container_name: solitaire-web
+    restart: unless-stopped
+    ports:
+      - "4173:80"

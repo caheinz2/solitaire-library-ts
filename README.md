@@ -63,3 +63,18 @@ up with nearest-neighbour filtering; all game rules come from `core`.
 
 `npm run build:web` produces a fully static `web/dist/` that can be served from
 any file host.
+
+### Docker / Portainer
+
+The repo's `Dockerfile` builds the site and serves it with nginx; `compose.yaml`
+runs it as the `solitaire` stack on port 4173.
+
+```sh
+docker compose up -d --build   # first run, and after pulling changes
+docker image prune -f          # now and then: drops the replaced old images
+```
+
+Portainer lists the running stack and can start, stop, restart and show logs
+for it. Updates go through the command above, not Portainer's redeploy: the
+image is built locally from this repo, and a Portainer redeploy only pulls
+published images, so it would keep serving the old build.

@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/coverage
+.git
+cli/src
+cli/test
+docs
+*.md
+.agents
+skills-lock.json
