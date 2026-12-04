@@ -172,6 +172,18 @@ describe("autoFoundationStep", () => {
     ]);
   });
 
+  it("passes over cards the caller holds back", () => {
+    const board: BoardView = {
+      ...emptyBoard,
+      tableau: [[card("2", "hearts")], [card("4", "clubs")], [], [], [], [], []],
+    };
+    const { game, calls } = acceptAll();
+
+    expect(autoFoundationStep(game, board, (c) => c.rank === "2")).toBe(true);
+    expect(calls).toEqual(["moveTableauToFoundation(1,0)"]);
+    expect(autoFoundationStep(recordingGame(() => true).game, board, () => true)).toBe(false);
+  });
+
   it("reports false when nothing can go up", () => {
     const board: BoardView = {
       ...emptyBoard,
@@ -195,7 +207,11 @@ describe("autoFoundationStep", () => {
     let moves = 0;
     while (autoFoundationStep(game, read())) moves += 1;
 
+    const onFoundations = read().foundations.reduce((sum, f) => sum + f.cards.length, 0);
+    expect(visibleAces).toBeGreaterThan(0);
+    expect(onFoundations).toBe(moves);
     expect(moves).toBeGreaterThanOrEqual(visibleAces);
-    expect(read().tableau.every((pile) => pile.at(-1)?.rank !== "A")).toBe(true);
+    // Nothing left that could still go up.
+    expect(autoFoundationStep(game, read())).toBe(false);
   });
 });

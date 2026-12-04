@@ -148,13 +148,18 @@ const RANK_ORDER: ReadonlyArray<Card["rank"]> = [
 ];
 
 // Auto-play: send one card that can go to a foundation there, lowest rank
-// first (waste before tableau on ties). Returns false when nothing can go.
+// first (waste before tableau on ties), passing over cards `skip` rejects.
+// Returns false when nothing can go.
 // Repeating it until false sends every playable card up, which also finishes
 // the game once everything is face up.
-export const autoFoundationStep = (game: GameActions, board: BoardView): boolean => {
+export const autoFoundationStep = (
+  game: GameActions,
+  board: BoardView,
+  skip: (card: Card) => boolean = () => false,
+): boolean => {
   const candidates: { rank: number; play: () => boolean }[] = [];
   const wasteTop = board.waste.at(-1);
-  if (wasteTop) {
+  if (wasteTop && !skip(wasteTop)) {
     candidates.push({
       rank: RANK_ORDER.indexOf(wasteTop.rank),
       play: () =>
@@ -165,7 +170,7 @@ export const autoFoundationStep = (game: GameActions, board: BoardView): boolean
   }
   for (const tableauIndex of TABLEAU_INDICES) {
     const top = board.tableau[tableauIndex].at(-1);
-    if (!top?.faceUp) continue;
+    if (!top?.faceUp || skip(top)) continue;
     candidates.push({
       rank: RANK_ORDER.indexOf(top.rank),
       play: () =>

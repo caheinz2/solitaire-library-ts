@@ -1,4 +1,5 @@
 import { Game } from "@caheinz2/solitaire-core";
+import type { Card } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
 import {
   BAR_H,
@@ -26,6 +27,7 @@ import { PALETTE } from "./palette";
 import { drawText, textWidth } from "./pixel-font";
 import { mulberry32, randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
+import { UndoGroups } from "./undo-groups";
 import {
   formatTime,
   loadStats,
@@ -105,14 +107,11 @@ type Session = {
   winRecorded: boolean;
   // Sending playable cards to the foundations, one every AUTO_STEP_MS.
   autoPlaying: boolean;
-  // One entry per undoable action: a player move plus the auto-play moves
-  // it set off. Undo takes back a whole entry at once.
-  undoGroups: UndoGroup[];
+  undoGroups: UndoGroups;
+  // Cards the player just pulled down from a foundation. Auto-play leaves
+  // them alone until they are covered or moved, or it would undo the pull.
+  heldBack: Set<string>;
 };
-
-// coreMoves = how many core moves to undo; counted = whether the player made
-// it (the deal's own auto-play isn't a player move and doesn't count).
-type UndoGroup = { coreMoves: number; counted: boolean };
 
 let stats: Stats = loadStats();
 let session: Session = createSession(seedFromHash() ?? randomSeed());
@@ -129,7 +128,8 @@ function createSession(seed: number): Session {
     finishedSeconds: null,
     winRecorded: false,
     autoPlaying: false,
-    undoGroups: [],
+    undoGroups: new UndoGroups(),
+    heldBack: new Set(),
   };
 }
 
@@ -185,7 +185,8 @@ const afterMove = (delta: number): void => {
 };
 
 // A drag remembers where its cards came from, so anything that changes the
-// board under it (draw, undo, new deal, auto-finish) drops it first.
+// board under it (draw, undo, new deal) drops it first. Auto-play waits for
+// the drag to end instead.
 const cancelDrag = (): void => {
   drag = null;
 };
@@ -203,8 +204,7 @@ let nextAutoAt = 0;
 
 const stopAutoPlay = (): void => {
   session.autoPlaying = false;
-  // A deal whose auto-play never moved anything leaves nothing to undo.
-  if (session.undoGroups.at(-1)?.coreMoves === 0) session.undoGroups.pop();
+  session.undoGroups.closeAutoPlay();
 };
 
 const startAutoPlay = (delayMs: number): void => {
@@ -215,7 +215,7 @@ const startAutoPlay = (delayMs: number): void => {
 // Called after a successful player move: one undo group, then auto-play.
 const afterPlayerMove = (): void => {
   stopAutoPlay();
-  session.undoGroups.push({ coreMoves: 1, counted: true });
+  session.undoGroups.startPlayerMove();
   afterMove(1);
   if (session.finishedSeconds === null) startAutoPlay(AUTO_START_MS);
 };
@@ -224,9 +224,12 @@ const autoPlayStep = (now: number): void => {
   // Hold off while the player is holding cards or a draw is still dealing.
   const dealing = wasteSteps.length > 0 && now < (wasteSteps.at(-1)?.at ?? 0);
   if (!session.autoPlaying || now < nextAutoAt || drag || dealing) return;
-  if (autoFoundationStep(session.game, board)) {
-    const group = session.undoGroups.at(-1);
-    if (group) group.coreMoves += 1;
+  // A held-back card is released once it is no longer on top of a pile.
+  const tops = new Set(board.tableau.flatMap((pile) => pile.slice(-1).map(cardId)));
+  for (const id of session.heldBack) if (!tops.has(id)) session.heldBack.delete(id);
+  const skip = (card: Card): boolean => session.heldBack.has(cardId(card));
+  if (autoFoundationStep(session.game, board, skip)) {
+    session.undoGroups.addAutoMove();
     nextAutoAt = now + AUTO_STEP_MS;
     afterMove(0);
   } else {
@@ -247,7 +250,8 @@ const draw = (): void => {
 const undo = (): void => {
   cancelDrag();
   stopAutoPlay();
-  const group = session.undoGroups.pop() ?? { coreMoves: 1, counted: true };
+  const group = session.undoGroups.takeUndo();
+  if (!group) return;
   let undone = 0;
   while (undone < group.coreMoves && session.game.undo()) undone += 1;
   if (undone > 0) {
@@ -273,7 +277,7 @@ const newGame = (seed = randomSeed()): void => {
 
 // Aces showing in a fresh deal go up once the deal has landed.
 function startDealAutoPlay(): void {
-  session.undoGroups.push({ coreMoves: 0, counted: false });
+  session.undoGroups.startDeal();
   startAutoPlay(AUTO_AFTER_DEAL_MS);
 }
 
@@ -556,7 +560,7 @@ type Button = { id: "undo" | "new" | "again"; label: string; rect: Rect; enabled
 const barY = (): number => screenH - BAR_H + 3;
 
 const bottomButtons = (): Button[] => [
-  { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.game.canUndo },
+  { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.undoGroups.canUndo },
   { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
 ];
 
@@ -740,7 +744,12 @@ const endDrag = (cancelled: boolean): void => {
   const targets = current.active
     ? dropTargets(current)
     : smartTargets(current.source, board);
+  const pulledDown =
+    current.source.kind === "foundation"
+      ? board.foundations[current.source.foundationIndex].cards.at(-1)
+      : undefined;
   if (tryTargets(session.game, current.source, targets)) {
+    if (pulledDown) session.heldBack.add(cardId(pulledDown));
     afterPlayerMove();
   } else if (!current.active) {
     shakeCards([...current.ids]);
