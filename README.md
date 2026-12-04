@@ -30,6 +30,8 @@ game.moveTableauToFoundation(0, 1);  // false if illegal (state unchanged)
 game.moveTableauToTableau(3, 5, 2);  // move a 2-card run
 game.undo();                         // revert the last applied move
 game.canUndo; game.isWon;
+game.usefulMoves();                  // legal moves that make progress, best first
+game.isStuck;                        // true when none are left, even after cycling the deck
 game.stock; game.waste; game.foundations; game.tableau; // defensive copies
 ```
 
@@ -62,6 +64,9 @@ up with nearest-neighbour filtering; all game rules come from `core`.
 - **UNDO** / `U` / `Ctrl+Z` takes back your last move together with the cards it
   sent up; **NEW** / `N`; draw with `Space` or `D`
 - A card you pull down from a foundation stays put until it is covered or moved
+- **HINT** / `H` highlights a useful move; press again for the next one
+- When no useful move is left, a **NO MOVES LEFT** notice offers UNDO or NEW
+  (tap elsewhere or press `Esc` to keep looking)
 - Each deal has a number in the URL hash (`#4821`) so you can replay it
 
 `npm run build:web` produces a fully static `web/dist/` that can be served from
