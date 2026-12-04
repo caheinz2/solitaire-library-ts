@@ -1,4 +1,5 @@
 import type {
+  Card,
   FoundationIndex,
   Game,
   TableauIndex,
@@ -142,18 +143,38 @@ export const tryTargets = (
 ): MoveTarget | null =>
   targets.find((target) => applyMove(game, source, target)) ?? null;
 
-// Once every card is visible and the stock is spent, the rest is a formality.
-export const canAutoFinish = (board: BoardView): boolean =>
-  board.stock.length === 0 &&
-  board.waste.length === 0 &&
-  board.tableau.some((pile) => pile.length > 0) &&
-  board.tableau.every((pile) => pile.every((card) => card.faceUp));
+const RANK_ORDER: ReadonlyArray<Card["rank"]> = [
+  "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
+];
 
-export const autoFinishStep = (game: GameActions, board: BoardView): boolean =>
-  TABLEAU_INDICES.some(
-    (tableauIndex) =>
-      board.tableau[tableauIndex].length > 0 &&
-      FOUNDATION_INDICES.some((foundationIndex) =>
-        game.moveTableauToFoundation(tableauIndex, foundationIndex),
-      ),
-  );
+// Auto-play: send one card that can go to a foundation there, lowest rank
+// first (waste before tableau on ties). Returns false when nothing can go.
+// Repeating it until false sends every playable card up, which also finishes
+// the game once everything is face up.
+export const autoFoundationStep = (game: GameActions, board: BoardView): boolean => {
+  const candidates: { rank: number; play: () => boolean }[] = [];
+  const wasteTop = board.waste.at(-1);
+  if (wasteTop) {
+    candidates.push({
+      rank: RANK_ORDER.indexOf(wasteTop.rank),
+      play: () =>
+        FOUNDATION_INDICES.some((foundationIndex) =>
+          game.moveWasteToFoundation(foundationIndex),
+        ),
+    });
+  }
+  for (const tableauIndex of TABLEAU_INDICES) {
+    const top = board.tableau[tableauIndex].at(-1);
+    if (!top?.faceUp) continue;
+    candidates.push({
+      rank: RANK_ORDER.indexOf(top.rank),
+      play: () =>
+        FOUNDATION_INDICES.some((foundationIndex) =>
+          game.moveTableauToFoundation(tableauIndex, foundationIndex),
+        ),
+    });
+  }
+  // Stable sort keeps waste ahead of tableau for equal ranks.
+  candidates.sort((a, b) => a.rank - b.rank);
+  return candidates.some((candidate) => candidate.play());
+};

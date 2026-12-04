@@ -56,9 +56,10 @@ up with nearest-neighbour filtering; all game rules come from `core`.
 - **Tap** a card to auto-play it (foundation first, then the best tableau pile)
 - **Drag** a card or a face-up run to place it exactly
 - **Tap the stock** to draw three
-- **UNDO** / `U` / `Ctrl+Z`, **NEW** / `N`, draw with `Space` or `D`
-- **AUTO** / `A` appears once every card is face up and the stock and waste
-  are both empty
+- **Auto-play**: after every move, any card that can go to a foundation slides
+  there by itself, one at a time, which also finishes the game for you
+- **UNDO** / `U` / `Ctrl+Z` takes back your last move together with the cards it
+  sent up; **NEW** / `N`; draw with `Space` or `D`
 - Each deal has a number in the URL hash (`#4821`) so you can replay it
 
 `npm run build:web` produces a fully static `web/dist/` that can be served from
