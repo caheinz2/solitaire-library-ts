@@ -97,13 +97,16 @@ const cycleScene = (): void => {
   sceneLabelUntil = performance.now() + SCENE_LABEL_MS;
 };
 
-// The window minus the safe-area padding index.html puts on <body>.
+// The body's box minus the safe-area padding index.html puts on it. Measured
+// from the laid-out body rather than window.innerHeight, which an installed
+// iOS app reports short by the status bar's height (issue #39).
 const availableArea = (): { w: number; h: number } => {
-  const style = getComputedStyle(document.body);
+  const body = document.body;
+  const style = getComputedStyle(body);
   const px = (value: string): number => Number.parseFloat(value) || 0;
   return {
-    w: Math.max(1, window.innerWidth - px(style.paddingLeft) - px(style.paddingRight)),
-    h: Math.max(1, window.innerHeight - px(style.paddingTop) - px(style.paddingBottom)),
+    w: Math.max(1, body.clientWidth - px(style.paddingLeft) - px(style.paddingRight)),
+    h: Math.max(1, body.clientHeight - px(style.paddingTop) - px(style.paddingBottom)),
   };
 };
 
@@ -1637,6 +1640,9 @@ window.addEventListener("resize", () => {
   fitToWindow();
   requestAnimationFrame(fitToWindow);
 });
+// The safe-area insets can also settle after launch with no resize event (an
+// installed iOS app); they change the body's padding, so watch its box.
+new ResizeObserver(() => fitToWindow()).observe(document.body, { box: "content-box" });
 fitToWindow();
 if (resumed) {
   // Cards appear in place; finish any auto-play the refresh interrupted.
