@@ -4,7 +4,7 @@
 
 import { mulberry32 } from "./rng";
 
-export const SCENE_IDS = ["felt", "city", "clock", "campfire", "stars"] as const;
+export const SCENE_IDS = ["felt", "city", "clock", "campfire", "monkeys", "stars"] as const;
 export type SceneId = (typeof SCENE_IDS)[number];
 
 export const SCENE_LABELS: Readonly<Record<SceneId, string>> = {
@@ -12,6 +12,7 @@ export const SCENE_LABELS: Readonly<Record<SceneId, string>> = {
   city: "CITY NIGHT",
   clock: "TIME OF DAY",
   campfire: "CAMPFIRE",
+  monkeys: "MONKEY BUSINESS",
   stars: "STARRY SKY",
 };
 

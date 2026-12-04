@@ -16,6 +16,8 @@ import {
   starfield,
 } from "./scenes";
 import type { Building, Rgb, SceneId } from "./scenes";
+import { PRIMATES, clearing, glintAt, heartAt, pixelsOf, winking } from "./primates";
+import type { PrimateId, Spot, Sprite } from "./primates";
 
 // A background is a static layer, built once per screen size, plus an
 // optional overlay drawn every frame for the few pixels that move. Keeping
@@ -331,12 +333,14 @@ const CAMPFIRE_TONES = ["#0c0910", "#170e15", "#26121a", "#3a1b1e", "#552820", "
   hexToRgb,
 );
 const EMBER_COUNT = 46;
+const PINE = "#08060b";
 
-const buildCampfire = (height: number): Background => {
+type Campfire = Background & Readonly<{ ctx: CanvasRenderingContext2D | null }>;
+
+// The campfire clearing, shared by the campfire and monkey business scenes.
+// Returns the drawing context too, so a scene can add to the base.
+const campfireLayers = (height: number, fireX: number, fireY: number): Campfire => {
   const [base, ctx] = newCanvas(height);
-  const fireX = Math.round(SCREEN_W / 2);
-  // Just above the bottom bar, so the bar doesn't hide the flames.
-  const fireY = height - BAR_H - 2;
   const embers = emberTraits(EMBER_COUNT, SCREEN_W, fireY);
   if (ctx) {
     const reach = height * 0.95;
@@ -346,7 +350,7 @@ const buildCampfire = (height: number): Background => {
     });
 
     // Pines framing the clearing: [centre x, height].
-    ctx.fillStyle = "#08060b";
+    ctx.fillStyle = PINE;
     const pines: ReadonlyArray<readonly [number, number]> = [
       [6, 60],
       [22, 40],
@@ -388,7 +392,114 @@ const buildCampfire = (height: number): Background => {
       pixel(target, ember.x, ember.y, color);
     }
   };
-  return { base, overlay, expiresAt: null };
+  return { base, ctx, overlay, expiresAt: null };
+};
+
+const buildCampfire = (height: number): Background => {
+  // Just above the bottom bar, so the bar doesn't hide the flames.
+  const { base, overlay, expiresAt } = campfireLayers(
+    height,
+    Math.round(SCREEN_W / 2),
+    height - BAR_H - 2,
+  );
+  return { base, overlay, expiresAt };
+};
+
+// ---------------------------------------------------------------------------
+// Monkey business: the campfire clearing, with primates striking glamour
+// poses around the fire. They're part of the background, so the cards and
+// the bar always draw over them.
+
+const FIRELIGHT: Rgb = [240, 150, 70];
+const GLINT = "#fbf6ea";
+const HEART = ["#e87898", "#b8507a", "#6a2a44"] as const;
+
+// Draws a sprite with a warm rim on the edges that face the fire.
+const drawSprite = (
+  ctx: CanvasRenderingContext2D,
+  sprite: Sprite,
+  left: number,
+  top: number,
+  fireX: number,
+): void => {
+  const toward = left + sprite.width / 2 < fireX ? 1 : -1;
+  sprite.rows.forEach((row, y) => {
+    [...row].forEach((char, x) => {
+      const color = sprite.palette[char];
+      if (char === "." || !color) return;
+      const neighbour = row[x + toward] ?? ".";
+      const rim = char !== "o" && (neighbour === "o" || neighbour === ".");
+      pixel(ctx, left + x, top + y, rim ? rgbToCss(mixRgb(hexToRgb(color), FIRELIGHT, 0.4)) : color);
+    });
+  });
+};
+
+const heartShape = (ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void => {
+  ctx.fillStyle = color;
+  ctx.fillRect(x - 2, y, 2, 1);
+  ctx.fillRect(x + 1, y, 2, 1);
+  ctx.fillRect(x - 2, y + 1, 5, 1);
+  ctx.fillRect(x - 1, y + 2, 3, 1);
+  ctx.fillRect(x, y + 3, 1, 1);
+};
+
+const buildMonkeys = (height: number): Background => {
+  const scene = clearing(SCREEN_W, height);
+  const { fireX, fireY } = scene;
+  const fire = campfireLayers(height, fireX, fireY);
+  const { ctx } = fire;
+  const at = (id: PrimateId): Spot => {
+    const spot = scene.spots.find((candidate) => candidate.id === id);
+    if (!spot) throw new Error(`clearing() has no spot for the ${id}`);
+    return spot;
+  };
+  if (ctx) {
+    // The bough the monkey hangs from, reaching out from the tall left pine.
+    ctx.fillStyle = PINE;
+    ctx.fillRect(0, scene.branchY, scene.branchEnd, 2);
+    ctx.fillRect(scene.branchEnd - 6, scene.branchY - 1, 4, 1);
+    ctx.fillRect(scene.branchEnd, scene.branchY + 1, 2, 1);
+    for (const spot of scene.spots) drawSprite(ctx, PRIMATES[spot.id], spot.x, spot.y, fireX);
+  }
+
+  // Lenses for the glints, in screen space, with their diagonal range.
+  const shades = (["chimp", "orangutan"] as const).map((id, index) => {
+    const spot = at(id);
+    const lenses = pixelsOf(PRIMATES[id], "g").map(([x, y]) => [spot.x + x, spot.y + y] as const);
+    const diagonals = lenses.map(([x, y]) => x - y);
+    return {
+      lenses,
+      from: Math.min(...diagonals),
+      to: Math.max(...diagonals),
+      offsetMs: index * 1700,
+    };
+  });
+  // The gorilla's sultry left eye ("owe" on row 5) closes into a lash line.
+  const gorilla = at("gorilla");
+  const gorillaSkin = PRIMATES.gorilla.palette.s ?? PINE;
+  const heartFrom = { x: gorilla.x + 15, y: gorilla.y - 1 };
+
+  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+    fire.overlay?.(target, now);
+    if (winking(now)) {
+      for (const dx of [5, 6, 7]) {
+        pixel(target, gorilla.x + dx, gorilla.y + 5, gorillaSkin);
+        pixel(target, gorilla.x + dx, gorilla.y + 6, PINE);
+      }
+    }
+    for (const pair of shades) {
+      const diagonal = glintAt(now, pair.offsetMs, pair.from, pair.to);
+      if (diagonal === null) continue;
+      for (const [x, y] of pair.lenses) {
+        if (x - y === diagonal) pixel(target, x, y, GLINT);
+      }
+    }
+    const heart = heartAt(now, heartFrom.x, heartFrom.y);
+    if (heart) {
+      heartShape(target, heart.x, heart.y, HEART[Math.min(2, Math.floor(heart.fade * 3))] ?? HEART[2]);
+    }
+  };
+  return { base: fire.base, overlay, expiresAt: null };
 };
 
 // ---------------------------------------------------------------------------
@@ -468,6 +579,8 @@ export const buildBackground = (
       return buildClock(height, nowMs);
     case "campfire":
       return buildCampfire(height);
+    case "monkeys":
+      return buildMonkeys(height);
     case "stars":
       return buildStars(height);
   }
