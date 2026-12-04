@@ -12,7 +12,7 @@ export function isUpdateReady(): boolean {
 
 export function registerServiceWorker(): void {
   // Dev builds have no sw.js. Browsers only expose serviceWorker on HTTPS and
-  // localhost, so plain http://pi5.local:4173 just runs as a normal page.
+  // localhost, so over plain HTTP the game just runs as a normal page.
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
   const sw = navigator.serviceWorker;
 
