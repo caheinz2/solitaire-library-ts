@@ -110,6 +110,8 @@ const availableArea = (): { w: number; h: number } => {
   };
 };
 
+let lastFitKey = "";
+
 // Portrait screens get a taller logical board instead of letterboxing.
 const fitToWindow = (): void => {
   const area = availableArea();
@@ -128,6 +130,12 @@ const fitToWindow = (): void => {
   const cssW = Math.floor(SCREEN_W * scale);
   const cssH = Math.floor(screenH * scale);
   const dpr = window.devicePixelRatio || 1;
+  // Setting a canvas's size clears it even to the same value, and several
+  // triggers (resize, its follow-up frame, the ResizeObserver) can fit for one
+  // change, so skip refits that change nothing to avoid blank frames.
+  const fitKey = `${cssW}x${cssH}@${dpr}:${screenH}`;
+  if (fitKey === lastFitKey) return;
+  lastFitKey = fitKey;
   frame.style.width = `${cssW}px`;
   frame.style.height = `${cssH}px`;
   canvas.width = Math.round(cssW * dpr);
@@ -915,6 +923,10 @@ function closeDealDialog(): void {
   dealDialogOpen = false;
   dealInput.blur();
   dealInput.style.display = "none";
+  // iOS scrolls the page to show a focused input and can leave it scrolled
+  // after the keyboard closes; in the installed app the page is taller than
+  // the viewport, so that would push the board under the status bar.
+  window.scrollTo(0, 0);
 }
 
 // Starts the typed deal through newGame, like editing the URL's deal number,
