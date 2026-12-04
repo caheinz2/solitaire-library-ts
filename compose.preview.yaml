@@ -1,0 +1,10 @@
+# Preview override for the issue #21 background experiment. It runs next to
+# the main site without touching it:
+#   docker compose -p solitaire-bg -f compose.yaml -f compose.preview.yaml up -d --build
+services:
+  web:
+    # Own tag, so building this doesn't retag the main site's image.
+    image: lofi-solitaire-web:bg
+    container_name: solitaire-bg
+    ports: !override
+      - "4174:80"
