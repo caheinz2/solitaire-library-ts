@@ -2,39 +2,30 @@ export type Stats = Readonly<{
   played: number;
   won: number;
   bestSeconds: number | null;
+  // Highest final score of a won game. Stats saved before scoring existed
+  // have no such field and load with null.
+  bestScore: number | null;
 }>;
 
-const KEY = "lofi-solitaire-stats";
-const EMPTY: Stats = { played: 0, won: 0, bestSeconds: null };
+export const EMPTY_STATS: Stats = { played: 0, won: 0, bestSeconds: null, bestScore: null };
 
-export const loadStats = (): Stats => {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? { ...EMPTY, ...(JSON.parse(raw) as Partial<Stats>) } : EMPTY;
-  } catch {
-    return EMPTY;
-  }
-};
+// Pure updates; saving goes through the GameStore.
+export const recordGameStarted = (stats: Stats): Stats => ({
+  ...stats,
+  played: stats.played + 1,
+});
 
-const saveStats = (stats: Stats): Stats => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(stats));
-  } catch {
-    // Storage can be unavailable (private mode); stats are best effort.
-  }
-  return stats;
-};
+export const recordWin = (stats: Stats, seconds: number, score: number): Stats => ({
+  ...stats,
+  won: stats.won + 1,
+  bestSeconds:
+    stats.bestSeconds === null ? seconds : Math.min(stats.bestSeconds, seconds),
+  bestScore: stats.bestScore === null ? score : Math.max(stats.bestScore, score),
+});
 
-export const recordGameStarted = (stats: Stats): Stats =>
-  saveStats({ ...stats, played: stats.played + 1 });
-
-export const recordWin = (stats: Stats, seconds: number): Stats =>
-  saveStats({
-    ...stats,
-    won: stats.won + 1,
-    bestSeconds:
-      stats.bestSeconds === null ? seconds : Math.min(stats.bestSeconds, seconds),
-  });
+// Whole percent of games won, or null before any game has been played.
+export const winRate = (stats: Stats): number | null =>
+  stats.played === 0 ? null : Math.round((stats.won / stats.played) * 100);
 
 export const formatTime = (seconds: number): string => {
   const minutes = Math.floor(seconds / 60);

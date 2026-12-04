@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#14111a" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23c4515c' d='M1 0h2v1h1V0h2v1h1v3H6v1H5v1H4v1H3V6H2V5H1V4H0V1h1z'/%3E%3C/svg%3E" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Home-screen install on iOS, which ignores most of the manifest. -->
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="solitaire" />
     <title>lofi solitaire</title>
     <style>
       html, body {
@@ -35,6 +42,23 @@
         -webkit-tap-highlight-color: transparent;
         cursor: pointer;
       }
+      /* The deal dialog's number field is drawn on the canvas; this invisible
+         input sits over it so phones show the numeric keypad and typing,
+         pasting and IME all work. 16px stops iOS zooming in on focus. */
+      #deal-input {
+        position: absolute;
+        display: none;
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        outline: none;
+        opacity: 0;
+        font-size: 16px;
+        background: transparent;
+        color: transparent;
+        caret-color: transparent;
+      }
       /* Soft scanlines + vignette for that worn-out screen feel. */
       #frame::after {
         content: "";
@@ -54,7 +78,9 @@
     </style>
   </head>
   <body>
-    <div id="frame"><canvas id="screen" aria-label="Solitaire board"></canvas></div>
+    <div id="frame"><canvas id="screen" aria-label="Solitaire board"></canvas><input
+        id="deal-input" type="text" inputmode="numeric" pattern="[0-9]*"
+        autocomplete="off" enterkeyhint="go" aria-label="Deal number" /></div>
     <noscript>This game needs JavaScript.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

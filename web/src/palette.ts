@@ -15,6 +15,7 @@ export const PALETTE = {
   back: "#5d4670",
   backLight: "#7a5f8c",
   gold: "#e8b860",
+  goldDim: "#a8824a",
   skin: "#f0c8a0",
   hair: "#5a3a2a",
   white: "#fbf6ea",
