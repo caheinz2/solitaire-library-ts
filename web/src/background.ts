@@ -1,36 +1,366 @@
-import { SCREEN_W } from "./layout";
+import { BAR_H, SCREEN_W } from "./layout";
 import { PALETTE } from "./palette";
+import {
+  cometAt,
+  emberAt,
+  hash01,
+  hexToRgb,
+  hourOf,
+  mixRgb,
+  nextMinute,
+  rgbToCss,
+  skyAt,
+  skyline,
+  starfield,
+} from "./scenes";
+import type { Building, Rgb, SceneId } from "./scenes";
+
+// A background is a static layer, built once per screen size, plus an
+// optional overlay drawn every frame for the few pixels that move. Keeping
+// the overlay small keeps frames as cheap as plain felt.
+export type Background = Readonly<{
+  base: HTMLCanvasElement;
+  overlay: ((ctx: CanvasRenderingContext2D, now: number) => void) | null;
+  // Wall-clock ms after which the base is out of date (time of day), or null.
+  expiresAt: number | null;
+}>;
 
 const BAYER_4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
-// Ordered-dither felt lit by a soft lamp from the upper left.
-export const buildBackground = (SCREEN_H: number): HTMLCanvasElement => {
+// Fills the canvas with ordered dither between adjacent tones. `level` maps a
+// pixel to a position on the tone ramp (0 = first tone); fractions dither.
+const ditherField = (
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  tones: ReadonlyArray<Rgb>,
+  level: (x: number, y: number) => number,
+): void => {
+  const image = ctx.createImageData(width, height);
+  const top = tones.length - 1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const value = Math.max(0, Math.min(top, level(x, y)));
+      const threshold = ((BAYER_4[(y % 4) * 4 + (x % 4)] ?? 0) + 0.5) / 16;
+      const index = Math.min(top, Math.floor(value) + (value % 1 > threshold ? 1 : 0));
+      const [r, g, b] = tones[index] ?? [0, 0, 0];
+      const offset = (y * width + x) * 4;
+      image.data[offset] = r;
+      image.data[offset + 1] = g;
+      image.data[offset + 2] = b;
+      image.data[offset + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+};
+
+// Evenly spaced tones from `from` to `to`, for dithered gradients.
+const ramp = (from: Rgb, to: Rgb, steps: number): Rgb[] =>
+  Array.from({ length: steps }, (_, index) => mixRgb(from, to, index / (steps - 1)));
+
+const pixel = (ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void => {
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+};
+
+const disc = (
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  color: string,
+): void => {
+  ctx.fillStyle = color;
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    const half = Math.floor(Math.sqrt(radius * radius - dy * dy) + 0.3);
+    ctx.fillRect(Math.round(cx - half), Math.round(cy + dy), half * 2 + 1, 1);
+  }
+};
+
+const newCanvas = (height: number): [HTMLCanvasElement, CanvasRenderingContext2D | null] => {
   const canvas = document.createElement("canvas");
   canvas.width = SCREEN_W;
-  canvas.height = SCREEN_H;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    return canvas;
+  canvas.height = height;
+  return [canvas, canvas.getContext("2d")];
+};
+
+// ---------------------------------------------------------------------------
+// Felt: ordered-dither felt lit by a soft lamp from the upper left.
+
+const buildFelt = (height: number): Background => {
+  const [base, ctx] = newCanvas(height);
+  if (ctx) {
+    const tones = [PALETTE.void, PALETTE.feltDark, PALETTE.felt, PALETTE.feltLight].map(hexToRgb);
+    const lampX = SCREEN_W * 0.18;
+    const lampY = -height * 0.1;
+    const reach = Math.hypot(SCREEN_W, height) * 0.95;
+    ditherField(ctx, SCREEN_W, height, tones, (x, y) => {
+      const distance = Math.hypot(x - lampX, (y - lampY) * 1.1) / reach;
+      return Math.max(0, 1 - distance) * (tones.length - 1.05) + 0.6;
+    });
+  }
+  return { base, overlay: null, expiresAt: null };
+};
+
+// ---------------------------------------------------------------------------
+// City at night: a two-layer skyline under a hazy, light-polluted sky.
+
+const CITY_SKY = ["#0e0c1c", "#16142a", "#201a36", "#2c2244", "#3a2a4e"].map(hexToRgb);
+const WINDOW_WARM = "#e8b860";
+const WINDOW_DIM = "#6a5640";
+const NEAR_BODY = "#110e1a";
+
+const drawBuildings = (
+  ctx: CanvasRenderingContext2D,
+  buildings: ReadonlyArray<Building>,
+  groundY: number,
+  body: string,
+  lit: string,
+): void => {
+  for (const building of buildings) {
+    const top = groundY - building.h;
+    ctx.fillStyle = body;
+    ctx.fillRect(building.x, top, building.w, building.h);
+    if (building.antenna) {
+      ctx.fillRect(building.x + Math.floor(building.w / 2), top - 5, 1, 5);
+    }
+    for (const window of building.windows) {
+      if (window.lit) pixel(ctx, building.x + window.x, top + window.y, lit);
+    }
+  }
+};
+
+const buildCity = (height: number): Background => {
+  const [base, ctx] = newCanvas(height);
+  const far = skyline(SCREEN_W, Math.round(height * 0.2), Math.round(height * 0.4), 21, 0.1);
+  const near = skyline(SCREEN_W, Math.round(height * 0.08), Math.round(height * 0.26), 42, 0.28);
+  if (ctx) {
+    ditherField(ctx, SCREEN_W, height, CITY_SKY, (_, y) => (y / height) ** 1.4 * 4.6);
+    for (const star of starfield(SCREEN_W, height * 0.5, 28, 7)) {
+      pixel(ctx, star.x, star.y, star.brightness > 0 ? "#6c6888" : "#3a3656");
+    }
+    const moonX = SCREEN_W * 0.8;
+    // Low enough to clear the foundation row, so the cards don't hide it.
+    const moonY = height * 0.45;
+    disc(ctx, moonX, moonY, 7, "#e6d9bf");
+    disc(ctx, moonX + 2, moonY - 2, 2, "#cfc2a6");
+    disc(ctx, moonX - 3, moonY + 3, 1, "#cfc2a6");
+    drawBuildings(ctx, far, height, "#231d36", WINDOW_DIM);
+    drawBuildings(ctx, near, height, NEAR_BODY, WINDOW_WARM);
   }
 
-  const tones = [PALETTE.void, PALETTE.feltDark, PALETTE.felt, PALETTE.feltLight];
-  const lampX = SCREEN_W * 0.18;
-  const lampY = -SCREEN_H * 0.1;
-  const reach = Math.hypot(SCREEN_W, SCREEN_H) * 0.95;
+  // A handful of near windows switch on and off now and then, and antenna
+  // beacons blink, so the city feels lived in.
+  const flickers = near.flatMap((building, b) =>
+    building.windows
+      .filter((_, w) => hash01(b * 97 + w) < 0.04)
+      .map((window, w) => ({
+        x: building.x + window.x,
+        y: height - building.h + window.y,
+        seed: b * 31 + w,
+      })),
+  );
+  const beacons = [...near, ...far]
+    .filter((building) => building.antenna)
+    .map((building) => ({ x: building.x + Math.floor(building.w / 2), y: height - building.h - 6 }));
 
-  for (let y = 0; y < SCREEN_H; y += 1) {
-    for (let x = 0; x < SCREEN_W; x += 1) {
-      const distance = Math.hypot(x - lampX, (y - lampY) * 1.1) / reach;
-      const light = Math.max(0, 1 - distance) * (tones.length - 1.05) + 0.6;
-      const threshold = ((BAYER_4[(y % 4) * 4 + (x % 4)] ?? 0) + 0.5) / 16;
-      const tone = Math.min(
-        tones.length - 1,
-        Math.floor(light) + (light % 1 > threshold ? 1 : 0),
-      );
-      ctx.fillStyle = tones[tone] ?? PALETTE.felt;
-      ctx.fillRect(x, y, 1, 1);
+  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+    for (const flicker of flickers) {
+      // Each window rerolls on its own 2.5s beat, offset so they don't all
+      // change on the same frame.
+      const beat = Math.floor(now / 2500 + flicker.seed * 0.37);
+      const on = hash01(flicker.seed * 13 + beat) < 0.5;
+      pixel(target, flicker.x, flicker.y, on ? WINDOW_WARM : NEAR_BODY);
+    }
+    if (Math.floor(now / 900) % 2 === 0) {
+      for (const beacon of beacons) pixel(target, beacon.x, beacon.y, "#d0404a");
+    }
+  };
+  return { base, overlay, expiresAt: null };
+};
+
+// ---------------------------------------------------------------------------
+// Time of day: the sky, sun or moon and stars follow the local clock.
+
+const buildClock = (height: number, nowMs: number): Background => {
+  const [base, ctx] = newCanvas(height);
+  if (ctx) {
+    const sky = skyAt(hourOf(new Date(nowMs)));
+    const horizonY = Math.round(height * 0.82);
+    ditherField(ctx, SCREEN_W, height, ramp(sky.top, sky.horizon, 6), (_, y) => (y / horizonY) * 5);
+
+    // Each star has its own fade-in point, so dusk fills the sky gradually.
+    for (const star of starfield(SCREEN_W, horizonY * 0.9, 90, 11)) {
+      if (hash01(star.x * 1000 + star.y) < sky.stars) {
+        const tint = star.brightness === 2 ? 0.85 : star.brightness === 1 ? 0.55 : 0.3;
+        pixel(ctx, star.x, star.y, rgbToCss(mixRgb(sky.top, [230, 230, 245], tint * sky.stars)));
+      }
+    }
+
+    if (sky.height > 0) {
+      const x = SCREEN_W * (0.1 + sky.arc * 0.8);
+      // The arc tops out below the card rows, so midday doesn't hide the sun
+      // behind the foundations.
+      const y = horizonY - sky.height * (horizonY - height * 0.32);
+      if (sky.body === "sun") {
+        disc(ctx, x, y, 9, rgbToCss(mixRgb(sky.horizon, [240, 200, 112], 0.35)));
+        disc(ctx, x, y, 6, "#f0c870");
+      } else {
+        // A crescent: the moon with a sky-coloured disc bitten out of it.
+        disc(ctx, x, y, 5, "#e6d9bf");
+        disc(ctx, x + 2, y - 1, 4, rgbToCss(mixRgb(sky.top, sky.horizon, y / horizonY)));
+      }
+    }
+
+    // Two ranges of rolling hills, shaded from the sky so they suit the hour.
+    const hills: ReadonlyArray<readonly [number, number, number, number]> = [
+      [horizonY - 6, 0.045, 5, 0.55],
+      [horizonY + 4, 0.07, 4, 0.8],
+    ];
+    for (const [baseY, frequency, amplitude, darkness] of hills) {
+      ctx.fillStyle = rgbToCss(mixRgb(sky.horizon, [10, 8, 16], darkness));
+      for (let x = 0; x < SCREEN_W; x += 1) {
+        const ridge = Math.round(
+          baseY + Math.sin(x * frequency + baseY) * amplitude + Math.sin(x * frequency * 2.7) * 2,
+        );
+        ctx.fillRect(x, ridge, 1, height - ridge);
+      }
+    }
+  }
+  return { base, overlay: null, expiresAt: nextMinute(nowMs) };
+};
+
+// ---------------------------------------------------------------------------
+// Campfire: warm light rising from a fire at the bottom, with drifting embers.
+
+const CAMPFIRE_TONES = ["#0c0910", "#170e15", "#26121a", "#3a1b1e", "#552820", "#743a22"].map(
+  hexToRgb,
+);
+const EMBER_COUNT = 46;
+
+const buildCampfire = (height: number): Background => {
+  const [base, ctx] = newCanvas(height);
+  const fireX = Math.round(SCREEN_W / 2);
+  // Just above the bottom bar, so the bar doesn't hide the flames.
+  const fireY = height - BAR_H - 2;
+  if (ctx) {
+    const reach = height * 0.95;
+    ditherField(ctx, SCREEN_W, height, CAMPFIRE_TONES, (x, y) => {
+      const distance = Math.hypot((x - fireX) * 0.8, y - fireY) / reach;
+      return Math.max(0, 1 - distance) ** 1.6 * (CAMPFIRE_TONES.length - 0.6);
+    });
+
+    // Pines framing the clearing: [centre x, height].
+    ctx.fillStyle = "#08060b";
+    const pines: ReadonlyArray<readonly [number, number]> = [
+      [6, 60],
+      [22, 40],
+      [SCREEN_W - 8, 66],
+      [SCREEN_W - 26, 44],
+    ];
+    for (const [cx, size] of pines) {
+      const tip = height - size - 10;
+      for (let y = tip; y < height; y += 1) {
+        // Widen as it goes down, with a notch every 9px for layered boughs.
+        const half = Math.min(size / 4, Math.floor((y - tip) / 3) + ((y - tip) % 9 < 3 ? 0 : 1));
+        ctx.fillRect(cx - half, y, half * 2 + 1, 1);
+      }
+    }
+
+    // Crossed logs under the flames.
+    ctx.fillStyle = "#3a2418";
+    ctx.fillRect(fireX - 9, fireY, 18, 2);
+    ctx.fillStyle = "#24160f";
+    ctx.fillRect(fireX - 7, fireY + 1, 14, 1);
+  }
+
+  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+    // Flame: each column's height wobbles on two out-of-step waves.
+    for (let dx = -6; dx <= 6; dx += 1) {
+      const falloff = 1 - Math.abs(dx) / 7;
+      const wobble = Math.sin(now / 90 + dx * 1.7) * 3 + Math.sin(now / 37 + dx) * 1.5;
+      const tall = Math.max(1, Math.round(falloff * (9 + wobble)));
+      for (let dy = 0; dy < tall; dy += 1) {
+        const t = dy / tall;
+        const color = t < 0.35 && Math.abs(dx) < 3 ? "#f8e090" : t < 0.7 ? "#e88830" : "#b83a24";
+        pixel(target, fireX + dx, fireY - 1 - dy, color);
+      }
+    }
+    for (let index = 0; index < EMBER_COUNT; index += 1) {
+      const ember = emberAt(index, now, SCREEN_W, fireY);
+      if (ember.heat < 0.08) continue;
+      const color = ember.heat > 0.66 ? "#f8d878" : ember.heat > 0.33 ? "#e88830" : "#8a3020";
+      pixel(target, ember.x, ember.y, color);
+    }
+  };
+  return { base, overlay, expiresAt: null };
+};
+
+// ---------------------------------------------------------------------------
+// Starry sky: a deep field with a faint Milky Way band, twinkles and comets.
+
+const NIGHT_TONES = ["#05050d", "#090a18", "#0e1124", "#141932", "#1c2240"].map(hexToRgb);
+const STAR_COLORS = ["#2e3452", "#6a7098", "#d8dcf0"] as const;
+const COMET_TAIL = 16;
+
+const buildStars = (height: number): Background => {
+  const [base, ctx] = newCanvas(height);
+  const stars = starfield(SCREEN_W, height, 170, 99);
+  const bright = stars.filter((star) => star.brightness === 2);
+  if (ctx) {
+    // The band runs corner to corner; distance from that line lifts the tone.
+    const slope = height / SCREEN_W;
+    const norm = Math.hypot(1, slope);
+    ditherField(ctx, SCREEN_W, height, NIGHT_TONES, (x, y) => {
+      const band = Math.abs(y - (height - x * slope)) / norm / (SCREEN_W * 0.3);
+      return 0.4 + Math.max(0, 1 - band) * 2.6 + (y / height) * 0.6;
+    });
+    for (const star of stars) {
+      if (star.brightness < 2) pixel(ctx, star.x, star.y, STAR_COLORS[star.brightness]);
     }
   }
 
-  return canvas;
+  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+    for (const star of bright) {
+      const glow = Math.sin(now / 700 + star.twinkle);
+      pixel(target, star.x, star.y, glow > -0.6 ? STAR_COLORS[2] : STAR_COLORS[1]);
+      if (glow > 0.85) {
+        // Brief four-point sparkle at the peak of the twinkle.
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          pixel(target, star.x + dx, star.y + dy, STAR_COLORS[1]);
+        }
+      }
+    }
+    const comet = cometAt(now, SCREEN_W, height);
+    if (comet) {
+      // Fade in and out at the ends of the streak.
+      const strength = Math.min(1, comet.progress * 6, (1 - comet.progress) * 4);
+      for (let step = COMET_TAIL; step >= 0; step -= 1) {
+        const fade = (1 - step / COMET_TAIL) * strength;
+        if (fade < 0.15) continue;
+        const color = fade > 0.8 ? "#f4f0ff" : fade > 0.5 ? "#a8b4e0" : "#4a5280";
+        pixel(target, comet.x - comet.dx * step, comet.y - comet.dy * step, color);
+      }
+    }
+  };
+  return { base, overlay, expiresAt: null };
+};
+
+export const buildBackground = (
+  scene: SceneId,
+  height: number,
+  nowMs: number = Date.now(),
+): Background => {
+  switch (scene) {
+    case "felt":
+      return buildFelt(height);
+    case "city":
+      return buildCity(height);
+    case "clock":
+      return buildClock(height, nowMs);
+    case "campfire":
+      return buildCampfire(height);
+    case "stars":
+      return buildStars(height);
+  }
 };

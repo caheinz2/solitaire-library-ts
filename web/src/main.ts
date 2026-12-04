@@ -24,6 +24,8 @@ import {
 } from "./moves";
 import type { MoveSource, MoveTarget } from "./moves";
 import { PALETTE } from "./palette";
+import { SCENE_LABELS, nextScene, parseScene } from "./scenes";
+import type { SceneId } from "./scenes";
 import { drawText, textWidth } from "./pixel-font";
 import { mulberry32, randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
@@ -58,7 +60,32 @@ buffer.height = SCREEN_H;
 
 const sprites = createSpriteSheet();
 let screenH = SCREEN_H;
-let background = buildBackground(screenH);
+
+// Which background is showing (issue #21 experiment); remembered per browser.
+const SCENE_KEY = "lofi-solitaire-background";
+const loadScene = (): SceneId => {
+  try {
+    return parseScene(localStorage.getItem(SCENE_KEY));
+  } catch {
+    return parseScene(null);
+  }
+};
+let scene = loadScene();
+let background = buildBackground(scene, screenH);
+// Until when the HUD names the background just picked.
+let sceneLabelUntil = 0;
+const SCENE_LABEL_MS = 1600;
+
+const cycleScene = (): void => {
+  scene = nextScene(scene);
+  try {
+    localStorage.setItem(SCENE_KEY, scene);
+  } catch {
+    // Storage can be unavailable (private mode); the choice just won't stick.
+  }
+  background = buildBackground(scene, screenH);
+  sceneLabelUntil = performance.now() + SCENE_LABEL_MS;
+};
 
 // Portrait screens get a taller logical board instead of letterboxing.
 const fitToWindow = (): void => {
@@ -69,7 +96,7 @@ const fitToWindow = (): void => {
   if (nextH !== screenH) {
     screenH = nextH;
     buffer.height = screenH;
-    background = buildBackground(screenH);
+    background = buildBackground(scene, screenH);
     relayout();
   }
 
@@ -648,6 +675,11 @@ canvas.addEventListener("pointerdown", (event) => {
   // Primary button only, and one pointer at a time (a second finger is ignored).
   if (event.button !== 0 || drag) return;
   const { x, y } = toLogical(event);
+  // The HUD bar doubles as the background switcher.
+  if (y < HUD_H) {
+    cycleScene();
+    return;
+  }
   const button = activeButtons().find((candidate) => pointInRect(candidate.rect, x, y));
   if (button) {
     pressButton(button);
@@ -799,6 +831,8 @@ window.addEventListener("keydown", (event) => {
     undo();
   } else if (key === "n") {
     newGame();
+  } else if (key === "b") {
+    cycleScene();
   } else {
     return;
   }
@@ -854,12 +888,19 @@ const drawSlots = (): void => {
   layout.tableau.forEach((rect) => ctx.drawImage(sprites.slots.K, rect.x, rect.y));
 };
 
-const drawHud = (): void => {
+const drawHud = (now: number): void => {
   ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
   ctx.fillRect(0, 0, SCREEN_W, HUD_H);
   drawText(ctx, `DEAL ${session.seed}`, 4, 3, PALETTE.textDim);
-  const moves = `MOVES ${session.moves}`;
-  drawText(ctx, moves, Math.round((SCREEN_W - textWidth(moves)) / 2), 3, PALETTE.text);
+  const showScene = now < sceneLabelUntil;
+  const middle = showScene ? SCENE_LABELS[scene] : `MOVES ${session.moves}`;
+  drawText(
+    ctx,
+    middle,
+    Math.round((SCREEN_W - textWidth(middle)) / 2),
+    3,
+    showScene ? PALETTE.gold : PALETTE.text,
+  );
   const time = formatTime(elapsedSeconds());
   drawText(ctx, time, SCREEN_W - 4 - textWidth(time), 3, PALETTE.text);
 };
@@ -929,9 +970,14 @@ const drawParticles = (now: number): void => {
 };
 
 const render = (now: number): void => {
-  ctx.drawImage(background, 0, 0);
+  // Time of day goes stale each minute; rebuild it when the clock moves on.
+  if (background.expiresAt !== null && Date.now() >= background.expiresAt) {
+    background = buildBackground(scene, screenH);
+  }
+  ctx.drawImage(background.base, 0, 0);
+  background.overlay?.(ctx, now);
   drawParticles(now);
-  drawHud();
+  drawHud(now);
   drawSlots();
 
   const floating: CardPlacement[] = [];
