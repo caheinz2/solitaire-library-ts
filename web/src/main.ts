@@ -24,6 +24,7 @@ import {
 } from "./moves";
 import type { MoveSource, MoveTarget } from "./moves";
 import { PALETTE } from "./palette";
+import { isUpdateReady, registerServiceWorker } from "./pwa";
 import { drawText, textWidth } from "./pixel-font";
 import { mulberry32, randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
@@ -283,6 +284,13 @@ const undo = (): void => {
 };
 
 const newGame = (seed = randomSeed()): void => {
+  // A new deploy took over while this game was open: start the new deal on
+  // the new build. Reloading between games never loses a hand in progress.
+  if (isUpdateReady()) {
+    history.replaceState(null, "", `#${seed}`);
+    location.reload();
+    return;
+  }
   cancelDrag();
   wasteSteps = [];
   session = createSession(seed);
@@ -981,7 +989,7 @@ fitToWindow();
 dealAnimation();
 startDealAutoPlay();
 requestAnimationFrame(tick);
-
+registerServiceWorker();
 
 // Dev-only read hook for browser-driven tests; stripped from production builds.
 if (import.meta.env.DEV) {
