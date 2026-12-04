@@ -31,13 +31,14 @@ const BAYER_4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 // Fills the canvas with ordered dither between adjacent tones. `level` maps a
 // pixel to a position on the tone ramp (0 = first tone); fractions dither.
+// Returns the pixels it wrote, for scenes that need to sample the sky.
 const ditherField = (
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   tones: ReadonlyArray<Rgb>,
   level: (x: number, y: number) => number,
-): void => {
+): ImageData => {
   const image = ctx.createImageData(width, height);
   const top = tones.length - 1;
   for (let y = 0; y < height; y += 1) {
@@ -54,6 +55,14 @@ const ditherField = (
     }
   }
   ctx.putImageData(image, 0, 0);
+  return image;
+};
+
+// The CSS colour of one pixel of an ImageData.
+const sampleCss = (image: ImageData, x: number, y: number): string => {
+  const offset = (Math.round(y) * image.width + Math.round(x)) * 4;
+  const { data } = image;
+  return `rgb(${data[offset] ?? 0}, ${data[offset + 1] ?? 0}, ${data[offset + 2] ?? 0})`;
 };
 
 // Evenly spaced tones from `from` to `to`, for dithered gradients.
@@ -242,15 +251,35 @@ const buildClock = (height: number, nowMs: number): Background => {
       const tint = star.brightness === 2 ? 0.85 : star.brightness === 1 ? 0.55 : 0.3;
       return { ...star, color: rgbToCss(mixRgb(sky.top, [230, 230, 245], tint * sky.stars)) };
     });
+  // Where the sun or moon sits; null while it's below the horizon. The arc
+  // tops out below the card rows, so midday doesn't hide the sun behind the
+  // foundations.
+  const body =
+    sky.height > 0
+      ? {
+          x: SCREEN_W * (0.1 + sky.arc * 0.8),
+          y: horizonY - sky.height * (horizonY - height * 0.32),
+        }
+      : null;
+  // Twinkling dips a star to the exact dithered sky pixel behind it. Stars
+  // covered by the sun or moon don't twinkle, or they'd punch holes in it.
+  let twinklers: { x: number; y: number; twinkle: number; dip: string }[] = [];
   if (ctx) {
-    ditherField(ctx, SCREEN_W, height, ramp(sky.top, sky.horizon, 6), (_, y) => (y / horizonY) * 5);
+    const tones = ramp(sky.top, sky.horizon, 6);
+    const skyPixels = ditherField(ctx, SCREEN_W, height, tones, (_, y) => (y / horizonY) * 5);
+    twinklers = stars
+      .filter((star) => star.brightness > 0)
+      .filter((star) => !body || Math.hypot(star.x - body.x, star.y - body.y) > 11)
+      .map((star) => ({
+        x: star.x,
+        y: star.y,
+        twinkle: star.twinkle,
+        dip: sampleCss(skyPixels, star.x, star.y),
+      }));
     for (const star of stars) pixel(ctx, star.x, star.y, star.color);
 
-    if (sky.height > 0) {
-      const x = SCREEN_W * (0.1 + sky.arc * 0.8);
-      // The arc tops out below the card rows, so midday doesn't hide the sun
-      // behind the foundations.
-      const y = horizonY - sky.height * (horizonY - height * 0.32);
+    if (body) {
+      const { x, y } = body;
       if (sky.body === "sun") {
         disc(ctx, x, y, 9, rgbToCss(mixRgb(sky.horizon, [240, 200, 112], 0.35)));
         disc(ctx, x, y, 6, "#f0c870");
@@ -280,18 +309,15 @@ const buildClock = (height: number, nowMs: number): Background => {
   const daylight = 1 - sky.stars;
   const cloudLight = rgbToCss(mixRgb(sky.horizon, [240, 234, 226], 0.35 * daylight + 0.1));
   const cloudShade = rgbToCss(mixRgb(sky.horizon, sky.top, 0.35));
-  const twinklers = stars.filter((star) => star.brightness > 0);
   const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+    // Twinkles first, so a cloud drifting over a star hides it at dusk.
+    for (const star of twinklers) {
+      if (Math.sin(now / 500 + star.twinkle) < -0.75) pixel(target, star.x, star.y, star.dip);
+    }
     if (daylight > 0.3) {
       for (const drift of CLOUDS) {
         const x = driftX(now, drift.speed, drift.offset, SCREEN_W, drift.w);
         cloud(target, x, Math.round(horizonY * drift.y), drift.w, cloudLight, cloudShade);
-      }
-    }
-    for (const star of twinklers) {
-      // Dip briefly to the sky colour; the base layer has the lit star.
-      if (Math.sin(now / 500 + star.twinkle) < -0.75) {
-        pixel(target, star.x, star.y, rgbToCss(mixRgb(sky.top, sky.horizon, star.y / horizonY)));
       }
     }
   };
@@ -407,10 +433,12 @@ const buildStars = (height: number): Background => {
       // Fade in and out at the ends of the streak.
       const strength = Math.min(1, comet.progress * 6, (1 - comet.progress) * 4);
       const tail = Math.round(COMET_TAIL * strength);
+      // Dim the head too while the comet fades in and out.
+      const brightest = Math.round((1 - strength) * 2);
       for (let step = tail; step >= 0; step -= 1) {
         const shade = Math.min(
           COMET_COLORS.length - 1,
-          Math.floor((step / Math.max(1, tail)) * COMET_COLORS.length),
+          Math.max(brightest, Math.floor((step / Math.max(1, tail)) * COMET_COLORS.length)),
         );
         const x = comet.x - comet.dx * step;
         const y = comet.y - comet.dy * step;
@@ -418,7 +446,7 @@ const buildStars = (height: number): Background => {
         // A wider coma near the head: one pixel either side, across the path.
         if (step > 0 && step < 5) {
           pixel(target, x - comet.dy, y + comet.dx, COMET_COLORS[2]);
-          pixel(target, x + comet.dy, y - comet.dx, COMET_COLORS[3]);
+          pixel(target, x + comet.dy, y - comet.dx, COMET_COLORS[2]);
         }
       }
     }

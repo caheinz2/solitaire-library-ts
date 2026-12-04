@@ -164,6 +164,19 @@ describe("cometAt", () => {
     }
   });
 
+  it("starts in the open middle band of the screen", () => {
+    for (let period = 0; period < 20; period += 1) {
+      const firstMs = Array.from(
+        { length: COMET_PERIOD_MS },
+        (_, ms) => period * COMET_PERIOD_MS + ms,
+      ).find((ms) => cometAt(ms, 219, 400) !== null);
+      const comet = cometAt(firstMs ?? 0, 219, 400);
+      expect(comet).not.toBeNull();
+      expect(comet?.y ?? 0).toBeGreaterThanOrEqual(400 * 0.3);
+      expect(comet?.y ?? 0).toBeLessThanOrEqual(400 * 0.6 + 1);
+    }
+  });
+
   it("moves along its direction of travel", () => {
     const firstMs = Array.from({ length: COMET_PERIOD_MS }, (_, ms) => ms).find(
       (ms) => cometAt(ms, 219, 400) !== null,

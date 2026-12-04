@@ -609,6 +609,13 @@ const againButton = (): Button => {
   };
 };
 
+// Bar buttons are only 10px tall (about 18 CSS px on a phone), so taps count
+// anywhere in the bar's full height above or below them.
+const hitRect = (button: Button): Rect =>
+  button.id === "again"
+    ? button.rect
+    : { x: button.rect.x - 1, y: screenH - BAR_H, w: button.rect.w + 2, h: BAR_H };
+
 const activeButtons = (): Button[] =>
   session.finishedSeconds !== null ? [againButton(), ...bottomButtons()] : bottomButtons();
 
@@ -665,7 +672,7 @@ canvas.addEventListener("pointerdown", (event) => {
   // Primary button only, and one pointer at a time (a second finger is ignored).
   if (event.button !== 0 || drag) return;
   const { x, y } = toLogical(event);
-  const button = activeButtons().find((candidate) => pointInRect(candidate.rect, x, y));
+  const button = activeButtons().find((candidate) => pointInRect(hitRect(candidate), x, y));
   if (button) {
     pressButton(button);
     return;
@@ -907,15 +914,18 @@ const PICTURE_COLORS: Readonly<Record<string, string>> = {
   h: PALETTE.jewel,
 };
 
+const PICTURE_PIXELS = PICTURE_ICON.flatMap((row, y) =>
+  [...row].flatMap((cell, x) => {
+    const color = PICTURE_COLORS[cell];
+    return color ? [{ x, y, color }] : [];
+  }),
+);
+
 const drawPictureIcon = (left: number, top: number): void => {
-  PICTURE_ICON.forEach((row, y) => {
-    [...row].forEach((cell, x) => {
-      const color = PICTURE_COLORS[cell];
-      if (!color) return;
-      ctx.fillStyle = color;
-      ctx.fillRect(left + x, top + y, 1, 1);
-    });
-  });
+  for (const { x, y, color } of PICTURE_PIXELS) {
+    ctx.fillStyle = color;
+    ctx.fillRect(left + x, top + y, 1, 1);
+  }
 };
 
 const drawButton = (button: Button): void => {
