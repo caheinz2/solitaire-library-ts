@@ -55,8 +55,9 @@ up with nearest-neighbour filtering; all game rules come from `core`.
 
 The dev and preview servers accept `localhost` and IP addresses. To open them
 by hostname from another device, list the names in an untracked
-`web/.env.local`, for example `DEV_ALLOWED_HOSTS=myhost,myhost.local`. Names are
-comma-separated, and a leading dot (`.example.net`) allows subdomains.
+`web/.env.local`, for example `DEV_ALLOWED_HOSTS=myhost,myhost.local`, or set
+that variable in the environment. Names are comma-separated, and a leading dot
+(`.example.net`) allows subdomains.
 
 - **Tap** a card to play it to the best spot (foundation first, then the best
   tableau pile)

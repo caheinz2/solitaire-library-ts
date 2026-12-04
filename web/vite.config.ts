@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
 
 // Dev and preview servers only answer to localhost unless told otherwise.
@@ -14,9 +15,12 @@ const parseHosts = (raw: string | undefined): string[] | undefined => {
 
 // Relative base so the static build works from any path or file host.
 export default defineConfig(({ mode }) => {
-  // Empty prefix: read the unprefixed variable here without exposing it to
-  // client code (only VITE_* reach import.meta.env).
-  const allowedHosts = parseHosts(loadEnv(mode, process.cwd(), "").DEV_ALLOWED_HOSTS);
+  // Look next to this file rather than in the working directory, so the
+  // setting applies however Vite is started. Empty prefix: read the
+  // unprefixed variable here without exposing it to client code (only
+  // VITE_* reach import.meta.env).
+  const configDir = fileURLToPath(new URL(".", import.meta.url));
+  const allowedHosts = parseHosts(loadEnv(mode, configDir, "").DEV_ALLOWED_HOSTS);
   return {
     base: "./",
     server: allowedHosts ? { allowedHosts } : {},
