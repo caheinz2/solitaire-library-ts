@@ -886,8 +886,6 @@ const drawBottomBar = (): void => {
   ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
   ctx.fillRect(0, screenH - BAR_H, SCREEN_W, BAR_H);
   bottomButtons().forEach(drawButton);
-  const hint = "TAP TO PLAY - DRAG TO PLACE";
-  drawText(ctx, hint, SCREEN_W - 7 - textWidth(hint), barY() + 3, PALETTE.slot);
 };
 
 const drawWinPanel = (now: number): void => {
