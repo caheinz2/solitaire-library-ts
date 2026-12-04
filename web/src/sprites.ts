@@ -98,6 +98,13 @@ const MOON: Bitmap = [
   "..ggg..",
 ];
 
+const INDEX_LEFT = 2;
+
+// How far from a card's left edge its corner index (rank, gap, suit)
+// reaches, so the waste fan can be checked against it in tests.
+export const cornerIndexRight = (card: Card): number =>
+  INDEX_LEFT + (RANK_GLYPHS[card.rank][0]?.length ?? 5) + 1 + (SMALL_SUITS[card.suit][0]?.length ?? 5);
+
 const suitColor = (suit: Suit): string =>
   suit === "hearts" || suit === "diamonds" ? PALETTE.red : PALETTE.black;
 
@@ -163,8 +170,8 @@ const buildFace = (card: Card): HTMLCanvasElement => {
   // Corner index: rank then suit, readable in both stack directions
   // (the top strip shows in a tableau column, the left strip in the fan).
   const rankGlyph = RANK_GLYPHS[card.rank];
-  drawBitmap(ctx, rankGlyph, 2, 2, { "1": color });
-  const suitX = 2 + (rankGlyph[0]?.length ?? 5) + 1;
+  drawBitmap(ctx, rankGlyph, INDEX_LEFT, 2, { "1": color });
+  const suitX = INDEX_LEFT + (rankGlyph[0]?.length ?? 5) + 1;
   drawBitmap(ctx, SMALL_SUITS[card.suit], suitX, 3, { "1": color });
 
   const court = COURT[card.rank];

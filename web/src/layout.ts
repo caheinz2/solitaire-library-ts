@@ -28,13 +28,14 @@ const FACE_UP_OFFSET = 11;
 // Taller boards spread face-up runs further apart, so the columns use the
 // height and each card is a bigger tap target.
 const MAX_FACE_UP_OFFSET = 16;
+// One more pixel of face-up spacing per this many pixels of extra height.
 const FACE_UP_GROWTH_PER = 25;
 const FACE_DOWN_OFFSET = 4;
 const MIN_FACE_UP_OFFSET = 10;
 const MIN_FACE_DOWN_OFFSET = 2;
 // Just wider than a corner index (rank + suit), so the fan of three stays
 // clear of the first foundation at the tight column spacing.
-const WASTE_FAN = 14;
+export const WASTE_FAN = 14;
 
 const FOUNDATION_INDICES: ReadonlyArray<FoundationIndex> = [0, 1, 2, 3];
 const TABLEAU_INDICES: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
@@ -86,7 +87,7 @@ const cardRect = (x: number, y: number): Rect => ({
   h: CARD_H,
 });
 
-export const preferredFaceUpOffset = (screenH: number): number =>
+const preferredFaceUpOffset = (screenH: number): number =>
   Math.min(
     MAX_FACE_UP_OFFSET,
     FACE_UP_OFFSET + Math.max(0, Math.floor((screenH - SCREEN_H) / FACE_UP_GROWTH_PER)),

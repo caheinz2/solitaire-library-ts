@@ -1631,7 +1631,12 @@ const tick = (now: number): void => {
   requestAnimationFrame(tick);
 };
 
-window.addEventListener("resize", fitToWindow);
+// Re-fit again a frame later too: on rotation WebKit can update the
+// safe-area insets after the resize event has fired.
+window.addEventListener("resize", () => {
+  fitToWindow();
+  requestAnimationFrame(fitToWindow);
+});
 fitToWindow();
 if (resumed) {
   // Cards appear in place; finish any auto-play the refresh interrupted.
