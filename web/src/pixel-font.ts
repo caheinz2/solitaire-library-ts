@@ -1,5 +1,5 @@
 // A tiny bitmap font, five pixels tall. Most glyphs are three pixels wide;
-// a few (M, W) are five wide, because at three they read as H and U.
+// a few (M, W, %) are five wide, because at three they read as H, U and X.
 const GLYPHS: Readonly<Record<string, string>> = {
   A: "010101111101101", B: "110101110101110", C: "011100100100011",
   D: "110101101101110", E: "111100110100111", F: "111100110100100",
@@ -17,7 +17,7 @@ const GLYPHS: Readonly<Record<string, string>> = {
   " ": "000000000000000", ":": "000010000010000", "#": "101111101111101",
   ".": "000000000000010", "!": "010010010000010", "-": "000000111000000",
   "/": "001001010100100", "?": "110001010000010", "+": "000010111010000",
-  "<": "001010100010001", ">": "100010001010100", "'": "010010000000000",
+  "<": "001010100010001", ">": "100010001010100", "'": "010010000000000", "%": "1100111010001000101110011",
 };
 
 const GLYPH_H = 5;

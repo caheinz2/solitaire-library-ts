@@ -1,4 +1,3 @@
-import { Game } from "@caheinz2/solitaire-core";
 import type { Card } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
 import {
@@ -25,14 +24,18 @@ import {
 import type { MoveSource, MoveTarget } from "./moves";
 import { PALETTE } from "./palette";
 import { drawText, textWidth } from "./pixel-font";
-import { mulberry32, randomSeed } from "./rng";
+import { RecordingGame } from "./recording-game";
+import { randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
 import { UndoGroups } from "./undo-groups";
+import type { GameStore, SavedGame } from "./storage/game-store";
+import { createBrowserStore } from "./storage/local-store";
+import { shouldResume } from "./storage/resume";
 import {
   formatTime,
-  loadStats,
   recordGameStarted,
   recordWin,
+  winRate,
 } from "./stats";
 import type { Stats } from "./stats";
 
@@ -98,7 +101,7 @@ const presentBuffer = (): void => {
 // Game session
 
 type Session = {
-  game: Game;
+  game: RecordingGame;
   seed: number;
   moves: number;
   startedAt: number | null;
@@ -113,15 +116,27 @@ type Session = {
   heldBack: Set<string>;
 };
 
-let stats: Stats = loadStats();
-let session: Session = createSession(seedFromHash() ?? randomSeed());
+// Games and stats survive a refresh. The store is the only thing that knows
+// where they live (localStorage for now).
+const store: GameStore = createBrowserStore();
+let stats: Stats = await store.loadStats();
+const savedGame = await store.loadGame();
+// A deal number in the URL that differs from the saved game starts that deal;
+// otherwise (no number, or the same one after a refresh) the game resumes.
+const linkedSeed = seedFromHash();
+const wantsResume = savedGame !== null && shouldResume(savedGame, linkedSeed);
+const resumed = wantsResume && savedGame ? restoreSession(savedGame) : null;
+// A save that can't be restored is dropped, so it can't break every reload.
+if (wantsResume && !resumed) void store.clearGame();
+const resumeAutoPlay = resumed !== null && savedGame?.autoPlaying === true;
+let session: Session = resumed ?? createSession(linkedSeed ?? randomSeed());
 let board: BoardView = readBoard();
 let layout: Layout = computeLayout(board, screenH);
 
 function createSession(seed: number): Session {
   history.replaceState(null, "", `#${seed}`);
   return {
-    game: Game.create({ rng: mulberry32(seed) }),
+    game: RecordingGame.deal(seed),
     seed,
     moves: 0,
     startedAt: null,
@@ -132,6 +147,44 @@ function createSession(seed: number): Session {
     heldBack: new Set(),
   };
 }
+
+function restoreSession(saved: SavedGame): Session | null {
+  const game = RecordingGame.replay(saved.seed, saved.log);
+  if (!game) return null;
+  history.replaceState(null, "", `#${saved.seed}`);
+  return {
+    game,
+    seed: saved.seed,
+    moves: saved.moves,
+    // The clock carries on from where it stopped when the page was closed.
+    startedAt: saved.elapsedMs === null ? null : performance.now() - saved.elapsedMs,
+    finishedSeconds: saved.finishedSeconds,
+    winRecorded: saved.winRecorded,
+    autoPlaying: false,
+    undoGroups: new UndoGroups(saved.undoGroups),
+    heldBack: new Set(saved.heldBack),
+  };
+}
+
+const saveGame = (): void => {
+  void store.saveGame({
+    version: 1,
+    seed: session.seed,
+    log: [...session.game.log],
+    moves: session.moves,
+    elapsedMs: session.startedAt === null ? null : performance.now() - session.startedAt,
+    finishedSeconds: session.finishedSeconds,
+    winRecorded: session.winRecorded,
+    autoPlaying: session.autoPlaying,
+    undoGroups: session.undoGroups.toJSON(),
+    heldBack: [...session.heldBack],
+  });
+};
+
+const updateStats = (next: Stats): void => {
+  stats = next;
+  void store.saveStats(stats);
+};
 
 function seedFromHash(): number | null {
   const seed = Number.parseInt(location.hash.slice(1), 10);
@@ -166,7 +219,7 @@ const elapsedSeconds = (): number => {
 const afterMove = (delta: number): void => {
   if (session.startedAt === null && delta > 0) {
     session.startedAt = performance.now();
-    stats = recordGameStarted(stats);
+    updateStats(recordGameStarted(stats));
   }
   session.moves = Math.max(0, session.moves + delta);
   wasteSteps = [];
@@ -178,10 +231,11 @@ const afterMove = (delta: number): void => {
     session.autoPlaying = false;
     if (!session.winRecorded) {
       session.winRecorded = true;
-      stats = recordWin(stats, session.finishedSeconds);
+      updateStats(recordWin(stats, session.finishedSeconds));
     }
     startConfetti();
   }
+  saveGame();
 };
 
 // A drag remembers where its cards came from, so anything that changes the
@@ -291,6 +345,7 @@ const newGame = (seed = randomSeed()): void => {
   confetti.length = 0;
   dealAnimation();
   startDealAutoPlay();
+  saveGame();
 };
 
 // Aces showing in a fresh deal go up once the deal has landed.
@@ -573,13 +628,22 @@ const updateParticles = (dt: number): void => {
 // ---------------------------------------------------------------------------
 // Buttons (bottom bar and win panel)
 
-type Button = { id: "undo" | "new" | "again"; label: string; rect: Rect; enabled: boolean };
+type Button = {
+  id: "undo" | "new" | "stats" | "again" | "close";
+  label: string;
+  rect: Rect;
+  enabled: boolean;
+};
+
+// The stats panel sits over the board until closed.
+let statsOpen = false;
 
 const barY = (): number => screenH - BAR_H + 3;
 
 const bottomButtons = (): Button[] => [
   { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.undoGroups.canUndo },
   { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
+  { id: "stats", label: "STATS", rect: { x: 61, y: barY(), w: 27, h: 10 }, enabled: true },
 ];
 
 const panel = (): Rect => ({ x: 40, y: Math.round(screenH / 2 - 46), w: SCREEN_W - 80, h: 72 });
@@ -593,13 +657,27 @@ const againButton = (): Button => {
   };
 };
 
-const activeButtons = (): Button[] =>
-  session.finishedSeconds !== null ? [againButton(), ...bottomButtons()] : bottomButtons();
+const closeButton = (): Button => {
+  const PANEL = panel();
+  return {
+    id: "close",
+    label: "CLOSE",
+    rect: { x: Math.round(SCREEN_W / 2 - 18), y: PANEL.y + PANEL.h - 18, w: 36, h: 11 },
+    enabled: true,
+  };
+};
+
+const activeButtons = (): Button[] => {
+  if (statsOpen) return [closeButton()];
+  return session.finishedSeconds !== null ? [againButton(), ...bottomButtons()] : bottomButtons();
+};
 
 const pressButton = (button: Button): void => {
   if (!button.enabled) return;
   if (button.id === "undo") undo();
   if (button.id === "new" || button.id === "again") newGame();
+  if (button.id === "stats") statsOpen = true;
+  if (button.id === "close") statsOpen = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -651,6 +729,11 @@ canvas.addEventListener("pointerdown", (event) => {
   const button = activeButtons().find((candidate) => pointInRect(candidate.rect, x, y));
   if (button) {
     pressButton(button);
+    return;
+  }
+  // A tap outside the stats panel's button closes it too.
+  if (statsOpen) {
+    statsOpen = false;
     return;
   }
   if (session.finishedSeconds !== null) return;
@@ -789,6 +872,14 @@ canvas.addEventListener("lostpointercapture", (event) => {
 
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
+  // The stats panel is modal: Esc closes it and other game keys do nothing.
+  if (statsOpen) {
+    if (key === "escape") {
+      statsOpen = false;
+      event.preventDefault();
+    }
+    return;
+  }
   if (key === "z" && (event.ctrlKey || event.metaKey)) {
     undo();
   } else if (event.ctrlKey || event.metaKey || event.altKey) {
@@ -888,7 +979,8 @@ const drawBottomBar = (): void => {
   bottomButtons().forEach(drawButton);
 };
 
-const drawWinPanel = (now: number): void => {
+// A dimmed board with a framed panel: a big title, centred lines, a button.
+const drawPanel = (title: string, bob: number, lines: string[], button: Button): void => {
   const PANEL = panel();
   ctx.fillStyle = "rgba(12, 9, 18, 0.5)";
   ctx.fillRect(0, 0, SCREEN_W, screenH);
@@ -899,19 +991,30 @@ const drawWinPanel = (now: number): void => {
   ctx.fillStyle = PALETTE.gold;
   ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, 1);
 
-  const title = "YOU WIN!";
-  const bob = Math.round(Math.sin(now / 300));
   drawText(ctx, title, Math.round((SCREEN_W - textWidth(title, 2)) / 2), PANEL.y + 10 + bob, PALETTE.gold, 2);
-
-  const seconds = session.finishedSeconds ?? 0;
-  const lines = [
-    `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
-    `WINS ${stats.won}/${stats.played}  BEST ${stats.bestSeconds === null ? "--:--" : formatTime(stats.bestSeconds)}`,
-  ];
   lines.forEach((line, index) => {
     drawText(ctx, line, Math.round((SCREEN_W - textWidth(line)) / 2), PANEL.y + 30 + index * 9, PALETTE.text);
   });
-  drawButton(againButton());
+  drawButton(button);
+};
+
+const bestTime = (): string =>
+  stats.bestSeconds === null ? "--:--" : formatTime(stats.bestSeconds);
+
+const drawWinPanel = (now: number): void => {
+  const seconds = session.finishedSeconds ?? 0;
+  drawPanel("YOU WIN!", Math.round(Math.sin(now / 300)), [
+    `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
+    `WINS ${stats.won}/${stats.played}  BEST ${bestTime()}`,
+  ], againButton());
+};
+
+const drawStatsPanel = (): void => {
+  const rate = winRate(stats);
+  drawPanel("STATS", 0, [
+    `PLAYED ${stats.played}  WON ${stats.won}`,
+    `WIN RATE ${rate === null ? "--" : `${rate}%`}  BEST ${bestTime()}`,
+  ], closeButton());
 };
 
 const drawParticles = (now: number): void => {
@@ -953,7 +1056,9 @@ const render = (now: number): void => {
   floating.forEach((placement) => drawCard(placement, now, true));
 
   drawBottomBar();
-  if (session.finishedSeconds !== null) {
+  if (statsOpen) {
+    drawStatsPanel();
+  } else if (session.finishedSeconds !== null) {
     drawWinPanel(now);
   }
 };
@@ -978,8 +1083,19 @@ const tick = (now: number): void => {
 
 window.addEventListener("resize", fitToWindow);
 fitToWindow();
-dealAnimation();
-startDealAutoPlay();
+if (resumed) {
+  // Cards appear in place; finish any auto-play the refresh interrupted.
+  if (resumeAutoPlay && session.finishedSeconds === null) startAutoPlay(AUTO_START_MS);
+} else {
+  dealAnimation();
+  startDealAutoPlay();
+  saveGame();
+}
+// Keep the clock right when the page is closed or put in the background.
+window.addEventListener("pagehide", saveGame);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") saveGame();
+});
 requestAnimationFrame(tick);
 
 
