@@ -37,5 +37,4 @@ describe("deal number input", () => {
     expect(parseDealNumber(" 12")).toBeNull();
     expect(parseDealNumber("1".repeat(MAX_DEAL_DIGITS + 1))).toBeNull();
   });
-
 });

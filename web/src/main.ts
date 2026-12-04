@@ -778,7 +778,7 @@ function confirmDealDialog(): void {
 // A typed letter would replace the selected number and then be stripped,
 // leaving the field empty; ignore it instead. (Paste is cleaned up below.)
 dealInput.addEventListener("beforeinput", (event) => {
-  if (event.inputType === "insertText" && event.data !== null && !/\d/.test(event.data)) {
+  if (event.inputType === "insertText" && event.data !== null && !/[\d\uFF10-\uFF19]/.test(event.data)) {
     event.preventDefault();
   }
 });
@@ -791,7 +791,9 @@ dealInput.addEventListener("input", () => {
 // A tap on the field leaves the hidden input's caret wherever its own 16px
 // text was hit, which doesn't line up with the drawn digits; the end of the
 // number is where a player expects to type.
+// (A drag or double-click selection is left alone.)
 dealInput.addEventListener("click", () => {
+  if (dealInput.selectionStart !== dealInput.selectionEnd) return;
   const end = dealInput.value.length;
   dealInput.setSelectionRange(end, end);
 });
