@@ -97,11 +97,20 @@ const cycleScene = (): void => {
   sceneLabelUntil = performance.now() + SCENE_LABEL_MS;
 };
 
+// The window minus the safe-area padding index.html puts on <body>.
+const availableArea = (): { w: number; h: number } => {
+  const style = getComputedStyle(document.body);
+  const px = (value: string): number => Number.parseFloat(value) || 0;
+  return {
+    w: Math.max(1, window.innerWidth - px(style.paddingLeft) - px(style.paddingRight)),
+    h: Math.max(1, window.innerHeight - px(style.paddingTop) - px(style.paddingBottom)),
+  };
+};
+
 // Portrait screens get a taller logical board instead of letterboxing.
 const fitToWindow = (): void => {
-  const aspectHeight = Math.round(
-    (SCREEN_W * window.innerHeight) / window.innerWidth,
-  );
+  const area = availableArea();
+  const aspectHeight = Math.round((SCREEN_W * area.h) / area.w);
   const nextH = Math.min(MAX_SCREEN_H, Math.max(SCREEN_H, aspectHeight));
   if (nextH !== screenH) {
     screenH = nextH;
@@ -110,10 +119,7 @@ const fitToWindow = (): void => {
     relayout();
   }
 
-  const fit = Math.min(
-    window.innerWidth / SCREEN_W,
-    window.innerHeight / screenH,
-  );
+  const fit = Math.min(area.w / SCREEN_W, area.h / screenH);
   // Whole-number scaling keeps pixels square when there's room for it.
   const scale = fit >= 2 ? Math.floor(fit) : fit;
   const cssW = Math.floor(SCREEN_W * scale);
