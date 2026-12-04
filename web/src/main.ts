@@ -292,6 +292,8 @@ const draw = (): void => {
 const undo = (): void => {
   // Nothing to undo: leave a running auto-play (e.g. the deal's aces) alone.
   if (!session.undoGroups.canUndo) return;
+  // Undoing (button or key) means the player has seen the stuck notice.
+  stuckDismissed = true;
   cancelDrag();
   stopAutoPlay();
   const group = session.undoGroups.takeUndo();
@@ -681,8 +683,6 @@ const activeButtons = (): Button[] => {
 
 const pressButton = (button: Button): void => {
   if (!button.enabled) return;
-  // Undoing from the notice (or anywhere) means the player has seen it.
-  if (button.id === "undo" && stuckNoticeShown(performance.now())) stuckDismissed = true;
   if (button.id === "undo") undo();
   if (button.id === "new" || button.id === "again") newGame();
   if (button.id === "hint") showHint();
