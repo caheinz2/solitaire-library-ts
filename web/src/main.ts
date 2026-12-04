@@ -225,9 +225,9 @@ const wasteMoving = (now: number): boolean =>
     if (placement.location.kind !== "waste") return false;
     const motion = motions.get(placement.id);
     const target = targetOf(placement, now);
-    return (
-      !!motion && (Math.abs(motion.x - target.x) > 0.5 || Math.abs(motion.y - target.y) > 0.5)
-    );
+    // updateMotions snaps a card onto its target once it is close, so a
+    // card at rest sits exactly on it (the same test isFloating uses).
+    return !!motion && (motion.x !== target.x || motion.y !== target.y);
   });
 
 const autoPlayStep = (now: number): void => {
@@ -235,6 +235,7 @@ const autoPlayStep = (now: number): void => {
   // and until the waste has come to rest: right after a draw the old fan is
   // still tucking under the new cards, and taking the top card then would
   // show the old cards sliding left behind the new ones shifting right.
+  // (Tableau auto-plays wait too; the fan settles in under 200ms.)
   const dealing = wasteSteps.length > 0 && now < (wasteSteps.at(-1)?.at ?? 0);
   if (!session.autoPlaying || now < nextAutoAt || drag || dealing || wasteMoving(now)) {
     return;
