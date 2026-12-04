@@ -1,6 +1,6 @@
 # Lofi Solitaire web front end: build the static site, then serve it with nginx.
 
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 # Manifests first so the dependency layer is cached across source changes.
 COPY package.json package-lock.json ./
@@ -12,7 +12,8 @@ COPY core core
 COPY web web
 RUN npm run build:core && npm run build:web
 
-FROM nginx:1.29-alpine
+# Floating stable tag so each rebuild picks up nginx and Alpine security fixes.
+FROM nginx:stable-alpine
 COPY web/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/web/dist /usr/share/nginx/html
 EXPOSE 80
