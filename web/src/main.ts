@@ -1,6 +1,6 @@
 import type { Card } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
-import { MAX_DEAL_DIGITS, parseDealNumber, sanitizeDealInput } from "./deal-number";
+import { MAX_FIELD_DIGITS, parseDealNumber, sanitizeDealInput } from "./deal-number";
 import {
   BAR_H,
   CARD_H,
@@ -190,9 +190,9 @@ const updateStats = (next: Stats): void => {
   void store.saveStats(stats);
 };
 
+// Same rules as the deal dialog, so any deal the URL names can be edited.
 function seedFromHash(): number | null {
-  const seed = Number.parseInt(location.hash.slice(1), 10);
-  return Number.isInteger(seed) && seed > 0 ? seed : null;
+  return parseDealNumber(location.hash.slice(1));
 }
 
 function relayout(): void {
@@ -679,12 +679,14 @@ const activeButtons = (): Button[] => {
 };
 
 const pressButton = (button: Button): void => {
+  // A greyed-out START still answers, with the field's shake, so a tap on a
+  // phone isn't silently ignored.
+  if (button.id === "start") confirmDealDialog();
   if (!button.enabled) return;
   if (button.id === "undo") undo();
   if (button.id === "new" || button.id === "again") newGame();
   if (button.id === "stats") statsOpen = true;
   if (button.id === "close") statsOpen = false;
-  if (button.id === "start") confirmDealDialog();
   if (button.id === "cancel") closeDealDialog();
 };
 
@@ -709,7 +711,7 @@ const dealPanel = (): Rect => ({ ...panel(), y: HUD_H + 26 });
 
 const dealField = (): Rect => {
   const PANEL = dealPanel();
-  const w = textWidth("9".repeat(MAX_DEAL_DIGITS)) + 12;
+  const w = textWidth("9".repeat(MAX_FIELD_DIGITS)) + 12;
   return { x: Math.round((SCREEN_W - w) / 2), y: PANEL.y + 28, w, h: 13 };
 };
 
@@ -786,7 +788,17 @@ dealInput.addEventListener("input", () => {
   if (clean !== dealInput.value) dealInput.value = clean;
 });
 
+// A tap on the field leaves the hidden input's caret wherever its own 16px
+// text was hit, which doesn't line up with the drawn digits; the end of the
+// number is where a player expects to type.
+dealInput.addEventListener("click", () => {
+  const end = dealInput.value.length;
+  dealInput.setSelectionRange(end, end);
+});
+
 dealInput.addEventListener("keydown", (event) => {
+  // This Enter commits an IME composition, not the dialog.
+  if (event.isComposing) return;
   if (event.key === "Enter") {
     confirmDealDialog();
   } else if (event.key === "Escape") {
@@ -857,19 +869,22 @@ canvas.addEventListener("pointerdown", (event) => {
   // a tap outside it cancels.
   if (dealDialogOpen) {
     if (pointInRect(dealPanel(), x, y)) {
+      // Re-focusing an already focused input does nothing, so blur first: that
+      // brings back a keypad the player dismissed (e.g. Android's back button).
+      dealInput.blur();
       dealInput.focus();
     } else {
       closeDealDialog();
     }
     return;
   }
-  if (pointInRect(dealLabelRect(), x, y)) {
-    openDealDialog();
-    return;
-  }
   // A tap outside the stats panel's button closes it too.
   if (statsOpen) {
     statsOpen = false;
+    return;
+  }
+  if (pointInRect(dealLabelRect(), x, y)) {
+    openDealDialog();
     return;
   }
   if (session.finishedSeconds !== null) return;
@@ -1190,17 +1205,21 @@ const drawDealDialog = (now: number): void => {
   const width = textWidth(text);
   const textX = x + Math.round((field.w - width) / 2);
   const textY = field.y + 4;
-  const allSelected =
-    text.length > 0 && dealInput.selectionStart === 0 && dealInput.selectionEnd === text.length;
-  if (allSelected) {
+  // Mirror the hidden input's selection, since typing replaces it.
+  const selStart = dealInput.selectionStart ?? text.length;
+  const selEnd = dealInput.selectionEnd ?? text.length;
+  const hasSelection = selEnd > selStart;
+  if (hasSelection) {
+    const from = textX + (selStart > 0 ? textWidth(text.slice(0, selStart)) + 1 : 0);
+    const to = textX + textWidth(text.slice(0, selEnd));
     ctx.fillStyle = PALETTE.back;
-    ctx.fillRect(textX - 1, textY - 1, width + 2, 7);
+    ctx.fillRect(from - 1, textY - 1, to - from + 2, 7);
   }
   drawText(ctx, text, textX, textY, valid ? PALETTE.text : PALETTE.textDim);
   // A blinking caret, where the input's own (invisible) caret is.
   const focused = document.activeElement === dealInput;
-  if (focused && !allSelected && Math.floor(now / 500) % 2 === 0) {
-    const before = text.slice(0, dealInput.selectionEnd ?? text.length);
+  if (focused && !hasSelection && Math.floor(now / 500) % 2 === 0) {
+    const before = text.slice(0, selEnd);
     ctx.fillStyle = PALETTE.gold;
     // Between glyphs it takes the spacing column; at either end it keeps a
     // pixel clear of the digits.

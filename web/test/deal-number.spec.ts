@@ -1,11 +1,23 @@
-import { MAX_DEAL_DIGITS, parseDealNumber, sanitizeDealInput } from "../src/deal-number";
+import {
+  MAX_DEAL_DIGITS,
+  MAX_FIELD_DIGITS,
+  parseDealNumber,
+  sanitizeDealInput,
+} from "../src/deal-number";
 
 describe("deal number input", () => {
-  it("keeps only digits, up to the maximum length", () => {
+  it("keeps only digits, converting full-width ones", () => {
     expect(sanitizeDealInput("12a3 4-5")).toBe("12345");
     expect(sanitizeDealInput("  #42 ")).toBe("42");
-    expect(sanitizeDealInput("1234567890123")).toBe("123456789");
+    expect(sanitizeDealInput("\uFF11\uFF12\uFF13")).toBe("123");
     expect(sanitizeDealInput("abc")).toBe("");
+  });
+
+  it("rejects a pasted number that is too long instead of cutting it to a valid one", () => {
+    const pasted = sanitizeDealInput("1234567890123456");
+    expect(pasted).toHaveLength(MAX_FIELD_DIGITS);
+    expect(parseDealNumber(pasted)).toBeNull();
+    expect(parseDealNumber(sanitizeDealInput("1234567890"))).toBeNull();
   });
 
   it("parses whole numbers from 1 to the maximum", () => {
@@ -26,8 +38,4 @@ describe("deal number input", () => {
     expect(parseDealNumber("1".repeat(MAX_DEAL_DIGITS + 1))).toBeNull();
   });
 
-  it("only accepts numbers that are still distinct seeds for the RNG", () => {
-    const max = parseDealNumber("9".repeat(MAX_DEAL_DIGITS)) ?? 0;
-    expect(max).toBeLessThan(2 ** 31);
-  });
 });

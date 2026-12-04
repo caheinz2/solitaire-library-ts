@@ -6,10 +6,18 @@
 // accepts is a different deal.
 export const MAX_DEAL_DIGITS = 9;
 
-// What the field keeps of whatever was typed or pasted: digits only, at most
-// MAX_DEAL_DIGITS of them.
+// How many digits the field will hold. Longer than MAX_DEAL_DIGITS on purpose:
+// a pasted number that is too long stays too long, and is rejected, instead of
+// being cut down to a different deal the player never asked for.
+export const MAX_FIELD_DIGITS = MAX_DEAL_DIGITS + 3;
+
+// What the field keeps of whatever was typed or pasted: digits only (full-width
+// digits from phone and IME keyboards count), at most MAX_FIELD_DIGITS.
 export const sanitizeDealInput = (raw: string): string =>
-  raw.replace(/\D/g, "").slice(0, MAX_DEAL_DIGITS);
+  raw
+    .replace(/[\uFF10-\uFF19]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0))
+    .replace(/\D/g, "")
+    .slice(0, MAX_FIELD_DIGITS);
 
 // The deal number the field holds, or null if it can't be dealt (empty, zero,
 // anything but digits, or too long).
