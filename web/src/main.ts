@@ -124,9 +124,10 @@ const savedGame = await store.loadGame();
 // A deal number in the URL that differs from the saved game starts that deal;
 // otherwise (no number, or the same one after a refresh) the game resumes.
 const linkedSeed = seedFromHash();
-const resumed = savedGame && shouldResume(savedGame, linkedSeed) ? restoreSession(savedGame) : null;
+const wantsResume = savedGame !== null && shouldResume(savedGame, linkedSeed);
+const resumed = wantsResume && savedGame ? restoreSession(savedGame) : null;
 // A save that can't be restored is dropped, so it can't break every reload.
-if (savedGame && shouldResume(savedGame, linkedSeed) && !resumed) void store.clearGame();
+if (wantsResume && !resumed) void store.clearGame();
 const resumeAutoPlay = resumed !== null && savedGame?.autoPlaying === true;
 let session: Session = resumed ?? createSession(linkedSeed ?? randomSeed());
 let board: BoardView = readBoard();
