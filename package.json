@@ -21,14 +21,18 @@
     "test:web": "npm --workspace @caheinz2/solitaire-web run test",
     "lint": "npm run build:core && eslint .",
     "lint:fix": "npm run build:core && eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "typecheck": "npm run build:core && tsc -p core/tsconfig.test.json && tsc -p cli/tsconfig.test.json && tsc -p web/tsconfig.test.json",
     "prepare": "husky"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "eslint": "^9.39.5",
+    "eslint-config-prettier": "10.1.9",
     "globals": "^17.15.0",
     "husky": "^9.1.7",
+    "prettier": "3.10.2",
     "typescript-eslint": "^8.74.0"
   }
 }

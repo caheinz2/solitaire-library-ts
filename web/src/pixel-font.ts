@@ -13,6 +13,9 @@ import { BUFFER_SCALE } from "./layout";
 // got a pixel or two narrower. Most glyphs are six wide with a two-wide gap.
 // M, N, V, W and # need an odd width to be symmetric, so they take seven and
 // leave a one-wide gap.
+// Kept out of Prettier so each glyph stays on one line and the table reads
+// as a font sheet.
+// prettier-ignore
 const GLYPHS: Readonly<Record<string, ReadonlyArray<string>>> = {
   A: [".1111.", "11..11", "11..11", "11..11", "111111", "11..11", "11..11", "11..11", "11..11"],
   B: ["11111.", "11..11", "11..11", "11..11", "11111.", "11..11", "11..11", "11..11", "11111."],

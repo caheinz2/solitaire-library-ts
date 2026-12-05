@@ -25,6 +25,8 @@ the staged files. Bypass it in an emergency with `git commit --no-verify`.
 
 ## Core API
 
+<!-- Hand-aligned comments; keep Prettier out. -->
+<!-- prettier-ignore -->
 ```ts
 import { Game } from "@caheinz2/solitaire-core";
 

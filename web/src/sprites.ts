@@ -87,6 +87,8 @@ const COURT: Readonly<Partial<Record<Rank, Bitmap>>> = {
   ],
 };
 
+// One row per line so the bitmap reads as the picture it draws.
+// prettier-ignore
 const MOON: Bitmap = [
   "..ggg..",
   ".gg....",
