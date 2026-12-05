@@ -20,8 +20,8 @@ describe("glyphTable", () => {
 
   // The point of the half-pixel font (issues #25, #46): letters with a middle
   // stroke can be mirror images of themselves.
-  it("draws M, V and W symmetrically", () => {
-    for (const char of ["M", "V", "W"]) {
+  it("draws M, V, W and # symmetrically", () => {
+    for (const char of ["M", "V", "W", "#"]) {
       for (const row of glyphTable[char] ?? []) {
         expect(row).toBe([...row].reverse().join(""));
       }

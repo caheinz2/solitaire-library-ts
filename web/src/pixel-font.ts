@@ -84,6 +84,8 @@ const GLYPHS: Readonly<Record<string, readonly string[]>> = {
 // Glyph metrics in half-pixels.
 const ADVANCE = 8;
 const SUBPIXELS = BUFFER_SCALE;
+// How far each glyph advances, in board pixels.
+export const GLYPH_ADVANCE = ADVANCE / SUBPIXELS;
 
 const glyphFor = (char: string): readonly string[] => GLYPHS[char] ?? GLYPHS["?"] ?? [];
 const inkWidth = (glyph: readonly string[]): number => glyph[0]?.length ?? 0;

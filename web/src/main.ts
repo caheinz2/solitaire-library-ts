@@ -30,7 +30,7 @@ import { PALETTE } from "./palette";
 import { isUpdateReady, registerServiceWorker } from "./pwa";
 import { SCENE_LABELS, nextScene, parseScene } from "./scenes";
 import type { SceneId } from "./scenes";
-import { drawText, textWidth } from "./pixel-font";
+import { GLYPH_ADVANCE, drawText, textWidth } from "./pixel-font";
 import { RecordingGame } from "./recording-game";
 import { randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
@@ -1448,8 +1448,9 @@ const drawHud = (now: number): void => {
   drawText(ctx, deal, 4, 3, PALETTE.textDim);
   // A dotted underline under the number hints that it can be tapped to edit.
   ctx.fillStyle = PALETTE.slot;
-  // The number starts one glyph advance (four pixels) after the #.
-  const numberX = 4 + textWidth("#") + 1;
+  // The number starts one glyph advance after the #. (The # is a wide glyph,
+  // so its measured width would put the dots on a half pixel.)
+  const numberX = 4 + GLYPH_ADVANCE;
   for (let x = numberX; x < 4 + textWidth(deal); x += 2) ctx.fillRect(x, 9, 1, 1);
   if (now < sceneLabelUntil) {
     // Just after a background switch, its name briefly replaces the counters.
