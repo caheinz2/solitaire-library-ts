@@ -41,6 +41,8 @@ import {
   formatTime,
   recordGameStarted,
   recordWin,
+  countsAsInProgress,
+  resetStats,
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
@@ -254,6 +256,11 @@ const saveGame = (): void => {
 const updateStats = (next: Stats): void => {
   stats = next;
   void store.saveStats(stats);
+};
+
+const resetAllStats = (): void => {
+  updateStats(resetStats(countsAsInProgress(session)));
+  resetConfirming = false;
 };
 
 // Same rules as the deal dialog, so any deal the URL names can be edited.
@@ -751,6 +758,9 @@ type Button = {
     | "background"
     | "again"
     | "close"
+    | "reset"
+    | "resetYes"
+    | "resetNo"
     | "start"
     | "cancel"
     | "stuckUndo"
@@ -760,8 +770,19 @@ type Button = {
   enabled: boolean;
 };
 
-// The stats panel sits over the board until closed.
+// The stats panel sits over the board until closed. Resetting asks first,
+// in the same panel, because it can't be undone.
 let statsOpen = false;
+let resetConfirming = false;
+
+const openStats = (): void => {
+  statsOpen = true;
+  resetConfirming = false;
+};
+const closeStats = (): void => {
+  statsOpen = false;
+  resetConfirming = false;
+};
 
 const barY = (): number => screenH - BAR_H + 3;
 
@@ -801,15 +822,25 @@ const hitRect = (button: Button): Rect =>
     ? { x: button.rect.x - 1, y: screenH - BAR_H, w: button.rect.w + 2, h: BAR_H }
     : button.rect;
 
-const closeButton = (): Button => {
+// Two buttons side by side along the bottom of the centred panel.
+const panelButtonPair = (left: Button["id"], leftLabel: string, right: Button["id"], rightLabel: string): Button[] => {
   const PANEL = panel();
-  return {
-    id: "close",
-    label: "CLOSE",
-    rect: { x: Math.round(SCREEN_W / 2 - 18), y: PANEL.y + PANEL.h - 18, w: 36, h: 11 },
-    enabled: true,
-  };
+  const w = 36;
+  const gap = 6;
+  const x = Math.round((SCREEN_W - w - gap - w) / 2);
+  const y = PANEL.y + PANEL.h - 18;
+  return [
+    { id: left, label: leftLabel, rect: { x, y, w, h: 11 }, enabled: true },
+    { id: right, label: rightLabel, rect: { x: x + w + gap, y, w, h: 11 }, enabled: true },
+  ];
 };
+// NO takes RESET's slot, so a double-tap on RESET lands on NO instead of
+// wiping the stats unread. (A double-tap on CLOSE is harmless: the panel has
+// already gone.)
+const statsButtons = (): Button[] =>
+  resetConfirming
+    ? panelButtonPair("resetNo", "NO", "resetYes", "YES")
+    : panelButtonPair("reset", "RESET", "close", "CLOSE");
 
 // A smaller panel than the win screen: being stuck isn't the end of the
 // world, and the board stays visible around it.
@@ -832,7 +863,7 @@ const stuckButtons = (): Button[] => {
 
 const activeButtons = (): Button[] => {
   if (dealDialogOpen) return dealDialogButtons();
-  if (statsOpen) return [closeButton()];
+  if (statsOpen) return statsButtons();
   if (session.finishedSeconds !== null) return [againButton(), ...bottomButtons()];
   if (stuckNoticeShown(performance.now())) return [...stuckButtons(), ...bottomButtons()];
   return bottomButtons();
@@ -845,8 +876,11 @@ const pressButton = (button: Button): void => {
   if (!button.enabled) return;
   if (button.id === "undo" || button.id === "stuckUndo") undo();
   if (button.id === "new" || button.id === "again" || button.id === "stuckNew") newGame();
-  if (button.id === "stats") statsOpen = true;
-  if (button.id === "close") statsOpen = false;
+  if (button.id === "stats") openStats();
+  if (button.id === "close") closeStats();
+  if (button.id === "reset") resetConfirming = true;
+  if (button.id === "resetNo") resetConfirming = false;
+  if (button.id === "resetYes") resetAllStats();
   if (button.id === "cancel") closeDealDialog();
   if (button.id === "hint") showHint();
   if (button.id === "background") cycleScene();
@@ -909,7 +943,7 @@ function positionDealInput(): void {
 // a focus() that comes straight from a user gesture.
 const openDealDialog = (): void => {
   dealDialogOpen = true;
-  statsOpen = false;
+  closeStats();
   dealInput.value = String(session.seed);
   positionDealInput();
   dealInput.style.display = "block";
@@ -1046,9 +1080,10 @@ canvas.addEventListener("pointerdown", (event) => {
     }
     return;
   }
-  // A tap outside the stats panel's button closes it too.
+  // A tap outside the stats panel's buttons closes it too (and so cancels a
+  // reset that was waiting for its answer).
   if (statsOpen) {
-    statsOpen = false;
+    closeStats();
     return;
   }
   if (pointInRect(dealLabelRect(), x, y)) {
@@ -1206,10 +1241,12 @@ window.addEventListener("keydown", (event) => {
     }
     return;
   }
-  // The stats panel is modal: Esc closes it and other game keys do nothing.
+  // The stats panel is modal: Esc backs out of a pending reset, then closes
+  // it, and other game keys do nothing.
   if (statsOpen) {
     if (key === "escape") {
-      statsOpen = false;
+      if (resetConfirming) resetConfirming = false;
+      else closeStats();
       event.preventDefault();
     }
     return;
@@ -1527,12 +1564,16 @@ const drawWinPanel = (now: number): void => {
 };
 
 const drawStatsPanel = (): void => {
+  if (resetConfirming) {
+    drawPanel("RESET?", 0, ["CLEAR ALL STATS?", "THIS CAN'T BE UNDONE"], statsButtons());
+    return;
+  }
   const rate = winRate(stats);
   drawPanel("STATS", 0, [
     `PLAYED ${stats.played}  WON ${stats.won}`,
     `WIN RATE ${rate === null ? "--" : `${rate}%`}  BEST TIME ${bestTime()}`,
     `BEST SCORE ${bestScore()}`,
-  ], [closeButton()]);
+  ], statsButtons());
 };
 
 const drawDealDialog = (now: number): void => {
