@@ -8,9 +8,10 @@ import { BUFFER_SCALE } from "./layout";
 //
 // Glyphs are nine half-pixels tall. Strokes are two half-pixels wide, so the
 // text keeps the weight of the chunky board art. Every glyph advances eight
-// half-pixels (four board pixels, as before), so layouts measured with
-// textWidth didn't move. Most glyphs are six wide with a two-wide gap; M, N,
-// V and W need an odd width for their middle stroke, so they take seven and
+// half-pixels (four board pixels, as most glyphs did before), so layouts
+// measured with textWidth barely moved; only text with the old wider M or W
+// got a pixel or two narrower. Most glyphs are six wide with a two-wide gap.
+// M, N, V, W and # need an odd width to be symmetric, so they take seven and
 // leave a one-wide gap.
 const GLYPHS: Readonly<Record<string, readonly string[]>> = {
   A: [".1111.", "11..11", "11..11", "11..11", "111111", "11..11", "11..11", "11..11", "11..11"],
@@ -51,8 +52,8 @@ const GLYPHS: Readonly<Record<string, readonly string[]>> = {
   X: ["11..11", "11..11", "11..11", ".1111.", "..11..", ".1111.", "11..11", "11..11", "11..11"],
   Y: ["11..11", "11..11", "11..11", ".1111.", "..11..", "..11..", "..11..", "..11..", "..11.."],
   Z: ["111111", "....11", "....11", "...11.", "..11..", ".11...", "11....", "11....", "111111"],
-  // A square zero, so it doesn't read as the round O.
-  "0": ["111111", "11..11", "11..11", "11..11", "11..11", "11..11", "11..11", "11..11", "111111"],
+  // Slashed, so it reads as neither O nor D.
+  "0": [".1111.", "11..11", "11..11", "11.111", "11.111", "111.11", "111.11", "11..11", ".1111."],
   "1": ["..11..", ".111..", "1111..", "..11..", "..11..", "..11..", "..11..", "..11..", "111111"],
   "2": [".1111.", "11..11", "....11", "....11", "...11.", "..11..", ".11...", "11....", "111111"],
   "3": [".1111.", "11..11", "....11", "....11", "..111.", "....11", "....11", "11..11", ".1111."],
@@ -64,7 +65,10 @@ const GLYPHS: Readonly<Record<string, readonly string[]>> = {
   "9": [".1111.", "11..11", "11..11", "11..11", ".11111", "....11", "....11", "....11", ".1111."],
   " ": ["......", "......", "......", "......", "......", "......", "......", "......", "......"],
   ":": ["......", "......", "..11..", "..11..", "......", "......", "..11..", "..11..", "......"],
-  "#": ["......", ".11.11", "111111", ".11.11", ".11.11", ".11.11", "111111", ".11.11", "......"],
+  "#": [
+    ".11.11.", ".11.11.", "1111111", ".11.11.", ".11.11.", ".11.11.", "1111111", ".11.11.",
+    ".11.11.",
+  ],
   ".": ["......", "......", "......", "......", "......", "......", "......", "..11..", "..11.."],
   "!": ["..11..", "..11..", "..11..", "..11..", "..11..", "..11..", "......", "..11..", "..11.."],
   "-": ["......", "......", "......", "......", ".1111.", "......", "......", "......", "......"],

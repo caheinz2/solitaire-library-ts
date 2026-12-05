@@ -896,17 +896,17 @@ const pressButton = (button: Button): void => {
 };
 
 // ---------------------------------------------------------------------------
-// Deal dialog: tap "DEAL n" in the top bar to type a deal number and start it.
+// Deal dialog: tap "#n" in the top bar to type a deal number and start it.
 
 let dealDialogOpen = false;
 let dealFieldShakeUntil = 0;
 
-// The tappable "DEAL n" label, padded out to the full height of the top bar
+// The tappable "#n" deal label, padded out to the full height of the top bar
 // so it is a reasonable target on a phone.
 const dealLabelRect = (): Rect => ({
   x: 0,
   y: 0,
-  w: 4 + textWidth(`DEAL ${session.seed}`) + 4,
+  w: 4 + textWidth(`#${session.seed}`) + 4,
   h: HUD_H,
 });
 
@@ -1444,11 +1444,12 @@ const drawSlots = (): void => {
 const drawHud = (now: number): void => {
   ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
   ctx.fillRect(0, 0, SCREEN_W, HUD_H);
-  const deal = `DEAL ${session.seed}`;
+  const deal = `#${session.seed}`;
   drawText(ctx, deal, 4, 3, PALETTE.textDim);
   // A dotted underline under the number hints that it can be tapped to edit.
   ctx.fillStyle = PALETTE.slot;
-  const numberX = 4 + textWidth("DEAL ");
+  // The number starts one glyph advance (four pixels) after the #.
+  const numberX = 4 + textWidth("#") + 1;
   for (let x = numberX; x < 4 + textWidth(deal); x += 2) ctx.fillRect(x, 9, 1, 1);
   if (now < sceneLabelUntil) {
     // Just after a background switch, its name briefly replaces the counters.
