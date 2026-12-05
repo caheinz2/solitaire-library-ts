@@ -13,6 +13,7 @@ const suitLabels: Record<Suit, string> = {
 const RED = "\x1b[31m";
 const DIM = "\x1b[2m";
 const RESET = "\x1b[0m";
+// eslint-disable-next-line no-control-regex -- matching the ESC byte of ANSI codes is the point
 const ANSI_PATTERN = /\x1b\[[0-9;]*m/g;
 
 const visibleLength = (value: string): number =>
@@ -107,7 +108,7 @@ const renderTableauCell = (
     options.cursor?.kind === "tableau" &&
     options.cursor.tableauIndex === tableauIndex;
 
-  if (pile && pile.length === 0 && cardIndex === 0) {
+  if (pile?.length === 0 && cardIndex === 0) {
     return markCursor("[ ]", isCursorPile);
   }
 

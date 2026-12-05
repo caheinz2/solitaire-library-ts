@@ -1,5 +1,5 @@
 import type { Card, GameState } from "../src/index.js";
-import { Game } from "../src/index.js";
+import { type Game } from "../src/index.js";
 import { getCardKey, getStateSnapshot } from "./test-selectors.js";
 
 export const assertConservedUniqueDeck = (game: Game): void => {

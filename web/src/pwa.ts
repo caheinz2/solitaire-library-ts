@@ -30,7 +30,10 @@ export function registerServiceWorker(): void {
         // Phones keep home-screen apps suspended rather than relaunching them,
         // so also look for a new deploy whenever the app comes back.
         document.addEventListener("visibilitychange", () => {
-          if (document.visibilityState === "visible") registration.update().catch(() => {});
+          if (document.visibilityState !== "visible") return;
+          registration.update().catch(() => {
+            // Offline or the server is unreachable: try again next time.
+          });
         });
       },
       (error: unknown) => console.warn("service worker registration failed", error),

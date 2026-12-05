@@ -80,6 +80,7 @@ describe("Game immutability", () => {
     const stockView = game.stock;
     const tableauView = game.tableau;
     const firstTableauCard = tableauView[0][0];
+    if (!firstTableauCard) throw new Error("Expected a dealt tableau card");
     const beforeState = getStateSnapshot(game);
 
     stockView.push({ suit: "clubs", rank: "A", faceUp: false });
@@ -92,7 +93,7 @@ describe("Game immutability", () => {
     expect(stockView).not.toBe(freshStock);
     expect(stockView).toHaveLength(25);
     expect(freshStock).toHaveLength(24);
-    expect(freshTopTableauCard.faceUp).toBe(true);
+    expect(freshTopTableauCard?.faceUp).toBe(true);
     expect(afterState).toEqual(beforeState);
   });
 
@@ -118,7 +119,7 @@ describe("Game debug helpers", () => {
   it("returns the full game state as formatted JSON", () => {
     const game = Game.create({ rng: () => 0.5 });
     const debugOutput = game.debugString();
-    const parsedState = JSON.parse(debugOutput);
+    const parsedState: unknown = JSON.parse(debugOutput);
 
     expect(parsedState).toEqual(getStateSnapshot(game));
   });

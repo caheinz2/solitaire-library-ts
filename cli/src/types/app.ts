@@ -1,5 +1,5 @@
-import { BoardCursor } from "./board.js";
-import { Selection } from "./interaction.js";
+import { type BoardCursor } from "./board.js";
+import { type Selection } from "./interaction.js";
 
 export type RenderSink = {
   render(output: string): void;

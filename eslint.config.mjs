@@ -36,6 +36,12 @@ export default tseslint.config(
     }
   },
   {
+    // Jest matchers take mocked methods by reference (expect(game.draw)), which
+    // unbound-method can't tell apart from a real unbound call.
+    files: ['**/test/**/*.ts'],
+    rules: { '@typescript-eslint/unbound-method': 'off' }
+  },
+  {
     // Build/tool config files sit outside every tsconfig, so lint them without type info.
     files: ['**/*.js', '**/*.mjs', '**/vite.config.ts'],
     extends: [tseslint.configs.disableTypeChecked],
