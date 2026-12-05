@@ -27,13 +27,15 @@ describe("fillServiceWorker", () => {
   const template = 'const VERSION = "__VERSION__";\nconst PRECACHE = __PRECACHE__;\n';
 
   it("inserts names containing $ literally", () => {
-    expect(fillServiceWorker(template, { version: "v", urls: ["a$&b.png"] })).toContain('["a$&b.png"]');
+    expect(fillServiceWorker(template, { version: "v", urls: ["a$&b.png"] })).toContain(
+      '["a$&b.png"]',
+    );
   });
 
   it("fills in the version and precache list as JS literals", () => {
-    expect(fillServiceWorker(template, { version: "abc123", urls: ["index.html", "assets/a.js"] })).toBe(
-      'const VERSION = "abc123";\nconst PRECACHE = ["index.html","assets/a.js"];\n',
-    );
+    expect(
+      fillServiceWorker(template, { version: "abc123", urls: ["index.html", "assets/a.js"] }),
+    ).toBe('const VERSION = "abc123";\nconst PRECACHE = ["index.html","assets/a.js"];\n');
   });
 
   it("produces a different worker for a different build", () => {
@@ -49,7 +51,9 @@ describe("fillServiceWorker", () => {
 
 describe("assertSingleBundle", () => {
   it("accepts a build whose only asset is the JS bundle", () => {
-    expect(() => assertSingleBundle(["assets/index-abc.js", "icons/icon-192.png", "index.html"])).not.toThrow();
+    expect(() =>
+      assertSingleBundle(["assets/index-abc.js", "icons/icon-192.png", "index.html"]),
+    ).not.toThrow();
   });
 
   it("rejects extra hashed assets, which an open page could still need after a deploy", () => {

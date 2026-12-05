@@ -125,7 +125,12 @@ export const drawText = (
         const inked = row[col] === "1";
         if (inked && runStart < 0) runStart = col;
         if (!inked && runStart >= 0) {
-          ctx.fillRect(cursorX + runStart * unit, top + rowIndex * unit, (col - runStart) * unit, unit);
+          ctx.fillRect(
+            cursorX + runStart * unit,
+            top + rowIndex * unit,
+            (col - runStart) * unit,
+            unit,
+          );
           runStart = -1;
         }
       }

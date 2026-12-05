@@ -46,16 +46,16 @@ game.stock; game.waste; game.foundations; game.tableau; // defensive copies
 
 `npm run cli`
 
-| Key | Action |
-| --- | --- |
-| Arrows / `hjkl` | move the cursor |
-| Enter | draw (on stock), select a card, or move the selection to the cursor |
-| Space / `d` | draw |
-| `f` | send the selected card (or the card under the cursor) to a foundation |
-| `u` | undo |
-| Esc | clear selection |
-| `n` | new game |
-| `q` | quit |
+| Key             | Action                                                                |
+| --------------- | --------------------------------------------------------------------- |
+| Arrows / `hjkl` | move the cursor                                                       |
+| Enter           | draw (on stock), select a card, or move the selection to the cursor   |
+| Space / `d`     | draw                                                                  |
+| `f`             | send the selected card (or the card under the cursor) to a foundation |
+| `u`             | undo                                                                  |
+| Esc             | clear selection                                                       |
+| `n`             | new game                                                              |
+| `q`             | quit                                                                  |
 
 ## Playing in the browser
 
@@ -101,7 +101,7 @@ The web app is a PWA: it has a manifest, home-screen icons and a service worker
 that caches the whole build, so once it is loaded it also plays with no
 connection.
 
-- Open the live site over **HTTPS** and use *Add to Home Screen* (iOS Safari:
+- Open the live site over **HTTPS** and use _Add to Home Screen_ (iOS Safari:
   Share menu; Android Chrome: menu / install prompt).
 - Open the installed app once while online before relying on it offline: iOS
   gives home-screen apps their own storage, separate from Safari's.

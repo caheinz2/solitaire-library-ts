@@ -27,4 +27,4 @@ export type GameStore = {
   clearGame(): Promise<void>;
   loadStats(): Promise<Stats>;
   saveStats(stats: Stats): Promise<void>;
-}
+};

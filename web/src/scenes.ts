@@ -75,8 +75,7 @@ export type Sky = Readonly<{
   height: number;
 }>;
 
-export const hourOf = (date: Date): number =>
-  date.getHours() + date.getMinutes() / 60;
+export const hourOf = (date: Date): number => date.getHours() + date.getMinutes() / 60;
 
 export const skyAt = (hour: number): Sky => {
   const h = ((hour % 24) + 24) % 24;
@@ -90,7 +89,7 @@ export const skyAt = (hour: number): Sky => {
 
   // Sun up 6:00-19:00, moon the rest of the time.
   const day = h >= 6 && h < 19;
-  const arc = day ? (h - 6) / 13 : (((h - 19 + 24) % 24) / 11);
+  const arc = day ? (h - 6) / 13 : ((h - 19 + 24) % 24) / 11;
   return {
     top: mixRgb(hexToRgb(prev.top), hexToRgb(next.top), t),
     horizon: mixRgb(hexToRgb(prev.horizon), hexToRgb(next.horizon), t),
@@ -115,8 +114,7 @@ export const driftX = (
 };
 
 // When a time-of-day background goes stale: the start of the next minute.
-export const nextMinute = (nowMs: number): number =>
-  (Math.floor(nowMs / 60000) + 1) * 60000;
+export const nextMinute = (nowMs: number): number => (Math.floor(nowMs / 60000) + 1) * 60000;
 
 // ---------------------------------------------------------------------------
 // Seeded geometry
@@ -124,12 +122,7 @@ export const nextMinute = (nowMs: number): number =>
 export type Star = Readonly<{ x: number; y: number; brightness: 0 | 1 | 2; twinkle: number }>;
 
 // Stars bunch less near the bottom, where the skyline or horizon sits.
-export const starfield = (
-  width: number,
-  height: number,
-  count: number,
-  seed: number,
-): Star[] => {
+export const starfield = (width: number, height: number, count: number, seed: number): Star[] => {
   const rng = mulberry32(seed);
   return Array.from({ length: count }, () => {
     const roll = rng();

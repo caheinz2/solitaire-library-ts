@@ -29,10 +29,12 @@ export function fillServiceWorker(
   if (!template.includes('"__VERSION__"') || !template.includes("__PRECACHE__")) {
     throw new Error("service worker template is missing its placeholders");
   }
-  return template
-    // Function replacers, so a `$` in a file name isn't read as a pattern.
-    .replace('"__VERSION__"', () => JSON.stringify(build.version))
-    .replace("__PRECACHE__", () => JSON.stringify(build.urls));
+  return (
+    template
+      // Function replacers, so a `$` in a file name isn't read as a pattern.
+      .replace('"__VERSION__"', () => JSON.stringify(build.version))
+      .replace("__PRECACHE__", () => JSON.stringify(build.urls))
+  );
 }
 
 /**

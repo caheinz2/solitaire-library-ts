@@ -1,4 +1,11 @@
-import { EMPTY_STATS, countsAsInProgress, recordGameStarted, recordWin, resetStats, winRate } from "../src/stats";
+import {
+  EMPTY_STATS,
+  countsAsInProgress,
+  recordGameStarted,
+  recordWin,
+  resetStats,
+  winRate,
+} from "../src/stats";
 
 describe("stats", () => {
   it("counts games, wins, best time and win rate", () => {

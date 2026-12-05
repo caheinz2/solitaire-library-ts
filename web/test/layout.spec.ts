@@ -74,7 +74,11 @@ describe("computeLayout", () => {
   });
 
   it("keeps a full waste fan clear of the first foundation", () => {
-    const waste: Card[] = (["2", "3", "4"] as const).map((rank) => ({ rank, suit: "clubs", faceUp: true }));
+    const waste: Card[] = (["2", "3", "4"] as const).map((rank) => ({
+      rank,
+      suit: "clubs",
+      faceUp: true,
+    }));
     const layout = computeLayout({ ...emptyBoard, waste });
     const topWaste = layout.cards.at(-1)!;
 
@@ -86,7 +90,9 @@ describe("computeLayout", () => {
     const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
     const suits = ["clubs", "diamonds", "hearts", "spades"] as const;
     const widest = Math.max(
-      ...ranks.flatMap((rank) => suits.map((suit) => cornerIndexRight({ rank, suit, faceUp: true }))),
+      ...ranks.flatMap((rank) =>
+        suits.map((suit) => cornerIndexRight({ rank, suit, faceUp: true })),
+      ),
     );
 
     expect(widest).toBeLessThan(WASTE_FAN);
@@ -101,11 +107,16 @@ describe("computeLayout", () => {
   });
 
   it("spreads face-up runs further apart on a tall board", () => {
-    const pile: Card[] = (["K", "Q", "J"] as const).map(
-      (rank, index): Card => ({ rank, suit: index % 2 ? "hearts" : "spades", faceUp: true }),
-    );
+    const pile: Card[] = (["K", "Q", "J"] as const).map((rank, index): Card => ({
+      rank,
+      suit: index % 2 ? "hearts" : "spades",
+      faceUp: true,
+    }));
     const step = (screenH: number): number => {
-      const cards = computeLayout({ ...emptyBoard, tableau: [pile, [], [], [], [], [], []] }, screenH).cards;
+      const cards = computeLayout(
+        { ...emptyBoard, tableau: [pile, [], [], [], [], [], []] },
+        screenH,
+      ).cards;
       return cards[1]!.y - cards[0]!.y;
     };
 
@@ -123,7 +134,10 @@ describe("computeLayout", () => {
     ];
     // Tall enough to prefer 12px face-up spacing, too short for this pile at 12.
     const screenH = 277;
-    const cards = computeLayout({ ...emptyBoard, tableau: [pile, [], [], [], [], [], []] }, screenH).cards;
+    const cards = computeLayout(
+      { ...emptyBoard, tableau: [pile, [], [], [], [], [], []] },
+      screenH,
+    ).cards;
 
     expect(cards.at(-1)!.y - cards.at(-2)!.y).toBe(11);
     expect(cards.at(-1)!.y + CARD_H).toBeLessThanOrEqual(screenH - 16);
@@ -161,7 +175,10 @@ describe("computeLayout", () => {
       ),
     ];
     for (let screenH = SCREEN_H; screenH <= MAX_SCREEN_H; screenH += 1) {
-      const cards = computeLayout({ ...emptyBoard, tableau: [pile, [], [], [], [], [], []] }, screenH).cards;
+      const cards = computeLayout(
+        { ...emptyBoard, tableau: [pile, [], [], [], [], [], []] },
+        screenH,
+      ).cards;
       const lastCard = cards.at(-1)!;
       expect(lastCard.y + CARD_H).toBeLessThanOrEqual(screenH - 16);
       if (cardDrop(screenH) > 0) {

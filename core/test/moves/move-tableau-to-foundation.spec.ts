@@ -1,8 +1,5 @@
 import { Game } from "../../src/index.js";
-import {
-  assertConservedUniqueDeck,
-  assertGameStateEquals,
-} from "../test-assertions.js";
+import { assertConservedUniqueDeck, assertGameStateEquals } from "../test-assertions.js";
 import {
   createCard,
   createFoundation,
@@ -11,9 +8,7 @@ import {
   createGameWithState,
   createTableau,
 } from "../test-setup.js";
-import {
-  getStateSnapshot,
-} from "../test-selectors.js";
+import { getStateSnapshot } from "../test-selectors.js";
 
 describe("moveTableauToFoundation", () => {
   it("moves an ace from tableau to an empty foundation", () => {
@@ -24,9 +19,7 @@ describe("moveTableauToFoundation", () => {
     game.moveTableauToFoundation(0, 0);
 
     expect(game.tableau[0]).toEqual([]);
-    expect(game.foundations[0]).toEqual(
-      createFoundation("hearts", [createCard("A", "hearts")]),
-    );
+    expect(game.foundations[0]).toEqual(createFoundation("hearts", [createCard("A", "hearts")]));
   });
 
   it("moves the next same-suit rank from tableau to foundation", () => {
@@ -41,10 +34,7 @@ describe("moveTableauToFoundation", () => {
 
     expect(game.tableau[0]).toEqual([]);
     expect(game.foundations[0]).toEqual(
-      createFoundation("hearts", [
-        createCard("A", "hearts"),
-        createCard("2", "hearts"),
-      ]),
+      createFoundation("hearts", [createCard("A", "hearts"), createCard("2", "hearts")]),
     );
   });
 
@@ -110,9 +100,7 @@ describe("moveTableauToFoundation", () => {
     game.moveTableauToFoundation(0, 0);
 
     expect(game.tableau[0]).toEqual([createCard("4", "clubs")]);
-    expect(game.foundations[0]).toEqual(
-      createFoundation("hearts", [createCard("A", "hearts")]),
-    );
+    expect(game.foundations[0]).toEqual(createFoundation("hearts", [createCard("A", "hearts")]));
   });
 
   it("does not flip the next tableau card after an invalid move", () => {
@@ -124,10 +112,7 @@ describe("moveTableauToFoundation", () => {
 
     game.moveTableauToFoundation(0, 0);
 
-    expect(game.tableau[0]).toEqual([
-      createCard("4", "clubs", false),
-      createCard("2", "hearts"),
-    ]);
+    expect(game.tableau[0]).toEqual([createCard("4", "clubs", false), createCard("2", "hearts")]);
     expect(game.foundations[0]).toEqual(createFoundation());
   });
 

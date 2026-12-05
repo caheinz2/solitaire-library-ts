@@ -1,16 +1,7 @@
 import { createOrderedDeck } from "../../src/deck.js";
-import {
-  assertConservedUniqueDeck,
-  assertGameStateEquals,
-} from "../test-assertions.js";
-import {
-  createCard,
-  createGameWithState,
-  createTableau,
-} from "../test-setup.js";
-import {
-  getStateSnapshot,
-} from "../test-selectors.js";
+import { assertConservedUniqueDeck, assertGameStateEquals } from "../test-assertions.js";
+import { createCard, createGameWithState, createTableau } from "../test-setup.js";
+import { getStateSnapshot } from "../test-selectors.js";
 
 describe("moveTableauToTableau", () => {
   it("moves a king from one tableau pile to an empty tableau pile", () => {
@@ -35,10 +26,7 @@ describe("moveTableauToTableau", () => {
     game.moveTableauToTableau(0, 1);
 
     expect(game.tableau[0]).toEqual([]);
-    expect(game.tableau[1]).toEqual([
-      createCard("7", "clubs"),
-      createCard("6", "hearts"),
-    ]);
+    expect(game.tableau[1]).toEqual([createCard("7", "clubs"), createCard("6", "hearts")]);
   });
 
   it("moves a counted run from one tableau pile to another", () => {
@@ -81,10 +69,7 @@ describe("moveTableauToTableau", () => {
 
     game.moveTableauToTableau(0, 1, 3);
 
-    expect(game.tableau[0]).toEqual([
-      createCard("10", "hearts", false),
-      createCard("9", "spades"),
-    ]);
+    expect(game.tableau[0]).toEqual([createCard("10", "hearts", false), createCard("9", "spades")]);
     expect(game.tableau[1]).toEqual([
       createCard("8", "diamonds"),
       createCard("7", "clubs"),
@@ -108,10 +93,7 @@ describe("moveTableauToTableau", () => {
 
     game.moveTableauToTableau(0, 1, 2);
 
-    expect(game.tableau[0]).toEqual([
-      createCard("10", "hearts", false),
-      createCard("8", "hearts"),
-    ]);
+    expect(game.tableau[0]).toEqual([createCard("10", "hearts", false), createCard("8", "hearts")]);
     expect(game.tableau[1]).toEqual([
       createCard("8", "diamonds"),
       createCard("7", "clubs"),
@@ -256,10 +238,7 @@ describe("moveTableauToTableau", () => {
     game.moveTableauToTableau(0, 1);
 
     expect(game.tableau[0]).toEqual([createCard("9", "clubs")]);
-    expect(game.tableau[1]).toEqual([
-      createCard("7", "clubs"),
-      createCard("6", "hearts"),
-    ]);
+    expect(game.tableau[1]).toEqual([createCard("7", "clubs"), createCard("6", "hearts")]);
   });
 
   it("does not flip the next source tableau card after an invalid move", () => {
@@ -280,8 +259,7 @@ describe("moveTableauToTableau", () => {
   it("preserves all 52 unique cards after a valid tableau-to-tableau move", () => {
     const cardToMove = createCard("K", "clubs");
     const remainingDeck = createOrderedDeck().filter(
-      (card) =>
-        card.rank !== cardToMove.rank || card.suit !== cardToMove.suit,
+      (card) => card.rank !== cardToMove.rank || card.suit !== cardToMove.suit,
     );
     const game = createGameWithState({
       stock: [...remainingDeck],

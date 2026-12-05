@@ -9,9 +9,7 @@ import type {
   Tableau,
 } from "../src/index.js";
 
-export const createSequenceRng = (
-  values: ReadonlyArray<number>,
-): (() => number) => {
+export const createSequenceRng = (values: ReadonlyArray<number>): (() => number) => {
   let index = 0;
 
   return () => {
@@ -32,10 +30,7 @@ export const createCard = (rank: Rank, suit: Suit, faceUp = true): Card => ({
   faceUp,
 });
 
-export const createFoundation = (
-  suit: Suit | null = null,
-  cards: Card[] = [],
-): Foundation => ({
+export const createFoundation = (suit: Suit | null = null, cards: Card[] = []): Foundation => ({
   suit,
   cards,
 });
@@ -48,11 +43,7 @@ export const createFoundations = (
   Object.entries(foundations).forEach(([foundationIndex, foundation]) => {
     const index = Number(foundationIndex);
 
-    if (
-      !Number.isInteger(index) ||
-      index < 0 ||
-      index >= foundationSet.length
-    ) {
+    if (!Number.isInteger(index) || index < 0 || index >= foundationSet.length) {
       throw new Error(`Invalid foundation index: ${foundationIndex}`);
     }
 
@@ -69,9 +60,7 @@ export const createFoundations = (
   return foundationSet;
 };
 
-export const createTableau = (
-  piles: Partial<Record<number, Card[]>>,
-): Tableau => {
+export const createTableau = (piles: Partial<Record<number, Card[]>>): Tableau => {
   const tableau = createEmptyTableau();
 
   Object.entries(piles).forEach(([pileIndex, cards]) => {
@@ -114,9 +103,7 @@ const createEmptyFoundations = (): Foundations => [
 
 const createEmptyTableau = (): Tableau => [[], [], [], [], [], [], []];
 
-const PrivateGameConstructor = Game as unknown as new (
-  state: GameState,
-) => Game;
+const PrivateGameConstructor = Game as unknown as new (state: GameState) => Game;
 
 const createGameFromState = (state: GameState): Game => {
   return new PrivateGameConstructor(state);

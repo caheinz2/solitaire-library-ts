@@ -104,7 +104,10 @@ const INDEX_LEFT = 2;
 // How far from a card's left edge its corner index (rank, gap, suit)
 // reaches, so the waste fan can be checked against it in tests.
 export const cornerIndexRight = (card: Card): number =>
-  INDEX_LEFT + (RANK_GLYPHS[card.rank][0]?.length ?? 5) + 1 + (SMALL_SUITS[card.suit][0]?.length ?? 5);
+  INDEX_LEFT +
+  (RANK_GLYPHS[card.rank][0]?.length ?? 5) +
+  1 +
+  (SMALL_SUITS[card.suit][0]?.length ?? 5);
 
 const suitColor = (suit: Suit): string =>
   suit === "hearts" || suit === "diamonds" ? PALETTE.red : PALETTE.black;
@@ -122,21 +125,13 @@ const drawBitmap = (
       const color = colors[pixel];
       if (color) {
         ctx.fillStyle = color;
-        ctx.fillRect(
-          x + columnIndex * scale,
-          y + rowIndex * scale,
-          scale,
-          scale,
-        );
+        ctx.fillRect(x + columnIndex * scale, y + rowIndex * scale, scale, scale);
       }
     });
   });
 };
 
-const createCanvas = (
-  w: number,
-  h: number,
-): [HTMLCanvasElement, CanvasRenderingContext2D] => {
+const createCanvas = (w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] => {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -148,11 +143,7 @@ const createCanvas = (
 };
 
 // Rounded pixel rectangle: 1px outline with the four corner pixels cut.
-const drawCardBody = (
-  ctx: CanvasRenderingContext2D,
-  fill: string,
-  shade: string,
-): void => {
+const drawCardBody = (ctx: CanvasRenderingContext2D, fill: string, shade: string): void => {
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(1, 0, CARD_W - 2, CARD_H);
   ctx.fillRect(0, 1, CARD_W, CARD_H - 2);
@@ -236,13 +227,9 @@ const buildSlot = (label: "O" | ""): HTMLCanvasElement => {
     ctx.fillRect(CARD_W - 1, y, 1, 1);
   }
   if (label === "O") {
-    drawBitmap(
-      ctx,
-      [".111.", "1...1", "1...1", "1.1.1", ".1111", "...1."],
-      10,
-      14,
-      { "1": PALETTE.slot },
-    );
+    drawBitmap(ctx, [".111.", "1...1", "1...1", "1.1.1", ".1111", "...1."], 10, 14, {
+      "1": PALETTE.slot,
+    });
   }
   return canvas;
 };

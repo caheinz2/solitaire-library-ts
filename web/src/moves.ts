@@ -1,9 +1,4 @@
-import type {
-  Card,
-  FoundationIndex,
-  Game,
-  TableauIndex,
-} from "@caheinz2/solitaire-core";
+import type { Card, FoundationIndex, Game, TableauIndex } from "@caheinz2/solitaire-core";
 import type { BoardView, CardLocation } from "./layout";
 
 export type GameActions = Pick<
@@ -28,18 +23,12 @@ const FOUNDATION_INDICES: ReadonlyArray<FoundationIndex> = [0, 1, 2, 3];
 const TABLEAU_INDICES: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
 
 // Which cards, if any, the player picks up by grabbing a card.
-export const sourceForLocation = (
-  location: CardLocation,
-  board: BoardView,
-): MoveSource | null => {
+export const sourceForLocation = (location: CardLocation, board: BoardView): MoveSource | null => {
   switch (location.kind) {
     case "waste":
-      return location.index === board.waste.length - 1
-        ? { kind: "waste" }
-        : null;
+      return location.index === board.waste.length - 1 ? { kind: "waste" } : null;
     case "foundation":
-      return location.index ===
-        board.foundations[location.foundationIndex].cards.length - 1
+      return location.index === board.foundations[location.foundationIndex].cards.length - 1
         ? { kind: "foundation", foundationIndex: location.foundationIndex }
         : null;
     case "tableau": {
@@ -57,20 +46,13 @@ export const sourceForLocation = (
   }
 };
 
-export const applyMove = (
-  game: GameActions,
-  source: MoveSource,
-  target: MoveTarget,
-): boolean => {
+export const applyMove = (game: GameActions, source: MoveSource, target: MoveTarget): boolean => {
   if (target.kind === "foundation") {
     if (source.kind === "waste") {
       return game.moveWasteToFoundation(target.foundationIndex);
     }
     if (source.kind === "tableau" && source.count === 1) {
-      return game.moveTableauToFoundation(
-        source.tableauIndex,
-        target.foundationIndex,
-      );
+      return game.moveTableauToFoundation(source.tableauIndex, target.foundationIndex);
     }
     return false;
   }
@@ -79,27 +61,17 @@ export const applyMove = (
     return game.moveWasteToTableau(target.tableauIndex);
   }
   if (source.kind === "foundation") {
-    return game.moveFoundationToTableau(
-      source.foundationIndex,
-      target.tableauIndex,
-    );
+    return game.moveFoundationToTableau(source.foundationIndex, target.tableauIndex);
   }
   if (source.tableauIndex === target.tableauIndex) {
     return false;
   }
-  return game.moveTableauToTableau(
-    source.tableauIndex,
-    target.tableauIndex,
-    source.count,
-  );
+  return game.moveTableauToTableau(source.tableauIndex, target.tableauIndex, source.count);
 };
 
 // Tap-to-play: foundations first, then tableau piles, preferring piles
 // that already hold cards so kings aren't shuffled between empty spots.
-export const smartTargets = (
-  source: MoveSource,
-  board: BoardView,
-): ReadonlyArray<MoveTarget> => {
+export const smartTargets = (source: MoveSource, board: BoardView): ReadonlyArray<MoveTarget> => {
   const foundationTargets: MoveTarget[] =
     source.kind === "foundation"
       ? []
@@ -108,27 +80,16 @@ export const smartTargets = (
           foundationIndex,
         }));
   const sourcePile = source.kind === "tableau" ? source.tableauIndex : -1;
-  const tableauTargets = TABLEAU_INDICES.filter(
-    (tableauIndex) => tableauIndex !== sourcePile,
-  )
-    .sort(
-      (a, b) =>
-        Number(board.tableau[a].length === 0) -
-        Number(board.tableau[b].length === 0),
-    )
+  const tableauTargets = TABLEAU_INDICES.filter((tableauIndex) => tableauIndex !== sourcePile)
+    .sort((a, b) => Number(board.tableau[a].length === 0) - Number(board.tableau[b].length === 0))
     .map((tableauIndex): MoveTarget => ({ kind: "tableau", tableauIndex }));
 
   // A king that already sits at the base of its pile has nowhere better to go.
-  if (
-    source.kind === "tableau" &&
-    board.tableau[source.tableauIndex].length === source.count
-  ) {
+  if (source.kind === "tableau" && board.tableau[source.tableauIndex].length === source.count) {
     return [
       ...foundationTargets,
       ...tableauTargets.filter(
-        (target) =>
-          target.kind === "tableau" &&
-          board.tableau[target.tableauIndex].length > 0,
+        (target) => target.kind === "tableau" && board.tableau[target.tableauIndex].length > 0,
       ),
     ];
   }
@@ -140,11 +101,22 @@ export const tryTargets = (
   game: GameActions,
   source: MoveSource,
   targets: ReadonlyArray<MoveTarget>,
-): MoveTarget | null =>
-  targets.find((target) => applyMove(game, source, target)) ?? null;
+): MoveTarget | null => targets.find((target) => applyMove(game, source, target)) ?? null;
 
 const RANK_ORDER: ReadonlyArray<Card["rank"]> = [
-  "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
+  "A",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "10",
+  "J",
+  "Q",
+  "K",
 ];
 
 // Auto-play: send one card that can go to a foundation there, lowest rank
@@ -163,9 +135,7 @@ export const autoFoundationStep = (
     candidates.push({
       rank: RANK_ORDER.indexOf(wasteTop.rank),
       play: () =>
-        FOUNDATION_INDICES.some((foundationIndex) =>
-          game.moveWasteToFoundation(foundationIndex),
-        ),
+        FOUNDATION_INDICES.some((foundationIndex) => game.moveWasteToFoundation(foundationIndex)),
     });
   }
   for (const tableauIndex of TABLEAU_INDICES) {

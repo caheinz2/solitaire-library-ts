@@ -8,20 +8,10 @@ import { moveFoundationCardToTableau } from "./moves/move-foundation-to-tableau.
 import type { Card } from "./types/cards.js";
 import type { Move } from "./types/moves.js";
 import type { GameState, TableauPile } from "./types/state.js";
-import {
-  isKing,
-  isNextHighestRank,
-  isOppositeColor,
-} from "./utils/card-ops.js";
-import {
-  areFoundationsComplete,
-  canMoveCardToFoundation,
-} from "./utils/foundation-ops.js";
+import { isKing, isNextHighestRank, isOppositeColor } from "./utils/card-ops.js";
+import { areFoundationsComplete, canMoveCardToFoundation } from "./utils/foundation-ops.js";
 import { copyStack, peekTopCard } from "./utils/stack-ops.js";
-import {
-  canMoveCardToTableau,
-  canMoveTableauRunToTableau,
-} from "./utils/tableau-ops.js";
+import { canMoveCardToTableau, canMoveTableauRunToTableau } from "./utils/tableau-ops.js";
 import { copyState, isStockAndWasteEmpty } from "./utils/state-ops.js";
 
 // How many cards at the top of a tableau pile are face up.
@@ -39,9 +29,7 @@ const buildsOn = (card: Card, target: Card): boolean =>
   isOppositeColor(card, target) && isNextHighestRank(card, target);
 
 const canGoToFoundation = (state: GameState, card: Card): boolean =>
-  state.foundations.some((foundation) =>
-    canMoveCardToFoundation(card, foundation),
-  );
+  state.foundations.some((foundation) => canMoveCardToFoundation(card, foundation));
 
 // Every legal move, in no particular order of preference.
 export const legalMoves = (state: GameState): Move[] => {
@@ -70,10 +58,7 @@ export const legalMoves = (state: GameState): Move[] => {
     const runLength = faceUpRunLength(pile);
     for (let count = 1; count <= runLength; count += 1) {
       for (const to of TABLEAU_INDICES) {
-        if (
-          to !== from &&
-          canMoveTableauRunToTableau(pile, state.tableau[to], count)
-        ) {
+        if (to !== from && canMoveTableauRunToTableau(pile, state.tableau[to], count)) {
           moves.push({ kind: "tableauToTableau", from, to, count });
         }
       }
@@ -141,8 +126,7 @@ type Tier = (typeof TIER)[keyof typeof TIER];
 // moves: a card just pulled down from a foundation is listed going straight
 // back up. Callers that act on the first move repeatedly should remember what
 // they pulled down (the web app does).
-export const usefulMoves = (state: GameState): Move[] =>
-  rankUsefulMoves(state, true);
+export const usefulMoves = (state: GameState): Move[] => rankUsefulMoves(state, true);
 
 const rankUsefulMoves = (state: GameState, allowPulls: boolean): Move[] => {
   if (areFoundationsComplete(state.foundations)) return [];
@@ -207,10 +191,7 @@ const rankUsefulMoves = (state: GameState, allowPulls: boolean): Move[] => {
         }
         break;
       case "wasteToTableau":
-        if (
-          state.tableau[move.tableauIndex].length > 0 ||
-          firstEmpty("waste>tableau")
-        ) {
+        if (state.tableau[move.tableauIndex].length > 0 || firstEmpty("waste>tableau")) {
           ranked.push({ move, tier: TIER.build });
         }
         break;

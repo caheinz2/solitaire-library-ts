@@ -12,10 +12,7 @@ const FOUNDATION_INDICES: ReadonlyArray<FoundationIndex> = [0, 1, 2, 3];
 
 const topCardExists = <T>(cards: ReadonlyArray<T>): boolean => cards.length > 0;
 
-const getSelection = (
-  cursor: BoardCursor,
-  board: BoardView,
-): Selection | null => {
+const getSelection = (cursor: BoardCursor, board: BoardView): Selection | null => {
   if (cursor.kind === "waste") {
     return topCardExists(board.waste) ? { kind: "waste" } : null;
   }
@@ -64,10 +61,7 @@ const moveSelectionToTarget = (
 
     if (selection.kind === "foundation") {
       return describeResult(
-        game.moveFoundationToTableau(
-          selection.foundationIndex,
-          cursor.tableauIndex,
-        ),
+        game.moveFoundationToTableau(selection.foundationIndex, cursor.tableauIndex),
         "Moved foundation to tableau.",
       );
     }
@@ -77,11 +71,7 @@ const moveSelectionToTarget = (
     }
 
     return describeResult(
-      game.moveTableauToTableau(
-        selection.tableauIndex,
-        cursor.tableauIndex,
-        selection.count,
-      ),
+      game.moveTableauToTableau(selection.tableauIndex, cursor.tableauIndex, selection.count),
       "Moved tableau cards.",
     );
   }
@@ -100,10 +90,7 @@ const moveSelectionToTarget = (
       }
 
       return describeResult(
-        game.moveTableauToFoundation(
-          selection.tableauIndex,
-          cursor.foundationIndex,
-        ),
+        game.moveTableauToFoundation(selection.tableauIndex, cursor.foundationIndex),
         "Moved tableau to foundation.",
       );
     }
@@ -113,10 +100,7 @@ const moveSelectionToTarget = (
 };
 
 // Sends a single card to whichever foundation accepts it.
-const sendToFoundation = (
-  source: Selection | null,
-  game: GameCommands,
-): string => {
+const sendToFoundation = (source: Selection | null, game: GameCommands): string => {
   if (!source || source.kind === "foundation") {
     return "Nothing to send to a foundation.";
   }
@@ -135,10 +119,7 @@ const sendToFoundation = (
 };
 
 // The card under the cursor, with tableau cursors pinned to the top card.
-const topCardSelection = (
-  cursor: BoardCursor,
-  board: BoardView,
-): Selection | null => {
+const topCardSelection = (cursor: BoardCursor, board: BoardView): Selection | null => {
   if (cursor.kind === "tableau") {
     const pile = board.tableau[cursor.tableauIndex];
 
@@ -150,11 +131,7 @@ const topCardSelection = (
   return getSelection(cursor, board);
 };
 
-const handleEnter = (
-  state: AppState,
-  board: BoardView,
-  game: GameCommands,
-): AppState => {
+const handleEnter = (state: AppState, board: BoardView, game: GameCommands): AppState => {
   if (state.cursor.kind === "stock" && !state.selection) {
     return handleDraw(state, game);
   }
@@ -184,17 +161,10 @@ const handleUndo = (state: AppState, game: GameCommands): AppState => ({
   status: game.undo() ? "Undid last move." : "Nothing to undo.",
 });
 
-const handleFoundation = (
-  state: AppState,
-  board: BoardView,
-  game: GameCommands,
-): AppState => ({
+const handleFoundation = (state: AppState, board: BoardView, game: GameCommands): AppState => ({
   ...state,
   selection: null,
-  status: sendToFoundation(
-    state.selection ?? topCardSelection(state.cursor, board),
-    game,
-  ),
+  status: sendToFoundation(state.selection ?? topCardSelection(state.cursor, board), game),
 });
 
 export const handleCommand = (

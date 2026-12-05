@@ -2,14 +2,13 @@ import type { MoveHandler } from "../types/moves.js";
 import type { FoundationIndex, TableauIndex } from "../types/state.js";
 import { removeTopCardFromFoundation } from "../utils/foundation-ops.js";
 import { peekTopCard } from "../utils/stack-ops.js";
-import {
-  addCardToTableau,
-  canMoveCardToTableau,
-} from "../utils/tableau-ops.js";
+import { addCardToTableau, canMoveCardToTableau } from "../utils/tableau-ops.js";
 
-export const moveFoundationCardToTableau: MoveHandler<
-  [FoundationIndex, TableauIndex]
-> = (state, foundationIndex, tableauIndex) => {
+export const moveFoundationCardToTableau: MoveHandler<[FoundationIndex, TableauIndex]> = (
+  state,
+  foundationIndex,
+  tableauIndex,
+) => {
   const sourceFoundation = state.foundations[foundationIndex];
   const cardToMove = peekTopCard(sourceFoundation.cards);
 

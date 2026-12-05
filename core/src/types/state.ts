@@ -1,4 +1,4 @@
-import type { Card, Suit } from './cards.js';
+import type { Card, Suit } from "./cards.js";
 
 export type Stack<T> = T[];
 
@@ -18,7 +18,7 @@ export type Tableau = [
   TableauPile,
   TableauPile,
   TableauPile,
-  TableauPile
+  TableauPile,
 ];
 
 export type FoundationIndex = 0 | 1 | 2 | 3;

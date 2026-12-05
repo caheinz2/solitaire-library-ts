@@ -24,10 +24,7 @@ export type Sprite = Readonly<{
 
 // Rows may be ragged in the source; they're padded with transparency so the
 // art stays easy to edit by hand.
-export const parseSprite = (
-  art: SpriteArt,
-  palette: Readonly<Record<string, string>>,
-): Sprite => {
+export const parseSprite = (art: SpriteArt, palette: Readonly<Record<string, string>>): Sprite => {
   const width = Math.max(...art.map((row) => row.length));
   return { width, height: art.length, rows: art.map((row) => row.padEnd(width, ".")), palette };
 };

@@ -10,10 +10,7 @@ export const assertConservedUniqueDeck = (game: Game): void => {
   expect(uniqueCardKeys.size).toBe(52);
 };
 
-export const assertAllCardsFaceDirection = (
-  cards: Card[],
-  direction: "up" | "down",
-): void => {
+export const assertAllCardsFaceDirection = (cards: Card[], direction: "up" | "down"): void => {
   const expectedFaceUp = direction === "up";
 
   cards.forEach((card) => {
@@ -21,10 +18,7 @@ export const assertAllCardsFaceDirection = (
   });
 };
 
-export const assertGameStateEquals = (
-  game: Game,
-  expectedState: GameState,
-): void => {
+export const assertGameStateEquals = (game: Game, expectedState: GameState): void => {
   expect(getStateSnapshot(game)).toEqual(expectedState);
 };
 
