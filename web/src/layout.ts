@@ -16,9 +16,11 @@ export const CARD_H = 35;
 const GAP = 2;
 const MARGIN = 3;
 export const HUD_H = 11;
-const TOP_Y = HUD_H + 4;
-const TABLEAU_Y = TOP_Y + CARD_H + 7;
+const BASE_TOP_Y = HUD_H + 4;
+const ROW_GAP = 7;
 export const BAR_H = 16;
+// The tableau stops this far above the bottom bar.
+const BAR_CLEARANCE = 3;
 
 export const SCREEN_W = MARGIN * 2 + CARD_W * 7 + GAP * 6;
 // Minimum logical height; taller screens (phones) get a taller board.
@@ -33,6 +35,15 @@ const FACE_UP_GROWTH_PER = 25;
 const FACE_DOWN_OFFSET = 4;
 const MIN_FACE_UP_OFFSET = 10;
 const MIN_FACE_DOWN_OFFSET = 2;
+// The longest column Klondike can build: six face-down cards under a full
+// King-to-Ace run.
+const LONGEST_FACE_DOWN = 6;
+const LONGEST_FACE_UP = 13;
+// Share of a tall board's extra height that goes above the cards instead of
+// below them. Without it a phone shows the cards in the top third with empty
+// backdrop below, far from the thumb (issue #39); with it the fresh deal
+// sits mid-screen and columns grow down towards the buttons.
+const CARD_DROP_SHARE = 0.6;
 // Just wider than a corner index (rank + suit), so the fan of three stays
 // clear of the first foundation at the tight column spacing.
 export const WASTE_FAN = 14;
@@ -87,6 +98,22 @@ const cardRect = (x: number, y: number): Rect => ({
   h: CARD_H,
 });
 
+// How far a tall board moves the cards down from the top bar. Capped so the
+// longest possible column still fits at the base spacing, so dropping the
+// cards never squeezes a pile that would otherwise fit.
+export const cardDrop = (screenH: number): number => {
+  const preferred = Math.floor(Math.max(0, screenH - SCREEN_H) * CARD_DROP_SHARE);
+  const longest =
+    LONGEST_FACE_DOWN * FACE_DOWN_OFFSET + (LONGEST_FACE_UP - 1) * FACE_UP_OFFSET + CARD_H;
+  const roomBelow = screenH - BAR_H - BAR_CLEARANCE - (BASE_TOP_Y + CARD_H + ROW_GAP) - longest;
+  return Math.max(0, Math.min(preferred, roomBelow));
+};
+
+const rowsY = (screenH: number): { top: number; tableau: number } => {
+  const top = BASE_TOP_Y + cardDrop(screenH);
+  return { top, tableau: top + CARD_H + ROW_GAP };
+};
+
 const preferredFaceUpOffset = (screenH: number): number =>
   Math.min(
     MAX_FACE_UP_OFFSET,
@@ -97,11 +124,12 @@ const preferredFaceUpOffset = (screenH: number): number =>
 const pileOffsets = (
   pile: ReadonlyArray<Card>,
   screenH: number,
+  tableauY: number,
 ): { down: number; up: number } => {
   const preferredUp = preferredFaceUpOffset(screenH);
   const downCount = pile.filter((card) => !card.faceUp).length;
   const upCount = Math.max(0, pile.length - downCount - 1);
-  const available = screenH - BAR_H - 3 - TABLEAU_Y - CARD_H;
+  const available = screenH - BAR_H - BAR_CLEARANCE - tableauY - CARD_H;
   const needed = downCount * FACE_DOWN_OFFSET + upCount * preferredUp;
 
   if (needed <= available || needed === 0) {
@@ -125,6 +153,7 @@ export const computeLayout = (
   screenH: number = SCREEN_H,
 ): Layout => {
   const cards: CardPlacement[] = [];
+  const { top: topY, tableau: tableauY } = rowsY(screenH);
   const stockX = columnX(0);
   const wasteX = columnX(1);
 
@@ -134,7 +163,7 @@ export const computeLayout = (
       id: cardId(card),
       card,
       x: stockX - lift,
-      y: TOP_Y - lift,
+      y: topY - lift,
       location: { kind: "stock", index },
     });
   });
@@ -146,7 +175,7 @@ export const computeLayout = (
       id: cardId(card),
       card,
       x: wasteX + Math.max(0, index - fanStart) * WASTE_FAN,
-      y: TOP_Y,
+      y: topY,
       location: { kind: "waste", index },
     });
   });
@@ -158,18 +187,18 @@ export const computeLayout = (
         id: cardId(card),
         card,
         x,
-        y: TOP_Y,
+        y: topY,
         location: { kind: "foundation", foundationIndex, index },
       });
     });
-    return cardRect(x, TOP_Y);
+    return cardRect(x, topY);
   });
 
   const tableau = TABLEAU_INDICES.map((tableauIndex) => {
     const x = columnX(tableauIndex);
     const pile = board.tableau[tableauIndex];
-    const offsets = pileOffsets(pile, screenH);
-    let y = TABLEAU_Y;
+    const offsets = pileOffsets(pile, screenH, tableauY);
+    let y = tableauY;
 
     pile.forEach((card, index) => {
       cards.push({
@@ -182,19 +211,19 @@ export const computeLayout = (
       y += card.faceUp ? offsets.up : offsets.down;
     });
 
-    const lastCardBottom = pile.length > 0 ? y - (pile.at(-1)?.faceUp ? offsets.up : offsets.down) + CARD_H : TABLEAU_Y + CARD_H;
+    const lastCardBottom = pile.length > 0 ? y - (pile.at(-1)?.faceUp ? offsets.up : offsets.down) + CARD_H : tableauY + CARD_H;
     return {
       x,
-      y: TABLEAU_Y,
+      y: tableauY,
       w: CARD_W,
-      h: Math.max(CARD_H, lastCardBottom - TABLEAU_Y),
+      h: Math.max(CARD_H, lastCardBottom - tableauY),
     };
   });
 
   return {
     cards,
-    stock: cardRect(stockX, TOP_Y),
-    waste: { x: wasteX, y: TOP_Y, w: CARD_W + WASTE_FAN * 2, h: CARD_H },
+    stock: cardRect(stockX, topY),
+    waste: { x: wasteX, y: topY, w: CARD_W + WASTE_FAN * 2, h: CARD_H },
     foundations,
     tableau,
   };

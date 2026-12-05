@@ -7,6 +7,7 @@ import {
   SCREEN_H,
   SCREEN_W,
   WASTE_FAN,
+  cardDrop,
   computeLayout,
   hitTestCard,
   overlapArea,
@@ -126,6 +127,44 @@ describe("computeLayout", () => {
 
     expect(cards.at(-1)!.y - cards.at(-2)!.y).toBe(11);
     expect(cards.at(-1)!.y + CARD_H).toBeLessThanOrEqual(screenH - 16);
+  });
+
+  it("keeps the cards right under the top bar on a landscape board", () => {
+    const layout = computeLayout(emptyBoard, SCREEN_H);
+
+    expect(cardDrop(SCREEN_H)).toBe(0);
+    expect(layout.stock.y).toBe(15);
+  });
+
+  it("moves the cards down a tall board, nearer the thumb", () => {
+    // A 390pt-wide iPhone's board, about 370 logical pixels tall.
+    const tall = computeLayout(emptyBoard, 370);
+    const short = computeLayout(emptyBoard, SCREEN_H);
+    const drop = tall.stock.y - short.stock.y;
+
+    expect(drop).toBeGreaterThan(0);
+    expect(tall.tableau[0]!.y - short.tableau[0]!.y).toBe(drop);
+    expect(tall.foundations[0]!.y).toBe(tall.stock.y);
+    // The fresh deal's top row starts below the top fifth of the board.
+    expect(tall.stock.y).toBeGreaterThan(370 / 5);
+  });
+
+  it("never drops the cards so far that the longest column needs squeezing", () => {
+    const pile: Card[] = [
+      ...Array.from({ length: 6 }, (): Card => ({ rank: "2", suit: "clubs", faceUp: false })),
+      ...(["K", "Q", "J", "10", "9", "8", "7", "6", "5", "4", "3", "2", "A"] as const).map(
+        (rank, index): Card => ({ rank, suit: index % 2 ? "hearts" : "spades", faceUp: true }),
+      ),
+    ];
+    for (let screenH = SCREEN_H; screenH <= MAX_SCREEN_H; screenH += 1) {
+      const cards = computeLayout({ ...emptyBoard, tableau: [pile, [], [], [], [], [], []] }, screenH).cards;
+      const lastCard = cards.at(-1)!;
+      expect(lastCard.y + CARD_H).toBeLessThanOrEqual(screenH - 16);
+      if (cardDrop(screenH) > 0) {
+        // Face-up spacing stays at least the base 11px.
+        expect(lastCard.y - cards.at(-2)!.y).toBeGreaterThanOrEqual(11);
+      }
+    }
   });
 
   it("hit-tests the topmost overlapping card", () => {
