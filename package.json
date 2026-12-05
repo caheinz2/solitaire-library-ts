@@ -18,6 +18,14 @@
     "test:cli": "npm --workspace @caheinz2/solitaire-cli run test",
     "build:web": "npm --workspace @caheinz2/solitaire-web run build",
     "web": "npm run build:core && npm --workspace @caheinz2/solitaire-web run dev",
-    "test:web": "npm --workspace @caheinz2/solitaire-web run test"
+    "test:web": "npm --workspace @caheinz2/solitaire-web run test",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
+    "typescript-eslint": "^8.74.0"
   }
 }

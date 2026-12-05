@@ -63,6 +63,7 @@ Use these names consistently:
 ## Workflow expectations
 - Before finishing a change, run:
   - `npm test`
+  - `npm run lint` (ESLint with typescript-eslint type-checked rules; `npm run lint:fix` applies safe fixes)
   - (when relevant) `npm run build`
 - Summarize what changed and why.
 - If assumptions are needed, state them explicitly.
