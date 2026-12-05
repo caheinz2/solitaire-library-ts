@@ -19,12 +19,7 @@ import {
 import type { BoardView, CardPlacement, Layout, Rect } from "./layout";
 import { hintHighlight, hintMoves, nextHintIndex, playMove } from "./hints";
 import type { HintHighlight, HintTarget } from "./hints";
-import {
-  autoFoundationStep,
-  smartTargets,
-  sourceForLocation,
-  tryTargets,
-} from "./moves";
+import { autoFoundationStep, smartTargets, sourceForLocation, tryTargets } from "./moves";
 import type { MoveSource, MoveTarget } from "./moves";
 import { PALETTE } from "./palette";
 import { isUpdateReady, registerServiceWorker } from "./pwa";
@@ -558,8 +553,7 @@ function animateDraw(previousWasteLength: number, recycled: boolean): void {
   const oldPositions = wastePositions(board.waste.slice(0, baseLength));
   const finalPositions = wastePositions(board.waste);
   const deckTop =
-    layout.cards.filter((placement) => placement.location.kind === "stock").at(-1) ??
-    layout.stock;
+    layout.cards.filter((placement) => placement.location.kind === "stock").at(-1) ?? layout.stock;
   // A short draw (the last 1-2 cards of the deck) leaves some old cards
   // showing, so the old fan slides left while the new cards are dealt.
   // A full draw covers the whole old fan, which then just stays put.
@@ -609,10 +603,7 @@ const currentWasteStep = (now: number): WasteStep | undefined => {
 
 // Where a card is heading right now: its layout slot, unless a draw is
 // still stepping the waste fan along.
-const targetOf = (
-  placement: CardPlacement,
-  now: number,
-): { x: number; y: number } => {
+const targetOf = (placement: CardPlacement, now: number): { x: number; y: number } => {
   if (placement.location.kind !== "waste") return placement;
   return currentWasteStep(now)?.positions.get(placement.id) ?? placement;
 };
@@ -672,9 +663,7 @@ const updateMotions = (now: number, dt: number): void => {
       motion.flipStartedAt = now;
       // Cards dealt during a draw flip quickly as they leave the deck.
       motion.flipMs =
-        placement.location.kind === "waste" && wasteSteps.length > 0
-          ? DRAW_FLIP_MS
-          : FLIP_MS;
+        placement.location.kind === "waste" && wasteSteps.length > 0 ? DRAW_FLIP_MS : FLIP_MS;
     }
     if (isDragged(placement.id)) {
       continue;
@@ -691,8 +680,7 @@ const updateMotions = (now: number, dt: number): void => {
   }
 };
 
-const isDragged = (id: string): boolean =>
-  drag !== null && drag.active && drag.ids.has(id);
+const isDragged = (id: string): boolean => drag !== null && drag.active && drag.ids.has(id);
 
 // Cards being dragged or still easing into place draw above settled cards,
 // except old waste cards tucking under a freshly dealt fan.
@@ -702,8 +690,7 @@ const isFloating = (placement: CardPlacement, now: number): boolean => {
     return false;
   }
   return (
-    isDragged(placement.id) ||
-    (!!motion && (motion.x !== placement.x || motion.y !== placement.y))
+    isDragged(placement.id) || (!!motion && (motion.x !== placement.x || motion.y !== placement.y))
   );
 };
 
@@ -796,7 +783,12 @@ const closeStats = (): void => {
 const barY = (): number => screenH - BAR_H + 3;
 
 const bottomButtons = (): Button[] => [
-  { id: "undo", label: "UNDO", rect: { x: 7, y: barY(), w: 25, h: 10 }, enabled: session.undoGroups.canUndo },
+  {
+    id: "undo",
+    label: "UNDO",
+    rect: { x: 7, y: barY(), w: 25, h: 10 },
+    enabled: session.undoGroups.canUndo,
+  },
   { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
   { id: "stats", label: "STATS", rect: { x: 61, y: barY(), w: 27, h: 10 }, enabled: true },
   {
@@ -806,13 +798,23 @@ const bottomButtons = (): Button[] => [
     enabled: session.finishedSeconds === null,
   },
   // Picture icon (no label) at the far right: switches the background.
-  { id: "background", label: "", rect: { x: SCREEN_W - 7 - 15, y: barY(), w: 15, h: 10 }, enabled: true },
+  {
+    id: "background",
+    label: "",
+    rect: { x: SCREEN_W - 7 - 15, y: barY(), w: 15, h: 10 },
+    enabled: true,
+  },
 ];
 
 // Panels keep a fixed width, sized for their text, centred on the board.
 const centredX = (w: number): number => Math.round((SCREEN_W - w) / 2);
 const PANEL_W = 139;
-const panel = (): Rect => ({ x: centredX(PANEL_W), y: Math.round(screenH / 2 - 50), w: PANEL_W, h: 81 });
+const panel = (): Rect => ({
+  x: centredX(PANEL_W),
+  y: Math.round(screenH / 2 - 50),
+  w: PANEL_W,
+  h: 81,
+});
 const againButton = (): Button => {
   const PANEL = panel();
   return {
@@ -825,14 +827,25 @@ const againButton = (): Button => {
 
 // Bar buttons are only 10px tall (about 18 CSS px on a phone), so taps count
 // anywhere in the bar's full height above or below them.
-const BAR_BUTTONS: ReadonlySet<Button["id"]> = new Set(["undo", "new", "stats", "hint", "background"]);
+const BAR_BUTTONS: ReadonlySet<Button["id"]> = new Set([
+  "undo",
+  "new",
+  "stats",
+  "hint",
+  "background",
+]);
 const hitRect = (button: Button): Rect =>
   BAR_BUTTONS.has(button.id)
     ? { x: button.rect.x - 1, y: screenH - BAR_H, w: button.rect.w + 2, h: BAR_H }
     : button.rect;
 
 // Two buttons side by side along the bottom of the centred panel.
-const panelButtonPair = (left: Button["id"], leftLabel: string, right: Button["id"], rightLabel: string): Button[] => {
+const panelButtonPair = (
+  left: Button["id"],
+  leftLabel: string,
+  right: Button["id"],
+  rightLabel: string,
+): Button[] => {
   const PANEL = panel();
   const w = 36;
   const gap = 6;
@@ -865,7 +878,12 @@ const stuckButtons = (): Button[] => {
   const y = PANEL.y + PANEL.h - 16;
   const center = Math.round(SCREEN_W / 2);
   return [
-    { id: "stuckUndo", label: "UNDO", rect: { x: center - 29, y, w: 25, h: 10 }, enabled: session.undoGroups.canUndo },
+    {
+      id: "stuckUndo",
+      label: "UNDO",
+      rect: { x: center - 29, y, w: 25, h: 10 },
+      enabled: session.undoGroups.canUndo,
+    },
     { id: "stuckNew", label: "NEW", rect: { x: center + 4, y, w: 25, h: 10 }, enabled: true },
   ];
 };
@@ -934,7 +952,12 @@ const dealDialogButtons = (): Button[] => {
       rect: { x: left, y, w: startW, h: 11 },
       enabled: parseDealNumber(dealInput.value) !== null,
     },
-    { id: "cancel", label: "CANCEL", rect: { x: left + startW + gap, y, w: cancelW, h: 11 }, enabled: true },
+    {
+      id: "cancel",
+      label: "CANCEL",
+      rect: { x: left + startW + gap, y, w: cancelW, h: 11 },
+      enabled: true,
+    },
   ];
 };
 
@@ -987,7 +1010,11 @@ function confirmDealDialog(): void {
 // A typed letter would replace the selected number and then be stripped,
 // leaving the field empty; ignore it instead. (Paste is cleaned up below.)
 dealInput.addEventListener("beforeinput", (event) => {
-  if (event.inputType === "insertText" && event.data !== null && !/[\d\uFF10-\uFF19]/.test(event.data)) {
+  if (
+    event.inputType === "insertText" &&
+    event.data !== null &&
+    !/[\d\uFF10-\uFF19]/.test(event.data)
+  ) {
     event.preventDefault();
   }
 });
@@ -1148,10 +1175,7 @@ canvas.addEventListener("pointermove", (event) => {
   const { x, y } = toLogical(event);
   drag.pointerX = x;
   drag.pointerY = y;
-  const moved = Math.hypot(
-    event.clientX - drag.startClientX,
-    event.clientY - drag.startClientY,
-  );
+  const moved = Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY);
   if (!drag.active && moved > DRAG_THRESHOLD_PX) {
     drag.active = true;
   }
@@ -1210,9 +1234,7 @@ const endDrag = (cancelled: boolean): void => {
   drag = null;
   if (!current || cancelled) return;
 
-  const targets = current.active
-    ? dropTargets(current)
-    : smartTargets(current.source, board);
+  const targets = current.active ? dropTargets(current) : smartTargets(current.source, board);
   const pulledDown =
     current.source.kind === "foundation"
       ? board.foundations[current.source.foundationIndex].cards.at(-1)
@@ -1328,19 +1350,23 @@ const hintTargetRect = (target: HintTarget): Rect => {
   };
   switch (target.kind) {
     case "waste":
-      return topOf((placement) => placement.location.kind === "waste") ??
-        cardRectAt(layout.waste.x, layout.waste.y);
+      return (
+        topOf((placement) => placement.location.kind === "waste") ??
+        cardRectAt(layout.waste.x, layout.waste.y)
+      );
     case "foundation": {
       const slot = layout.foundations[target.foundationIndex] ?? layout.stock;
       return cardRectAt(slot.x, slot.y);
     }
     case "tableau": {
       const slot = layout.tableau[target.tableauIndex] ?? layout.stock;
-      return topOf(
-        (placement) =>
-          placement.location.kind === "tableau" &&
-          placement.location.tableauIndex === target.tableauIndex,
-      ) ?? cardRectAt(slot.x, slot.y);
+      return (
+        topOf(
+          (placement) =>
+            placement.location.kind === "tableau" &&
+            placement.location.tableauIndex === target.tableauIndex,
+        ) ?? cardRectAt(slot.x, slot.y)
+      );
     }
   }
 };
@@ -1363,7 +1389,8 @@ const computeFrameHint = (now: number): FrameHint | null => {
   const dx = target.x + target.w / 2 - (source.x + source.w / 2);
   const dy = target.y + target.h / 2 - (source.y + source.h / 2);
   const length = Math.hypot(dx, dy) || 1;
-  const bump = age < HINT_NUDGE_MS ? Math.abs(Math.sin((Math.PI * age) / (HINT_NUDGE_MS / 2))) * 3 : 0;
+  const bump =
+    age < HINT_NUDGE_MS ? Math.abs(Math.sin((Math.PI * age) / (HINT_NUDGE_MS / 2))) * 3 : 0;
   return {
     highlight,
     source,
@@ -1418,13 +1445,7 @@ const drawCard = (placement: CardPlacement, now: number, floating: boolean): voi
     ctx.fillStyle = PALETTE.cardShade;
     ctx.fillRect(left - 1, y + 1, 1, CARD_H - 2);
   }
-  ctx.drawImage(
-    faceUp ? sprites.face(placement.card) : sprites.back,
-    left,
-    y,
-    width,
-    CARD_H,
-  );
+  ctx.drawImage(faceUp ? sprites.face(placement.card) : sprites.back, left, y, width, CARD_H);
 };
 
 const drawSlots = (): void => {
@@ -1560,9 +1581,22 @@ const drawPanel = (
   ctx.fillStyle = PALETTE.gold;
   ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, 1);
 
-  drawText(ctx, title, Math.round((SCREEN_W - textWidth(title, 2)) / 2), PANEL.y + 10 + bob, PALETTE.gold, 2);
+  drawText(
+    ctx,
+    title,
+    Math.round((SCREEN_W - textWidth(title, 2)) / 2),
+    PANEL.y + 10 + bob,
+    PALETTE.gold,
+    2,
+  );
   lines.forEach((line, index) => {
-    drawText(ctx, line, Math.round((SCREEN_W - textWidth(line)) / 2), PANEL.y + 30 + index * 9, PALETTE.text);
+    drawText(
+      ctx,
+      line,
+      Math.round((SCREEN_W - textWidth(line)) / 2),
+      PANEL.y + 30 + index * 9,
+      PALETTE.text,
+    );
   });
   buttons.forEach(drawButton);
 };
@@ -1573,11 +1607,16 @@ const bestScore = (): string => (stats.bestScore === null ? "--" : String(stats.
 
 const drawWinPanel = (now: number): void => {
   const seconds = session.finishedSeconds ?? 0;
-  drawPanel("YOU WIN!", Math.round(Math.sin(now / 300)), [
-    `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
-    `SCORE ${currentScore()}  BEST ${bestScore()}`,
-    `WINS ${stats.won}/${stats.played}  BEST TIME ${bestTime()}`,
-  ], [againButton()]);
+  drawPanel(
+    "YOU WIN!",
+    Math.round(Math.sin(now / 300)),
+    [
+      `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
+      `SCORE ${currentScore()}  BEST ${bestScore()}`,
+      `WINS ${stats.won}/${stats.played}  BEST TIME ${bestTime()}`,
+    ],
+    [againButton()],
+  );
 };
 
 const drawStatsPanel = (): void => {
@@ -1586,11 +1625,16 @@ const drawStatsPanel = (): void => {
     return;
   }
   const rate = winRate(stats);
-  drawPanel("STATS", 0, [
-    `PLAYED ${stats.played}  WON ${stats.won}`,
-    `WIN RATE ${rate === null ? "--" : `${rate}%`}  BEST TIME ${bestTime()}`,
-    `BEST SCORE ${bestScore()}`,
-  ], statsButtons());
+  drawPanel(
+    "STATS",
+    0,
+    [
+      `PLAYED ${stats.played}  WON ${stats.won}`,
+      `WIN RATE ${rate === null ? "--" : `${rate}%`}  BEST TIME ${bestTime()}`,
+      `BEST SCORE ${bestScore()}`,
+    ],
+    statsButtons(),
+  );
 };
 
 const drawDealDialog = (now: number): void => {

@@ -1,7 +1,12 @@
 import { RecordingGame } from "../src/recording-game";
 
 const snapshot = (game: RecordingGame) =>
-  JSON.stringify({ stock: game.stock, waste: game.waste, foundations: game.foundations, tableau: game.tableau });
+  JSON.stringify({
+    stock: game.stock,
+    waste: game.waste,
+    foundations: game.foundations,
+    tableau: game.tableau,
+  });
 
 describe("RecordingGame", () => {
   it("logs only moves that were applied", () => {
@@ -49,7 +54,8 @@ describe("RecordingGame replay with every kind of move", () => {
       const moved =
         ([0, 1, 2, 3] as const).some((f) => game.moveWasteToFoundation(f)) ||
         ([0, 1, 2, 3, 4, 5, 6] as const).some((t) =>
-          ([0, 1, 2, 3] as const).some((f) => game.moveTableauToFoundation(t, f))) ||
+          ([0, 1, 2, 3] as const).some((f) => game.moveTableauToFoundation(t, f)),
+        ) ||
         ([0, 1, 2, 3, 4, 5, 6] as const).some((t) => game.moveWasteToTableau(t));
       if (!moved) game.draw();
     }

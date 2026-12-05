@@ -93,12 +93,7 @@ export class SolitaireCliApp {
   }
 
   private applyCommand(command: Command): void {
-    const nextState = handleCommand(
-      command,
-      this.state,
-      this.boardView,
-      this.game,
-    );
+    const nextState = handleCommand(command, this.state, this.boardView, this.game);
 
     this.state = {
       ...nextState,
@@ -127,9 +122,7 @@ export class SolitaireCliApp {
       selection: this.state.selection,
       color: this.options.color ?? false,
     });
-    const status = this.game.isWon
-      ? "You won! Press n for a new game."
-      : this.state.status;
+    const status = this.game.isWon ? "You won! Press n for a new game." : this.state.status;
     const footer = status ? `\n\n${status}\n${HELP}` : `\n\n\n${HELP}`;
 
     this.sink.render(`${board}${footer}`);

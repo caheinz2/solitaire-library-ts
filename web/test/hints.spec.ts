@@ -3,7 +3,11 @@ import type { Card, Move } from "@caheinz2/solitaire-core";
 import { hintHighlight, hintMoves, nextHintIndex, playMove } from "../src/hints";
 import type { BoardView } from "../src/layout";
 
-const card = (rank: Card["rank"], suit: Card["suit"], faceUp = true): Card => ({ rank, suit, faceUp });
+const card = (rank: Card["rank"], suit: Card["suit"], faceUp = true): Card => ({
+  rank,
+  suit,
+  faceUp,
+});
 
 const board: BoardView = {
   stock: [card("2", "clubs", false), card("3", "clubs", false)],
@@ -34,7 +38,10 @@ describe("hintMoves", () => {
   });
 
   it("keeps foundation moves for other cards", () => {
-    expect(hintMoves([upFromTableau, draw], board, new Set(["7-spades"]))).toEqual([upFromTableau, draw]);
+    expect(hintMoves([upFromTableau, draw], board, new Set(["7-spades"]))).toEqual([
+      upFromTableau,
+      draw,
+    ]);
   });
 
   it("keeps the full list rather than offering nothing", () => {
@@ -72,9 +79,10 @@ describe("hintHighlight", () => {
   });
 
   it("points a foundation card down at a tableau pile", () => {
-    expect(hintHighlight({ kind: "foundationToTableau", foundationIndex: 0, tableauIndex: 1 }, board).sourceIds).toEqual([
-      "2-hearts",
-    ]);
+    expect(
+      hintHighlight({ kind: "foundationToTableau", foundationIndex: 0, tableauIndex: 1 }, board)
+        .sourceIds,
+    ).toEqual(["2-hearts"]);
   });
 });
 

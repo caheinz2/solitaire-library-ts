@@ -51,7 +51,13 @@ function motif() {
   // Ace of hearts in front, with the shaded right/bottom edge of the game's cards.
   card(11, 5, 18, 26, (x, y, w, h) => (x === w - 2 || y === h - 2 ? C.shade : C.face));
   bitmap(13, 7, [".1.", "1.1", "111", "1.1", "1.1"], C.red);
-  bitmap(13, 14, [".11.11.", "1111111", "1111111", "1111111", ".11111.", "..111..", "...1..."], C.red, 2);
+  bitmap(
+    13,
+    14,
+    [".11.11.", "1111111", "1111111", "1111111", ".11111.", "..111..", "...1..."],
+    C.red,
+    2,
+  );
   return px;
 }
 

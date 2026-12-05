@@ -1,5 +1,5 @@
-import type { Card } from './types/cards.js';
-import { RANKS, SUITS } from './game-constants.js';
+import type { Card } from "./types/cards.js";
+import { RANKS, SUITS } from "./game-constants.js";
 
 export const createOrderedDeck = (): ReadonlyArray<Card> => {
   const deck: Card[] = [];
@@ -13,10 +13,7 @@ export const createOrderedDeck = (): ReadonlyArray<Card> => {
   return deck;
 };
 
-export const shuffleDeck = (
-  deck: ReadonlyArray<Card>,
-  rng: () => number,
-): ReadonlyArray<Card> => {
+export const shuffleDeck = (deck: ReadonlyArray<Card>, rng: () => number): ReadonlyArray<Card> => {
   const shuffled = [...deck];
 
   for (let i = shuffled.length - 1; i > 0; i -= 1) {

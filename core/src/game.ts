@@ -19,12 +19,7 @@ import { moveWasteCardToTableau } from "./moves/move-waste-to-tableau.js";
 import { isStuck, usefulMoves } from "./useful-moves.js";
 import { areFoundationsComplete } from "./utils/foundation-ops.js";
 import { copyStack } from "./utils/stack-ops.js";
-import {
-  areStatesEqual,
-  copyFoundations,
-  copyState,
-  copyTableau,
-} from "./utils/state-ops.js";
+import { areStatesEqual, copyFoundations, copyState, copyTableau } from "./utils/state-ops.js";
 
 export type CreateGameOptions = Readonly<{
   rng?: () => number;
@@ -121,16 +116,12 @@ export class Game {
 
   // Moves the top waste card to a tableau pile.
   public moveWasteToTableau(tableauIndex: TableauIndex): boolean {
-    return this.applyMove((state) =>
-      moveWasteCardToTableau(state, tableauIndex),
-    );
+    return this.applyMove((state) => moveWasteCardToTableau(state, tableauIndex));
   }
 
   // Moves the top waste card to a foundation pile.
   public moveWasteToFoundation(foundationIndex: FoundationIndex): boolean {
-    return this.applyMove((state) =>
-      moveWasteCardToFoundation(state, foundationIndex),
-    );
+    return this.applyMove((state) => moveWasteCardToFoundation(state, foundationIndex));
   }
 
   // Moves the top foundation card to a tableau pile.
@@ -144,14 +135,8 @@ export class Game {
   }
 
   // Moves the top `count` face-up cards from one tableau pile to another.
-  public moveTableauToTableau(
-    from: TableauIndex,
-    to: TableauIndex,
-    count = 1,
-  ): boolean {
-    return this.applyMove((state) =>
-      moveTableauCardsToTableau(state, from, to, count),
-    );
+  public moveTableauToTableau(from: TableauIndex, to: TableauIndex, count = 1): boolean {
+    return this.applyMove((state) => moveTableauCardsToTableau(state, from, to, count));
   }
 
   // Moves the top card from a tableau pile to a foundation pile.

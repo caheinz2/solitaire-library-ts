@@ -22,9 +22,9 @@ describe("moveCursor", () => {
       kind: "foundation",
       foundationIndex: 0,
     });
-    expect(
-      moveCursor({ kind: "foundation", foundationIndex: 0 }, "left", emptyBoard),
-    ).toEqual({ kind: "waste" });
+    expect(moveCursor({ kind: "foundation", foundationIndex: 0 }, "left", emptyBoard)).toEqual({
+      kind: "waste",
+    });
   });
 
   it("moves horizontally across tableau piles", () => {
@@ -65,29 +65,21 @@ describe("moveCursor", () => {
       ],
     };
 
-    expect(
-      moveCursor(
-        { kind: "tableau", tableauIndex: 0, cardIndex: 3 },
-        "up",
-        board,
-      ),
-    ).toEqual({ kind: "tableau", tableauIndex: 0, cardIndex: 2 });
+    expect(moveCursor({ kind: "tableau", tableauIndex: 0, cardIndex: 3 }, "up", board)).toEqual({
+      kind: "tableau",
+      tableauIndex: 0,
+      cardIndex: 2,
+    });
 
-    expect(
-      moveCursor(
-        { kind: "tableau", tableauIndex: 0, cardIndex: 2 },
-        "up",
-        board,
-      ),
-    ).toEqual({ kind: "stock" });
+    expect(moveCursor({ kind: "tableau", tableauIndex: 0, cardIndex: 2 }, "up", board)).toEqual({
+      kind: "stock",
+    });
 
-    expect(
-      moveCursor(
-        { kind: "tableau", tableauIndex: 0, cardIndex: 2 },
-        "down",
-        board,
-      ),
-    ).toEqual({ kind: "tableau", tableauIndex: 0, cardIndex: 3 });
+    expect(moveCursor({ kind: "tableau", tableauIndex: 0, cardIndex: 2 }, "down", board)).toEqual({
+      kind: "tableau",
+      tableauIndex: 0,
+      cardIndex: 3,
+    });
   });
 
   it("lands on the top face-up card when moving down into tableau", () => {
@@ -131,17 +123,15 @@ describe("moveCursor", () => {
       ],
     };
 
-    expect(
-      normalizeCursor(
-        { kind: "tableau", tableauIndex: 0, cardIndex: 4 },
-        board,
-      ),
-    ).toEqual({ kind: "tableau", tableauIndex: 0, cardIndex: 1 });
-    expect(
-      normalizeCursor(
-        { kind: "tableau", tableauIndex: 1, cardIndex: 0 },
-        board,
-      ),
-    ).toEqual({ kind: "tableau", tableauIndex: 1, cardIndex: null });
+    expect(normalizeCursor({ kind: "tableau", tableauIndex: 0, cardIndex: 4 }, board)).toEqual({
+      kind: "tableau",
+      tableauIndex: 0,
+      cardIndex: 1,
+    });
+    expect(normalizeCursor({ kind: "tableau", tableauIndex: 1, cardIndex: 0 }, board)).toEqual({
+      kind: "tableau",
+      tableauIndex: 1,
+      cardIndex: null,
+    });
   });
 });

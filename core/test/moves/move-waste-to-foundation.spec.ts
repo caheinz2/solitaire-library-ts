@@ -1,8 +1,5 @@
 import { Game } from "../../src/index.js";
-import {
-  assertConservedUniqueDeck,
-  assertGameStateEquals,
-} from "../test-assertions.js";
+import { assertConservedUniqueDeck, assertGameStateEquals } from "../test-assertions.js";
 import {
   createCard,
   createFoundation,
@@ -10,9 +7,7 @@ import {
   createGameWithNoState,
   createGameWithState,
 } from "../test-setup.js";
-import {
-  getStateSnapshot,
-} from "../test-selectors.js";
+import { getStateSnapshot } from "../test-selectors.js";
 
 describe("moveWasteToFoundation", () => {
   it("moves an ace from waste to an empty foundation", () => {
@@ -23,9 +18,7 @@ describe("moveWasteToFoundation", () => {
     game.moveWasteToFoundation(0);
 
     expect(game.waste).toEqual([]);
-    expect(game.foundations[0]).toEqual(
-      createFoundation("clubs", [createCard("A", "clubs")]),
-    );
+    expect(game.foundations[0]).toEqual(createFoundation("clubs", [createCard("A", "clubs")]));
   });
 
   it("moves the next same-suit rank from waste to foundation", () => {
@@ -40,10 +33,7 @@ describe("moveWasteToFoundation", () => {
 
     expect(game.waste).toEqual([]);
     expect(game.foundations[0]).toEqual(
-      createFoundation("clubs", [
-        createCard("A", "clubs"),
-        createCard("2", "clubs"),
-      ]),
+      createFoundation("clubs", [createCard("A", "clubs"), createCard("2", "clubs")]),
     );
   });
 

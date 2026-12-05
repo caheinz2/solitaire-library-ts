@@ -3,10 +3,7 @@ import type { TableauPile } from "../types/state.js";
 import { isKing, isNextHighestRank, isOppositeColor } from "./card-ops.js";
 import { addCardToTop, peekTopCard } from "./stack-ops.js";
 
-export const canMoveCardToTableau = (
-  card: Card,
-  tableauPile: TableauPile,
-): boolean => {
+export const canMoveCardToTableau = (card: Card, tableauPile: TableauPile): boolean => {
   const topTableauCard = peekTopCard(tableauPile);
 
   if (!topTableauCard) {
@@ -17,10 +14,7 @@ export const canMoveCardToTableau = (
     return false;
   }
 
-  return (
-    isOppositeColor(card, topTableauCard) &&
-    isNextHighestRank(card, topTableauCard)
-  );
+  return isOppositeColor(card, topTableauCard) && isNextHighestRank(card, topTableauCard);
 };
 
 export const canMoveTableauRunToTableau = (
@@ -34,31 +28,19 @@ export const canMoveTableauRunToTableau = (
 
   const firstMovingCard = sourcePile[sourcePile.length - count];
 
-  return (
-    !!firstMovingCard?.faceUp &&
-    canMoveCardToTableau(firstMovingCard, targetPile)
-  );
+  return !!firstMovingCard?.faceUp && canMoveCardToTableau(firstMovingCard, targetPile);
 };
 
-export const addCardToTableau = (
-  tableauPile: TableauPile,
-  card: Card,
-): void => {
+export const addCardToTableau = (tableauPile: TableauPile, card: Card): void => {
   card.faceUp = true;
   addCardToTop(tableauPile, card);
 };
 
-export const addCardsToTableau = (
-  tableauPile: TableauPile,
-  cards: TableauPile,
-): void => {
+export const addCardsToTableau = (tableauPile: TableauPile, cards: TableauPile): void => {
   tableauPile.push(...cards);
 };
 
-export const removeTableauRun = (
-  tableauPile: TableauPile,
-  count: number,
-): TableauPile => {
+export const removeTableauRun = (tableauPile: TableauPile, count: number): TableauPile => {
   return tableauPile.splice(tableauPile.length - count);
 };
 
@@ -72,7 +54,5 @@ export const revealTopTableauCard = (tableauPile: TableauPile): void => {
   topCard.faceUp = true;
 };
 
-const isValidTableauRunCount = (
-  tableauPile: TableauPile,
-  count: number,
-): boolean => count >= 1 && tableauPile.length >= count;
+const isValidTableauRunCount = (tableauPile: TableauPile, count: number): boolean =>
+  count >= 1 && tableauPile.length >= count;

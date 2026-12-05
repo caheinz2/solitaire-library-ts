@@ -1,8 +1,5 @@
 import { createOrderedDeck } from "../../src/deck.js";
-import {
-  assertConservedUniqueDeck,
-  assertGameStateEquals,
-} from "../test-assertions.js";
+import { assertConservedUniqueDeck, assertGameStateEquals } from "../test-assertions.js";
 import {
   createCard,
   createFoundation,
@@ -38,10 +35,7 @@ describe("moveFoundationToTableau", () => {
     game.moveFoundationToTableau(0, 0);
 
     expect(game.foundations[0]).toEqual(createFoundation());
-    expect(game.tableau[0]).toEqual([
-      createCard("7", "clubs"),
-      createCard("6", "hearts"),
-    ]);
+    expect(game.tableau[0]).toEqual([createCard("7", "clubs"), createCard("6", "hearts")]);
   });
 
   it("does not move card when the foundation is empty", () => {
@@ -97,23 +91,15 @@ describe("moveFoundationToTableau", () => {
   it("moves only the top foundation card", () => {
     const game = createGameWithState({
       foundations: createFoundations({
-        0: createFoundation("hearts", [
-          createCard("5", "hearts"),
-          createCard("6", "hearts"),
-        ]),
+        0: createFoundation("hearts", [createCard("5", "hearts"), createCard("6", "hearts")]),
       }),
       tableau: createTableau({ 0: [createCard("7", "clubs")] }),
     });
 
     game.moveFoundationToTableau(0, 0);
 
-    expect(game.foundations[0]).toEqual(
-      createFoundation("hearts", [createCard("5", "hearts")]),
-    );
-    expect(game.tableau[0]).toEqual([
-      createCard("7", "clubs"),
-      createCard("6", "hearts"),
-    ]);
+    expect(game.foundations[0]).toEqual(createFoundation("hearts", [createCard("5", "hearts")]));
+    expect(game.tableau[0]).toEqual([createCard("7", "clubs"), createCard("6", "hearts")]);
   });
 
   it("clears the foundation suit when the last card is removed", () => {
@@ -131,10 +117,7 @@ describe("moveFoundationToTableau", () => {
   it("preserves the foundation suit when cards remain", () => {
     const game = createGameWithState({
       foundations: createFoundations({
-        0: createFoundation("hearts", [
-          createCard("5", "hearts"),
-          createCard("6", "hearts"),
-        ]),
+        0: createFoundation("hearts", [createCard("5", "hearts"), createCard("6", "hearts")]),
       }),
       tableau: createTableau({ 0: [createCard("7", "clubs")] }),
     });
@@ -147,10 +130,7 @@ describe("moveFoundationToTableau", () => {
   it("leaves the next foundation card face up after a successful move", () => {
     const game = createGameWithState({
       foundations: createFoundations({
-        0: createFoundation("hearts", [
-          createCard("5", "hearts"),
-          createCard("6", "hearts"),
-        ]),
+        0: createFoundation("hearts", [createCard("5", "hearts"), createCard("6", "hearts")]),
       }),
       tableau: createTableau({ 0: [createCard("7", "clubs")] }),
     });
@@ -163,8 +143,7 @@ describe("moveFoundationToTableau", () => {
   it("preserves all 52 unique cards after a valid foundation-to-tableau move", () => {
     const cardToMove = createCard("K", "clubs");
     const remainingDeck = createOrderedDeck().filter(
-      (card) =>
-        card.rank !== cardToMove.rank || card.suit !== cardToMove.suit,
+      (card) => card.rank !== cardToMove.rank || card.suit !== cardToMove.suit,
     );
     const game = createGameWithState({
       stock: [...remainingDeck],

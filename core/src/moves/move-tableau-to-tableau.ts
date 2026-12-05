@@ -7,9 +7,12 @@ import {
   revealTopTableauCard,
 } from "../utils/tableau-ops.js";
 
-export const moveTableauCardsToTableau: MoveHandler<
-  [TableauIndex, TableauIndex, number?]
-> = (state, from, to, count = 1) => {
+export const moveTableauCardsToTableau: MoveHandler<[TableauIndex, TableauIndex, number?]> = (
+  state,
+  from,
+  to,
+  count = 1,
+) => {
   if (from === to) {
     return state;
   }

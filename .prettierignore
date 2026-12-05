@@ -1,0 +1,10 @@
+# Build output and generated files.
+dist
+coverage
+package-lock.json
+# Static assets copied verbatim into the web build.
+web/public
+# Vendored agent skills, managed by the skills tool (skills-lock.json);
+# reformatting them would only churn on the next update.
+.agents
+skills-lock.json

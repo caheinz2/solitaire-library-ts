@@ -153,8 +153,9 @@ describe("cometAt", () => {
   it("shows exactly one short streak per period", () => {
     const stepMs = 10;
     for (let period = 0; period < 20; period += 1) {
-      const visible = Array.from({ length: COMET_PERIOD_MS / stepMs }, (_, step) =>
-        cometAt(period * COMET_PERIOD_MS + step * stepMs, 219, 400) !== null,
+      const visible = Array.from(
+        { length: COMET_PERIOD_MS / stepMs },
+        (_, step) => cometAt(period * COMET_PERIOD_MS + step * stepMs, 219, 400) !== null,
       );
       const first = visible.indexOf(true);
       const last = visible.lastIndexOf(true);

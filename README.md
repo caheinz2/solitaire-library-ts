@@ -19,12 +19,16 @@ lofi pixel-art web app built on top of it.
 - `npm run test:core` / `test:cli` / `test:web` - test a single workspace
 - `npm run lint` / `lint:fix` - ESLint (type-aware) over all workspaces; builds core first
 - `npm run typecheck` - type-check src and tests of every workspace (Jest doesn't); builds core first
+- `npm run format` / `format:check` - format the repo with Prettier, or only check it
 
-`npm install` sets up a pre-commit hook (husky) that runs `typecheck` and lints
-the staged files. Bypass it in an emergency with `git commit --no-verify`.
+`npm install` sets up a pre-commit hook (husky) that runs `typecheck`, lints
+the staged files and checks their formatting. Bypass it in an emergency with
+`git commit --no-verify`.
 
 ## Core API
 
+<!-- Hand-aligned comments; keep Prettier out. -->
+<!-- prettier-ignore -->
 ```ts
 import { Game } from "@caheinz2/solitaire-core";
 
@@ -44,16 +48,16 @@ game.stock; game.waste; game.foundations; game.tableau; // defensive copies
 
 `npm run cli`
 
-| Key | Action |
-| --- | --- |
-| Arrows / `hjkl` | move the cursor |
-| Enter | draw (on stock), select a card, or move the selection to the cursor |
-| Space / `d` | draw |
-| `f` | send the selected card (or the card under the cursor) to a foundation |
-| `u` | undo |
-| Esc | clear selection |
-| `n` | new game |
-| `q` | quit |
+| Key             | Action                                                                |
+| --------------- | --------------------------------------------------------------------- |
+| Arrows / `hjkl` | move the cursor                                                       |
+| Enter           | draw (on stock), select a card, or move the selection to the cursor   |
+| Space / `d`     | draw                                                                  |
+| `f`             | send the selected card (or the card under the cursor) to a foundation |
+| `u`             | undo                                                                  |
+| Esc             | clear selection                                                       |
+| `n`             | new game                                                              |
+| `q`             | quit                                                                  |
 
 ## Playing in the browser
 
@@ -99,7 +103,7 @@ The web app is a PWA: it has a manifest, home-screen icons and a service worker
 that caches the whole build, so once it is loaded it also plays with no
 connection.
 
-- Open the live site over **HTTPS** and use *Add to Home Screen* (iOS Safari:
+- Open the live site over **HTTPS** and use _Add to Home Screen_ (iOS Safari:
   Share menu; Android Chrome: menu / install prompt).
 - Open the installed app once while online before relying on it offline: iOS
   gives home-screen apps their own storage, separate from Safari's.

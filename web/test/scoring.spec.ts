@@ -41,24 +41,29 @@ describe("scoreMove", () => {
   });
 
   it("adds 5 for a tableau card turned face up", () => {
-    expect(points({ kind: "tableauToTableau", from: 0, to: 1, count: 1 }, board(3), board(2))).toBe(5);
+    expect(points({ kind: "tableauToTableau", from: 0, to: 1, count: 1 }, board(3), board(2))).toBe(
+      5,
+    );
     expect(points({ kind: "tableauToFoundation", from: 0, to: 0 }, board(3), board(2))).toBe(15);
   });
 
   it("charges 20 per recycle from the fourth pass on", () => {
-    const recycle = (from: MoveScore) => scoreMove(from, { kind: "draw" }, board(0, 0), board(0, 21));
+    const recycle = (from: MoveScore) =>
+      scoreMove(from, { kind: "draw" }, board(0, 0), board(0, 21));
     expect(recycle(score(100, 0))).toEqual(score(100, 1));
     expect(recycle(score(100, 1))).toEqual(score(100, 2));
     expect(recycle(score(100, 2))).toEqual(score(80, 3));
     expect(recycle(score(80, 3))).toEqual(score(60, 4));
     // An ordinary draw is not a recycle.
-    expect(scoreMove(score(100, 2), { kind: "draw" }, board(0, 3), board(0, 0))).toEqual(score(100, 2));
+    expect(scoreMove(score(100, 2), { kind: "draw" }, board(0, 3), board(0, 0))).toEqual(
+      score(100, 2),
+    );
   });
 
   it("never goes below zero", () => {
-    expect(scoreMove(score(10), { kind: "foundationToTableau", from: 0, to: 0 }, board(0), board(0))).toEqual(
-      score(0),
-    );
+    expect(
+      scoreMove(score(10), { kind: "foundationToTableau", from: 0, to: 0 }, board(0), board(0)),
+    ).toEqual(score(0));
   });
 });
 
@@ -87,7 +92,8 @@ describe("RecordingGame score", () => {
       const moved =
         ([0, 1, 2, 3] as const).some((f) => game.moveWasteToFoundation(f)) ||
         ([0, 1, 2, 3, 4, 5, 6] as const).some((t) =>
-          ([0, 1, 2, 3] as const).some((f) => game.moveTableauToFoundation(t, f))) ||
+          ([0, 1, 2, 3] as const).some((f) => game.moveTableauToFoundation(t, f)),
+        ) ||
         ([0, 1, 2, 3, 4, 5, 6] as const).some((t) => game.moveWasteToTableau(t));
       if (!moved) game.draw();
     }

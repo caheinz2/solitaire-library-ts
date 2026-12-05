@@ -28,14 +28,24 @@ const play = (game: Game, move: Move): boolean => {
   }
 };
 
-const down = (rank: Card["rank"], suit: Card["suit"]): Card =>
-  createCard(rank, suit, false);
+const down = (rank: Card["rank"], suit: Card["suit"]): Card => createCard(rank, suit, false);
 
-const stateOf = (game: Game): GameState =>
-  (game as unknown as { gameState: GameState }).gameState;
+const stateOf = (game: Game): GameState => (game as unknown as { gameState: GameState }).gameState;
 
 const RANKS: ReadonlyArray<Card["rank"]> = [
-  "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
+  "A",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "10",
+  "J",
+  "Q",
+  "K",
 ];
 const run = (suit: Card["suit"], through: Card["rank"]): Card[] =>
   RANKS.slice(0, RANKS.indexOf(through) + 1).map((rank) => createCard(rank, suit));
@@ -73,7 +83,7 @@ describe("legalMoves", () => {
 
   it("lists only moves the game accepts, across many deals", () => {
     for (let seed = 1; seed <= 20; seed += 1) {
-      const rng = createSequenceRng([seed / 21, (seed * 7) % 21 / 21, 0.37]);
+      const rng = createSequenceRng([seed / 21, ((seed * 7) % 21) / 21, 0.37]);
       const game = Game.create({ rng });
       for (let step = 0; step < 60; step += 1) {
         const state = stateOf(game);
@@ -158,7 +168,10 @@ describe("Game.usefulMoves", () => {
       }),
     });
     expect(game.usefulMoves()).toContainEqual<Move>({
-      kind: "tableauToTableau", from: 0, to: 1, count: 1,
+      kind: "tableauToTableau",
+      from: 0,
+      to: 1,
+      count: 1,
     });
   });
 
@@ -186,7 +199,12 @@ describe("Game.usefulMoves", () => {
       }),
       tableau: createTableau({
         0: [down("Q", "hearts"), createCard("6", "spades")],
-        1: [down("Q", "clubs"), createCard("6", "clubs"), createCard("5", "diamonds"), createCard("4", "clubs")],
+        1: [
+          down("Q", "clubs"),
+          createCard("6", "clubs"),
+          createCard("5", "diamonds"),
+          createCard("4", "clubs"),
+        ],
       }),
     });
 
@@ -251,7 +269,12 @@ describe("reachableWasteCards", () => {
 
     // K on the waste; draws show 6, 3 and 2; after the recycle, 7 and 4.
     expect(reachableWasteCards(state).map((card) => card.rank)).toEqual([
-      "K", "6", "3", "2", "7", "4",
+      "K",
+      "6",
+      "3",
+      "2",
+      "7",
+      "4",
     ]);
   });
 });
