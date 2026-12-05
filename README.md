@@ -19,9 +19,10 @@ lofi pixel-art web app built on top of it.
 - `npm run test:core` / `test:cli` / `test:web` - test a single workspace
 - `npm run lint` / `lint:fix` - ESLint (type-aware) over all workspaces; builds core first
 - `npm run typecheck` - type-check src and tests of every workspace (Jest doesn't); builds core first
+- `npm run format` / `format:check` - format the repo with Prettier, or only check it
 
-`npm install` sets up a pre-commit hook (husky) that runs `typecheck` and lints
-the staged files. Bypass it in an emergency with `git commit --no-verify`.
+`npm install` sets up a pre-commit hook (husky) that runs `typecheck`, lints
+the staged files and checks their formatting. Bypass it in an emergency with `git commit --no-verify`.
 
 ## Core API
 
