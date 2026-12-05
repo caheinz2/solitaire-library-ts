@@ -63,7 +63,7 @@ Use these names consistently:
 ## Workflow expectations
 - Before finishing a change, run:
   - `npm test`
-  - `npm run typecheck` (tests are not type-checked by Jest)
+  - `npm run typecheck` (tests are not type-checked by Jest; both scripts build core first, since cli/web resolve its types from `core/dist`)
   - `npm run lint` (ESLint with typescript-eslint type-checked rules; `npm run lint:fix` applies safe fixes)
   - (when relevant) `npm run build`
 - Summarize what changed and why.

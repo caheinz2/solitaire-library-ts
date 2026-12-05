@@ -17,6 +17,8 @@ lofi pixel-art web app built on top of it.
 - `npm run web` - build core and start the web dev server (`--host`, port 5173)
 - `npm run build:web` - static build of the web app into `web/dist/`
 - `npm run test:core` / `test:cli` / `test:web` - test a single workspace
+- `npm run lint` / `lint:fix` - ESLint (type-aware) over all workspaces; builds core first
+- `npm run typecheck` - type-check src and tests of every workspace (Jest doesn't); builds core first
 
 ## Core API
 

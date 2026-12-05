@@ -19,9 +19,9 @@
     "build:web": "npm --workspace @caheinz2/solitaire-web run build",
     "web": "npm run build:core && npm --workspace @caheinz2/solitaire-web run dev",
     "test:web": "npm --workspace @caheinz2/solitaire-web run test",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
-    "typecheck": "tsc -p core/tsconfig.test.json && tsc -p cli/tsconfig.test.json && tsc -p web/tsconfig.test.json"
+    "lint": "npm run build:core && eslint .",
+    "lint:fix": "npm run build:core && eslint . --fix",
+    "typecheck": "npm run build:core && tsc -p core/tsconfig.test.json && tsc -p cli/tsconfig.test.json && tsc -p web/tsconfig.test.json"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

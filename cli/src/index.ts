@@ -38,8 +38,8 @@ if (process.stdin.isTTY) {
   process.stdin.setRawMode(true);
 }
 
-// Node types keypress listeners as any; key is undefined for some raw input.
-process.stdin.on("keypress", (_input: string, key: Key | undefined) => {
+// Node types keypress listeners as any, so spell out what readline passes.
+process.stdin.on("keypress", (_input: string | undefined, key: Key | undefined) => {
   if (key?.ctrl && key.name === "c") {
     restoreTerminal();
     process.exit(0);
