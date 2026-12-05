@@ -13,8 +13,7 @@ const topRow: ReadonlyArray<BoardCursor> = [
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(Math.max(value, min), max);
 
-const toTableauIndex = (value: number): TableauIndex =>
-  clamp(value, 0, 6) as TableauIndex;
+const toTableauIndex = (value: number): TableauIndex => clamp(value, 0, 6) as TableauIndex;
 
 const topRowIndex = (cursor: BoardCursor): number => {
   if (cursor.kind === "stock") {
@@ -125,10 +124,5 @@ export const moveCursor = (
 
 // Re-anchors a cursor after the board changes, e.g. when the card it pointed
 // at moved away or a pile shrank.
-export const normalizeCursor = (
-  cursor: BoardCursor,
-  board: BoardView,
-): BoardCursor =>
-  cursor.kind === "tableau"
-    ? tableauCursor(board, cursor.tableauIndex, cursor.cardIndex)
-    : cursor;
+export const normalizeCursor = (cursor: BoardCursor, board: BoardView): BoardCursor =>
+  cursor.kind === "tableau" ? tableauCursor(board, cursor.tableauIndex, cursor.cardIndex) : cursor;

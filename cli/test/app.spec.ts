@@ -1,10 +1,6 @@
 import { jest } from "@jest/globals";
 import { SolitaireCliApp } from "../src/app.js";
-import type {
-  GameCommands,
-  PlayableGame,
-  RenderSink,
-} from "../src/types/index.js";
+import type { GameCommands, PlayableGame, RenderSink } from "../src/types/index.js";
 
 const createGame = (): jest.Mocked<GameCommands> & PlayableGame => ({
   draw: jest.fn(() => true),
@@ -71,9 +67,7 @@ describe("SolitaireCliApp", () => {
     app.handleKey("u");
 
     expect(game.undo).toHaveBeenCalledTimes(1);
-    expect(sink.render).toHaveBeenLastCalledWith(
-      expect.stringContaining("Undid last move."),
-    );
+    expect(sink.render).toHaveBeenLastCalledWith(expect.stringContaining("Undid last move."));
   });
 
   it("draws on space", () => {

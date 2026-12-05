@@ -1,8 +1,5 @@
 import { Game } from "../src/index.js";
-import {
-  assertAllCardsFaceDirection,
-  assertConservedUniqueDeck,
-} from "./test-assertions.js";
+import { assertAllCardsFaceDirection, assertConservedUniqueDeck } from "./test-assertions.js";
 import { getStateSnapshot } from "./test-selectors.js";
 import {
   createCard,
@@ -135,9 +132,7 @@ describe("Game.isWon", () => {
           index,
           createFoundation(
             suit,
-            ranks
-              .slice(0, suit === "spades" ? 12 : 13)
-              .map((rank) => createCard(rank, suit)),
+            ranks.slice(0, suit === "spades" ? 12 : 13).map((rank) => createCard(rank, suit)),
           ),
         ]),
       ),

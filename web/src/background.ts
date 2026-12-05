@@ -16,7 +16,16 @@ import {
   starfield,
 } from "./scenes";
 import type { Building, Rgb, SceneId } from "./scenes";
-import { GORILLA_HEART, GORILLA_WINK, PRIMATES, clearing, glintAt, heartAt, pixelsOf, winking } from "./primates";
+import {
+  GORILLA_HEART,
+  GORILLA_WINK,
+  PRIMATES,
+  clearing,
+  glintAt,
+  heartAt,
+  pixelsOf,
+  winking,
+} from "./primates";
 import type { PrimateId, Spot, Sprite } from "./primates";
 
 // A background is a static layer, built once per screen size, plus an
@@ -116,9 +125,7 @@ const newCanvas = (height: number): [HTMLCanvasElement, CanvasRenderingContext2D
 const buildFelt = (height: number): Background => {
   const [base, ctx] = newCanvas(height);
   if (ctx) {
-    const tones = [PALETTE.void, PALETTE.feltDark, PALETTE.felt, PALETTE.feltLight].map(
-      hexToRgb,
-    );
+    const tones = [PALETTE.void, PALETTE.feltDark, PALETTE.felt, PALETTE.feltLight].map(hexToRgb);
     const lampX = SCREEN_W * 0.18;
     const lampY = -height * 0.1;
     const reach = Math.hypot(SCREEN_W, height) * 0.95;
@@ -429,7 +436,12 @@ const drawSprite = (
       if (char === "." || !color) return;
       const neighbour = row[x + toward] ?? ".";
       const rim = char !== "o" && (neighbour === "o" || neighbour === ".");
-      pixel(ctx, left + x, top + y, rim ? rgbToCss(mixRgb(hexToRgb(color), FIRELIGHT, 0.4)) : color);
+      pixel(
+        ctx,
+        left + x,
+        top + y,
+        rim ? rgbToCss(mixRgb(hexToRgb(color), FIRELIGHT, 0.4)) : color,
+      );
     });
   });
 };
@@ -498,7 +510,12 @@ const buildMonkeys = (height: number): Background => {
     }
     const heart = heartAt(now, heartFrom.x, heartFrom.y);
     if (heart) {
-      heartShape(target, heart.x, heart.y, HEART[Math.min(2, Math.floor(heart.fade * 3))] ?? HEART[2]);
+      heartShape(
+        target,
+        heart.x,
+        heart.y,
+        HEART[Math.min(2, Math.floor(heart.fade * 3))] ?? HEART[2],
+      );
     }
   };
   return { base: fire.base, overlay, expiresAt: null };
@@ -536,7 +553,12 @@ const buildStars = (height: number): Background => {
       pixel(target, star.x, star.y, glow > -0.6 ? STAR_COLORS[2] : STAR_COLORS[1]);
       if (glow > 0.85) {
         // Brief four-point sparkle at the peak of the twinkle.
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
           pixel(target, star.x + dx, star.y + dy, STAR_COLORS[1]);
         }
       }

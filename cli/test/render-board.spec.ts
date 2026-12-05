@@ -67,15 +67,7 @@ describe("renderBoard", () => {
         { suit: null, cards: [] },
         { suit: null, cards: [] },
       ],
-      tableau: [
-        [{ rank: "K", suit: "hearts", faceUp: true }],
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-      ],
+      tableau: [[{ rank: "K", suit: "hearts", faceUp: true }], [], [], [], [], [], []],
     };
 
     const output = renderBoard(board, {
@@ -105,9 +97,7 @@ describe("renderBoard", () => {
       tableau: [[], [], [], [], [], [], []],
     };
 
-    expect(renderBoard(board, { cursor: { kind: "waste" } })).toContain(
-      "Waste: 3C 4C >5C< (4)",
-    );
+    expect(renderBoard(board, { cursor: { kind: "waste" } })).toContain("Waste: 3C 4C >5C< (4)");
   });
 
   it("shows a placeholder for an empty tableau pile under the cursor", () => {

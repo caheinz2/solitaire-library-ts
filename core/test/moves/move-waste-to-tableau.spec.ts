@@ -1,17 +1,12 @@
 import { createOrderedDeck } from "../../src/deck.js";
-import {
-  assertConservedUniqueDeck,
-  assertGameStateEquals,
-} from "../test-assertions.js";
+import { assertConservedUniqueDeck, assertGameStateEquals } from "../test-assertions.js";
 import {
   createCard,
   createGameWithNoState,
   createGameWithState,
   createTableau,
 } from "../test-setup.js";
-import {
-  getStateSnapshot,
-} from "../test-selectors.js";
+import { getStateSnapshot } from "../test-selectors.js";
 
 describe("moveWasteToTableau", () => {
   it("moves a king from waste to an empty tableau pile", () => {
@@ -34,10 +29,7 @@ describe("moveWasteToTableau", () => {
     game.moveWasteToTableau(0);
 
     expect(game.waste).toEqual([]);
-    expect(game.tableau[0]).toEqual([
-      createCard("7", "clubs"),
-      createCard("6", "hearts"),
-    ]);
+    expect(game.tableau[0]).toEqual([createCard("7", "clubs"), createCard("6", "hearts")]);
   });
 
   it("does not move a card when waste is empty", () => {
@@ -109,10 +101,7 @@ describe("moveWasteToTableau", () => {
     game.moveWasteToTableau(0);
 
     expect(game.waste).toEqual([createCard("A", "diamonds", true)]);
-    expect(game.tableau[0]).toEqual([
-      createCard("7", "clubs"),
-      createCard("6", "hearts"),
-    ]);
+    expect(game.tableau[0]).toEqual([createCard("7", "clubs"), createCard("6", "hearts")]);
   });
 
   it("flips the next waste card face up so it can be moved next", () => {
@@ -124,10 +113,7 @@ describe("moveWasteToTableau", () => {
     game.moveWasteToTableau(0);
 
     expect(game.waste).toEqual([createCard("5", "clubs")]);
-    expect(game.tableau[0]).toEqual([
-      createCard("7", "clubs"),
-      createCard("6", "hearts"),
-    ]);
+    expect(game.tableau[0]).toEqual([createCard("7", "clubs"), createCard("6", "hearts")]);
 
     game.moveWasteToTableau(0);
 
@@ -142,8 +128,7 @@ describe("moveWasteToTableau", () => {
   it("preserves all 52 unique cards after a valid waste-to-tableau move", () => {
     const cardToMove = createCard("K", "clubs", false);
     const remainingDeck = createOrderedDeck().filter(
-      (card) =>
-        card.rank !== cardToMove.rank || card.suit !== cardToMove.suit,
+      (card) => card.rank !== cardToMove.rank || card.suit !== cardToMove.suit,
     );
     const game = createGameWithState({
       stock: [...remainingDeck],

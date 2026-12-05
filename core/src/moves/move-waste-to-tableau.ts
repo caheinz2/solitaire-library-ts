@@ -1,18 +1,9 @@
 import type { MoveHandler } from "../types/moves.js";
 import type { TableauIndex } from "../types/state.js";
-import {
-  peekTopCard,
-  removeTopCardAndFlipNext,
-} from "../utils/stack-ops.js";
-import {
-  addCardToTableau,
-  canMoveCardToTableau,
-} from "../utils/tableau-ops.js";
+import { peekTopCard, removeTopCardAndFlipNext } from "../utils/stack-ops.js";
+import { addCardToTableau, canMoveCardToTableau } from "../utils/tableau-ops.js";
 
-export const moveWasteCardToTableau: MoveHandler<[TableauIndex]> = (
-  state,
-  tableauIndex,
-) => {
+export const moveWasteCardToTableau: MoveHandler<[TableauIndex]> = (state, tableauIndex) => {
   const cardToMove = peekTopCard(state.waste);
 
   if (!cardToMove?.faceUp) {

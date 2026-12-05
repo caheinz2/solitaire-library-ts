@@ -5,8 +5,7 @@ import { copyStack } from "./stack-ops.js";
 export const isStockAndWasteEmpty = (state: GameState): boolean =>
   state.stock.length === 0 && state.waste.length === 0;
 
-export const isStockEmpty = (state: GameState): boolean =>
-  state.stock.length === 0;
+export const isStockEmpty = (state: GameState): boolean => state.stock.length === 0;
 
 export const copyFoundations = (foundations: Foundations): Foundations => {
   const [first, second, third, fourth] = foundations;

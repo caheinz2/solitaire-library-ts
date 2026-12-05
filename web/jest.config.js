@@ -10,13 +10,13 @@ const config = {
       "ts-jest",
       {
         useESM: true,
-        tsconfig: "./tsconfig.test.json"
-      }
-    ]
+        tsconfig: "./tsconfig.test.json",
+      },
+    ],
   },
   moduleNameMapper: {
-    "^(\\.{1,2}/.*)\\.js$": "$1"
-  }
+    "^(\\.{1,2}/.*)\\.js$": "$1",
+  },
 };
 
 export default config;

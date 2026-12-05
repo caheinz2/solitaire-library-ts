@@ -1,41 +1,25 @@
 import type { Card } from "../types/cards.js";
 import type { Foundation, Foundations } from "../types/state.js";
 import { isAce, isNextHighestRank, isSameSuit } from "./card-ops.js";
-import {
-  addCardToTop,
-  copyStack,
-  peekTopCard,
-  removeTopCard,
-} from "./stack-ops.js";
+import { addCardToTop, copyStack, peekTopCard, removeTopCard } from "./stack-ops.js";
 
-export const canMoveCardToFoundation = (
-  card: Card,
-  foundation: Foundation,
-): boolean => {
+export const canMoveCardToFoundation = (card: Card, foundation: Foundation): boolean => {
   const topFoundationCard = peekTopCard(foundation.cards);
 
   if (!topFoundationCard) {
     return isAce(card);
   }
 
-  return (
-    isSameSuit(topFoundationCard, card) &&
-    isNextHighestRank(topFoundationCard, card)
-  );
+  return isSameSuit(topFoundationCard, card) && isNextHighestRank(topFoundationCard, card);
 };
 
-export const addCardToFoundation = (
-  foundation: Foundation,
-  card: Card,
-): void => {
+export const addCardToFoundation = (foundation: Foundation, card: Card): void => {
   card.faceUp = true;
   foundation.suit ??= card.suit;
   addCardToTop(foundation.cards, card);
 };
 
-export const removeTopCardFromFoundation = (
-  foundation: Foundation,
-): Card | undefined => {
+export const removeTopCardFromFoundation = (foundation: Foundation): Card | undefined => {
   const removedCard = removeTopCard(foundation.cards);
 
   if (foundation.cards.length === 0) {

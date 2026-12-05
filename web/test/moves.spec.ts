@@ -10,7 +10,11 @@ import {
 } from "../src/moves";
 import type { GameActions } from "../src/moves";
 
-const card = (rank: Card["rank"], suit: Card["suit"], faceUp = true): Card => ({ rank, suit, faceUp });
+const card = (rank: Card["rank"], suit: Card["suit"], faceUp = true): Card => ({
+  rank,
+  suit,
+  faceUp,
+});
 
 const emptyBoard: BoardView = {
   stock: [],
@@ -46,7 +50,15 @@ describe("sourceForLocation", () => {
   const board: BoardView = {
     ...emptyBoard,
     waste: [card("2", "clubs"), card("3", "clubs")],
-    tableau: [[card("9", "clubs", false), card("8", "hearts"), card("7", "spades")], [], [], [], [], [], []],
+    tableau: [
+      [card("9", "clubs", false), card("8", "hearts"), card("7", "spades")],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ],
   };
 
   it("only lets the top waste card be picked up", () => {
@@ -73,7 +85,11 @@ describe("applyMove", () => {
     const { game, calls } = recordingGame(() => true);
 
     expect(
-      applyMove(game, { kind: "tableau", tableauIndex: 0, count: 2 }, { kind: "foundation", foundationIndex: 0 }),
+      applyMove(
+        game,
+        { kind: "tableau", tableauIndex: 0, count: 2 },
+        { kind: "foundation", foundationIndex: 0 },
+      ),
     ).toBe(false);
     expect(calls).toEqual([]);
   });
@@ -81,7 +97,11 @@ describe("applyMove", () => {
   it("routes a tableau run to the matching core move", () => {
     const { game, calls } = recordingGame(() => true);
 
-    applyMove(game, { kind: "tableau", tableauIndex: 1, count: 3 }, { kind: "tableau", tableauIndex: 4 });
+    applyMove(
+      game,
+      { kind: "tableau", tableauIndex: 1, count: 3 },
+      { kind: "tableau", tableauIndex: 4 },
+    );
     expect(calls).toEqual(["moveTableauToTableau(1,4,3)"]);
   });
 });
@@ -117,7 +137,12 @@ describe("tryTargets with a real game", () => {
   it("applies the first legal target and reports it", () => {
     const game = Game.create({ rng: () => 0.5 });
     game.draw();
-    const board: BoardView = { stock: game.stock, waste: game.waste, foundations: game.foundations, tableau: game.tableau };
+    const board: BoardView = {
+      stock: game.stock,
+      waste: game.waste,
+      foundations: game.foundations,
+      tableau: game.tableau,
+    };
     const result = tryTargets(game, { kind: "waste" }, smartTargets({ kind: "waste" }, board));
 
     // Either it found a legal home, or nothing changed.
@@ -155,7 +180,15 @@ describe("autoFoundationStep", () => {
   it("tries every foundation, then the next candidate, and skips face-down tops", () => {
     const board: BoardView = {
       ...emptyBoard,
-      tableau: [[card("A", "clubs", false)], [card("5", "hearts")], [card("6", "clubs")], [], [], [], []],
+      tableau: [
+        [card("A", "clubs", false)],
+        [card("5", "hearts")],
+        [card("6", "clubs")],
+        [],
+        [],
+        [],
+        [],
+      ],
     };
     const { game, calls } = recordingGame((_name, args) => args[0] === 2 && args[1] === 3);
 

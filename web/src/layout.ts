@@ -91,8 +91,7 @@ export type Layout = Readonly<{
 
 export const cardId = (card: Card): string => `${card.rank}-${card.suit}`;
 
-const columnX = (column: number): number =>
-  MARGIN + column * (CARD_W + GAP);
+const columnX = (column: number): number => MARGIN + column * (CARD_W + GAP);
 
 const cardRect = (x: number, y: number): Rect => ({
   x,
@@ -152,10 +151,7 @@ const pileOffsets = (
   return { down, up: Math.min(preferredUp, up) };
 };
 
-export const computeLayout = (
-  board: BoardView,
-  screenH: number = SCREEN_H,
-): Layout => {
+export const computeLayout = (board: BoardView, screenH: number = SCREEN_H): Layout => {
   const cards: CardPlacement[] = [];
   const { top: topY, tableau: tableauY } = rowsY(screenH);
   const stockX = columnX(0);
@@ -215,7 +211,10 @@ export const computeLayout = (
       y += card.faceUp ? offsets.up : offsets.down;
     });
 
-    const lastCardBottom = pile.length > 0 ? y - (pile.at(-1)?.faceUp ? offsets.up : offsets.down) + CARD_H : tableauY + CARD_H;
+    const lastCardBottom =
+      pile.length > 0
+        ? y - (pile.at(-1)?.faceUp ? offsets.up : offsets.down) + CARD_H
+        : tableauY + CARD_H;
     return {
       x,
       y: tableauY,
@@ -243,11 +242,7 @@ export const overlapArea = (a: Rect, b: Rect): number => {
 };
 
 // Topmost card under a point, following draw order.
-export const hitTestCard = (
-  layout: Layout,
-  x: number,
-  y: number,
-): CardPlacement | undefined => {
+export const hitTestCard = (layout: Layout, x: number, y: number): CardPlacement | undefined => {
   for (let index = layout.cards.length - 1; index >= 0; index -= 1) {
     const placement = layout.cards[index];
     if (placement && pointInRect(cardRect(placement.x, placement.y), x, y)) {

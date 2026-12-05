@@ -18,8 +18,7 @@ export const recordGameStarted = (stats: Stats): Stats => ({
 export const recordWin = (stats: Stats, seconds: number, score: number): Stats => ({
   ...stats,
   won: stats.won + 1,
-  bestSeconds:
-    stats.bestSeconds === null ? seconds : Math.min(stats.bestSeconds, seconds),
+  bestSeconds: stats.bestSeconds === null ? seconds : Math.min(stats.bestSeconds, seconds),
   bestScore: stats.bestScore === null ? score : Math.max(stats.bestScore, score),
 });
 

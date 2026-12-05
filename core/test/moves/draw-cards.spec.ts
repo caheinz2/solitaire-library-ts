@@ -1,17 +1,7 @@
 import { Game } from "../../src/index.js";
-import {
-  assertAllCardsFaceDirection,
-  assertGameStateEquals,
-} from "../test-assertions.js";
-import {
-  createCard,
-  createGameWithNoState,
-  createGameWithState,
-} from "../test-setup.js";
-import {
-  getCardKey,
-  getStateSnapshot,
-} from "../test-selectors.js";
+import { assertAllCardsFaceDirection, assertGameStateEquals } from "../test-assertions.js";
+import { createCard, createGameWithNoState, createGameWithState } from "../test-setup.js";
+import { getCardKey, getStateSnapshot } from "../test-selectors.js";
 
 describe("drawCards", () => {
   it("draws 3 cards from stock to waste and flips drawn cards face up", () => {
@@ -100,11 +90,7 @@ describe("drawCards rollover", () => {
 
     game.draw();
 
-    expect(game.waste.map(getCardKey)).toEqual([
-      "clubs-5",
-      "clubs-6",
-      "clubs-7",
-    ]);
+    expect(game.waste.map(getCardKey)).toEqual(["clubs-5", "clubs-6", "clubs-7"]);
     expect(getCardKey(game.stock[0]!)).toBe("hearts-A");
     expect(game.moveWasteToFoundation(0)).toBe(false);
   });

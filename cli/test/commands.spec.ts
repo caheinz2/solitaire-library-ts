@@ -1,10 +1,6 @@
 import { jest } from "@jest/globals";
 import { handleCommand } from "../src/commands.js";
-import type {
-  AppState,
-  BoardView,
-  GameCommands,
-} from "../src/types/index.js";
+import type { AppState, BoardView, GameCommands } from "../src/types/index.js";
 
 const board: BoardView = {
   stockCount: 24,
@@ -181,9 +177,7 @@ describe("handleCommand", () => {
 
   it("sends the waste card to the first foundation that accepts it", () => {
     const game = createGame();
-    game.moveWasteToFoundation
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true);
+    game.moveWasteToFoundation.mockReturnValueOnce(false).mockReturnValueOnce(true);
 
     const nextState = handleCommand(
       "foundation",
@@ -229,8 +223,6 @@ describe("handleCommand", () => {
     );
 
     expect(game.moveTableauToFoundation).not.toHaveBeenCalled();
-    expect(nextState.status).toBe(
-      "Only one card at a time can go to a foundation.",
-    );
+    expect(nextState.status).toBe("Only one card at a time can go to a foundation.");
   });
 });

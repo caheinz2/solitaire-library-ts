@@ -1,8 +1,4 @@
-import type {
-  FoundationIndex,
-  Game,
-  TableauIndex,
-} from "@caheinz2/solitaire-core";
+import type { FoundationIndex, Game, TableauIndex } from "@caheinz2/solitaire-core";
 
 export type Direction = "up" | "down" | "left" | "right";
 
@@ -25,7 +21,4 @@ export type Selection =
   | Readonly<{ kind: "tableau"; tableauIndex: TableauIndex; count: number }>;
 
 export type PlayableGame = GameCommands &
-  Pick<
-    Game,
-    "isWon" | "canUndo" | "stock" | "waste" | "foundations" | "tableau"
-  >;
+  Pick<Game, "isWon" | "canUndo" | "stock" | "waste" | "foundations" | "tableau">;

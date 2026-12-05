@@ -3,6 +3,7 @@
 // tsconfig.test.json files are used because they cover both src and test.
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
+import eslintConfigPrettier from "eslint-config-prettier/flat";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
@@ -57,4 +58,6 @@ export default defineConfig(
     files: ["web/src/sw.js"],
     languageOptions: { globals: { ...globals.serviceworker, __PRECACHE__: "readonly" } },
   },
+  // Last, so it switches off every stylistic rule above that would fight Prettier.
+  eslintConfigPrettier,
 );
