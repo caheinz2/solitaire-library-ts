@@ -133,6 +133,7 @@ describe("computeLayout", () => {
     const layout = computeLayout(emptyBoard, SCREEN_H);
 
     expect(cardDrop(SCREEN_H)).toBe(0);
+    // Pinned to the landscape layout from before the drop existed.
     expect(layout.stock.y).toBe(15);
   });
 
@@ -145,8 +146,11 @@ describe("computeLayout", () => {
     expect(drop).toBeGreaterThan(0);
     expect(tall.tableau[0]!.y - short.tableau[0]!.y).toBe(drop);
     expect(tall.foundations[0]!.y).toBe(tall.stock.y);
-    // The fresh deal's top row starts below the top fifth of the board.
-    expect(tall.stock.y).toBeGreaterThan(370 / 5);
+    // The fresh deal (tallest column: six face-down cards under one face-up)
+    // is centred within a fifth of the board's height of the middle.
+    const dealTop = tall.stock.y;
+    const dealBottom = tall.tableau[0]!.y + 6 * 4 + CARD_H;
+    expect(Math.abs((dealTop + dealBottom) / 2 - 370 / 2)).toBeLessThan(370 / 5);
   });
 
   it("never drops the cards so far that the longest column needs squeezing", () => {
@@ -161,8 +165,13 @@ describe("computeLayout", () => {
       const lastCard = cards.at(-1)!;
       expect(lastCard.y + CARD_H).toBeLessThanOrEqual(screenH - 16);
       if (cardDrop(screenH) > 0) {
-        // Face-up spacing stays at least the base 11px.
-        expect(lastCard.y - cards.at(-2)!.y).toBeGreaterThanOrEqual(11);
+        // Above the bottom bar (16) and the 3px clearance the drop's cap
+        // allows for. (Undropped short boards can squeeze into the clearance.)
+        expect(lastCard.y + CARD_H).toBeLessThanOrEqual(screenH - 19);
+        // Every face-up gap stays at least the base 11px.
+        for (let index = 7; index < cards.length; index += 1) {
+          expect(cards[index]!.y - cards[index - 1]!.y).toBeGreaterThanOrEqual(11);
+        }
       }
     }
   });

@@ -99,8 +99,9 @@ const cardRect = (x: number, y: number): Rect => ({
 });
 
 // How far a tall board moves the cards down from the top bar. Capped so the
-// longest possible column still fits at the base spacing, so dropping the
-// cards never squeezes a pile that would otherwise fit.
+// longest possible column still fits at the base face-up spacing. Long runs
+// can lose some of a tall board's extra spacing to the drop; reach comes
+// first (issue #39).
 export const cardDrop = (screenH: number): number => {
   const preferred = Math.floor(Math.max(0, screenH - SCREEN_H) * CARD_DROP_SHARE);
   const longest =
