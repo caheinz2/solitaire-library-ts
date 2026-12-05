@@ -3,6 +3,7 @@ import { buildBackground } from "./background";
 import { MAX_FIELD_DIGITS, parseDealNumber, sanitizeDealInput } from "./deal-number";
 import {
   BAR_H,
+  BUFFER_SCALE,
   CARD_H,
   CARD_W,
   HUD_H,
@@ -29,7 +30,7 @@ import { PALETTE } from "./palette";
 import { isUpdateReady, registerServiceWorker } from "./pwa";
 import { SCENE_LABELS, nextScene, parseScene } from "./scenes";
 import type { SceneId } from "./scenes";
-import { drawText, textWidth } from "./pixel-font";
+import { GLYPH_ADVANCE, drawText, textWidth } from "./pixel-font";
 import { RecordingGame } from "./recording-game";
 import { randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
@@ -67,8 +68,16 @@ if (!canvas || !frame || !dealInputOrNull || !screenCtxOrNull || !ctxOrNull) {
 const dealInput: HTMLInputElement = dealInputOrNull;
 const screenCtx: CanvasRenderingContext2D = screenCtxOrNull;
 const ctx: CanvasRenderingContext2D = ctxOrNull;
-buffer.width = SCREEN_W;
-buffer.height = SCREEN_H;
+// The buffer has BUFFER_SCALE pixels per board pixel so text can be drawn in
+// half pixels; the transform lets everything else keep drawing in board
+// pixels. Resizing a canvas resets its transform, so this redoes it.
+const sizeBuffer = (height: number): void => {
+  buffer.width = SCREEN_W * BUFFER_SCALE;
+  buffer.height = height * BUFFER_SCALE;
+  ctx.setTransform(BUFFER_SCALE, 0, 0, BUFFER_SCALE, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+};
+sizeBuffer(SCREEN_H);
 
 const sprites = createSpriteSheet();
 let screenH = SCREEN_H;
@@ -121,7 +130,7 @@ const fitToWindow = (): void => {
   const nextH = Math.min(MAX_SCREEN_H, Math.max(SCREEN_H, aspectHeight));
   if (nextH !== screenH) {
     screenH = nextH;
-    buffer.height = screenH;
+    sizeBuffer(screenH);
     background = buildBackground(scene, screenH);
     relayout();
   }
@@ -887,17 +896,17 @@ const pressButton = (button: Button): void => {
 };
 
 // ---------------------------------------------------------------------------
-// Deal dialog: tap "DEAL n" in the top bar to type a deal number and start it.
+// Deal dialog: tap "#n" in the top bar to type a deal number and start it.
 
 let dealDialogOpen = false;
 let dealFieldShakeUntil = 0;
 
-// The tappable "DEAL n" label, padded out to the full height of the top bar
+// The tappable "#n" deal label, padded out to the full height of the top bar
 // so it is a reasonable target on a phone.
 const dealLabelRect = (): Rect => ({
   x: 0,
   y: 0,
-  w: 4 + textWidth(`DEAL ${session.seed}`) + 4,
+  w: 4 + textWidth(`#${session.seed}`) + 4,
   h: HUD_H,
 });
 
@@ -1422,18 +1431,26 @@ const drawSlots = (): void => {
   const stockLabel = board.stock.length === 0 && board.waste.length > 0 ? "O" : "empty";
   ctx.drawImage(sprites.slots[stockLabel], layout.stock.x, layout.stock.y);
   ctx.drawImage(sprites.slots.empty, layout.waste.x, layout.waste.y);
-  layout.foundations.forEach((rect) => ctx.drawImage(sprites.slots.A, rect.x, rect.y));
-  layout.tableau.forEach((rect) => ctx.drawImage(sprites.slots.K, rect.x, rect.y));
+  // The A and K labels are drawn here rather than baked into the sprites,
+  // because sprites are board resolution and text needs the buffer's.
+  const labelSlot = (rect: Rect, label: string): void => {
+    ctx.drawImage(sprites.slots.empty, rect.x, rect.y);
+    drawText(ctx, label, rect.x + 11, rect.y + 15, PALETTE.slotDim);
+  };
+  layout.foundations.forEach((rect) => labelSlot(rect, "A"));
+  layout.tableau.forEach((rect) => labelSlot(rect, "K"));
 };
 
 const drawHud = (now: number): void => {
   ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
   ctx.fillRect(0, 0, SCREEN_W, HUD_H);
-  const deal = `DEAL ${session.seed}`;
+  const deal = `#${session.seed}`;
   drawText(ctx, deal, 4, 3, PALETTE.textDim);
   // A dotted underline under the number hints that it can be tapped to edit.
   ctx.fillStyle = PALETTE.slot;
-  const numberX = 4 + textWidth("DEAL ");
+  // The number starts one glyph advance after the #. (The # is a wide glyph,
+  // so its measured width would put the dots on a half pixel.)
+  const numberX = 4 + GLYPH_ADVANCE;
   for (let x = numberX; x < 4 + textWidth(deal); x += 2) ctx.fillRect(x, 9, 1, 1);
   if (now < sceneLabelUntil) {
     // Just after a background switch, its name briefly replaces the counters.

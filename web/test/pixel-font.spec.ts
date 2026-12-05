@@ -1,25 +1,49 @@
-import { textWidth } from "../src/pixel-font";
+import { glyphTable, textWidth } from "../src/pixel-font";
+
+describe("glyphTable", () => {
+  const glyphs = Object.entries(glyphTable);
+
+  it("draws every glyph nine half-pixels tall with rows of equal width", () => {
+    for (const [, rows] of glyphs) {
+      expect(rows).toHaveLength(9);
+      expect(new Set(rows.map((row) => row.length)).size).toBe(1);
+    }
+  });
+
+  // Seven is the widest a glyph can be and still leave a gap before the next
+  // one, which starts eight half-pixels along.
+  it("keeps every glyph six or seven half-pixels wide", () => {
+    for (const [, rows] of glyphs) {
+      expect([6, 7]).toContain(rows[0]?.length);
+    }
+  });
+
+  // The point of the half-pixel font (issues #25, #46): letters with a middle
+  // stroke can be mirror images of themselves.
+  it("draws M, V, W and # symmetrically", () => {
+    for (const char of ["M", "V", "W", "#"]) {
+      for (const row of glyphTable[char] ?? []) {
+        expect(row).toBe([...row].reverse().join(""));
+      }
+    }
+  });
+});
 
 describe("textWidth", () => {
-  it("adds glyph widths plus one pixel between glyphs", () => {
+  it("advances four board pixels per glyph and measures the last glyph's ink", () => {
     expect(textWidth("")).toBe(0);
     expect(textWidth("A")).toBe(3);
     expect(textWidth("AB")).toBe(7);
+    expect(textWidth("MOVES")).toBe(19);
   });
 
-  it("counts M as five pixels and W as four", () => {
-    expect(textWidth("M")).toBe(5);
-    expect(textWidth("MOVES")).toBe(5 + 3 * 4 + 4);
-    expect(textWidth("W")).toBe(4);
-    expect(textWidth("new")).toBe(3 + 3 + 4 + 2);
+  it("counts a seven-wide last glyph's extra half pixel", () => {
+    expect(textWidth("W")).toBe(3.5);
+    expect(textWidth("new")).toBe(11.5);
   });
 
-  // A bit string whose length isn't a multiple of the glyph height would
-  // give a fractional width and draw sheared.
-  it("gives every glyph a whole-pixel width", () => {
-    for (const char of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 :#.!-/?+<>'%") {
-      expect(Number.isInteger(textWidth(char))).toBe(true);
-    }
+  it("falls back to the ? glyph for unknown characters", () => {
+    expect(textWidth("~")).toBe(textWidth("?"));
   });
 
   it("scales", () => {

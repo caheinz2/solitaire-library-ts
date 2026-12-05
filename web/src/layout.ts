@@ -26,6 +26,9 @@ export const SCREEN_W = MARGIN * 2 + CARD_W * 7 + GAP * 6;
 // Minimum logical height; taller screens (phones) get a taller board.
 export const SCREEN_H = 252;
 export const MAX_SCREEN_H = 480;
+// The render buffer has this many pixels per board pixel, so text can be
+// drawn in half pixels (pixel-font.ts) while the board art stays chunky.
+export const BUFFER_SCALE = 2;
 const FACE_UP_OFFSET = 11;
 // Taller boards spread face-up runs further apart, so the columns use the
 // height and each card is a bigger tap target.

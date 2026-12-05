@@ -1,7 +1,6 @@
 import type { Card, Rank, Suit } from "@caheinz2/solitaire-core";
 import { CARD_H, CARD_W } from "./layout";
 import { PALETTE } from "./palette";
-import { drawText } from "./pixel-font";
 
 type Bitmap = ReadonlyArray<string>;
 
@@ -221,8 +220,9 @@ const buildBack = (): HTMLCanvasElement => {
   return canvas;
 };
 
-// Dotted outline marking an empty pile, with an optional centered glyph.
-const buildSlot = (label: "A" | "K" | "O" | ""): HTMLCanvasElement => {
+// Dotted outline marking an empty pile, optionally with the recycle glyph.
+// Letter labels (A, K) are drawn by the caller at the buffer's resolution.
+const buildSlot = (label: "O" | ""): HTMLCanvasElement => {
   const [canvas, ctx] = createCanvas(CARD_W, CARD_H);
   ctx.fillStyle = PALETTE.slot;
   for (let x = 1; x < CARD_W - 1; x += 2) {
@@ -241,8 +241,6 @@ const buildSlot = (label: "A" | "K" | "O" | ""): HTMLCanvasElement => {
       14,
       { "1": PALETTE.slot },
     );
-  } else if (label) {
-    drawText(ctx, label, 11, 15, PALETTE.slotDim);
   }
   return canvas;
 };
@@ -250,7 +248,7 @@ const buildSlot = (label: "A" | "K" | "O" | ""): HTMLCanvasElement => {
 export type SpriteSheet = Readonly<{
   face: (card: Card) => HTMLCanvasElement;
   back: HTMLCanvasElement;
-  slots: Readonly<Record<"A" | "K" | "O" | "empty", HTMLCanvasElement>>;
+  slots: Readonly<Record<"O" | "empty", HTMLCanvasElement>>;
 }>;
 
 export const createSpriteSheet = (): SpriteSheet => {
@@ -267,8 +265,6 @@ export const createSpriteSheet = (): SpriteSheet => {
     },
     back: buildBack(),
     slots: {
-      A: buildSlot("A"),
-      K: buildSlot("K"),
       O: buildSlot("O"),
       empty: buildSlot(""),
     },
