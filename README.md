@@ -22,7 +22,8 @@ lofi pixel-art web app built on top of it.
 - `npm run format` / `format:check` - format the repo with Prettier, or only check it
 
 `npm install` sets up a pre-commit hook (husky) that runs `typecheck`, lints
-the staged files and checks their formatting. Bypass it in an emergency with `git commit --no-verify`.
+the staged files and checks their formatting. Bypass it in an emergency with
+`git commit --no-verify`.
 
 ## Core API
 

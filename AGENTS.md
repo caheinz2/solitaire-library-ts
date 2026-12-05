@@ -79,7 +79,8 @@ Use these names consistently:
   - `typecheck` and `lint` build core first, since cli/web resolve its types from `core/dist`
   - (when relevant) `npm run build`
 - A pre-commit hook (husky, installed by `npm install`) runs `typecheck`,
-  lints staged files and checks their formatting; fix failures rather than committing with `--no-verify`.
+  lints staged files and checks their formatting; fix failures rather than
+  committing with `--no-verify`.
 - Summarize what changed and why.
 - If assumptions are needed, state them explicitly.
 
