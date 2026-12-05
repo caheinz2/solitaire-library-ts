@@ -23,6 +23,13 @@ export const recordWin = (stats: Stats, seconds: number, score: number): Stats =
   bestScore: stats.bestScore === null ? score : Math.max(stats.bestScore, score),
 });
 
+// A deal counts as in progress once its first player move has counted it as
+// played (auto-play alone doesn't), until its win is recorded. Undoing a win
+// doesn't bring it back: the win stays recorded.
+export const countsAsInProgress = (
+  session: Readonly<{ startedAt: number | null; winRecorded: boolean }>,
+): boolean => session.startedAt !== null && !session.winRecorded;
+
 // Fresh stats after the player resets them. A deal that's in progress was
 // already counted as played, so it keeps that count: winning it afterwards
 // then reads 1/1 rather than 1 win out of 0 played.

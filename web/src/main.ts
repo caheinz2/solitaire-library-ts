@@ -41,6 +41,7 @@ import {
   formatTime,
   recordGameStarted,
   recordWin,
+  countsAsInProgress,
   resetStats,
   winRate,
 } from "./stats";
@@ -257,10 +258,8 @@ const updateStats = (next: Stats): void => {
   void store.saveStats(stats);
 };
 
-// A deal counts as in progress once its first move has counted it as played,
-// until its win is recorded.
 const resetAllStats = (): void => {
-  updateStats(resetStats(session.startedAt !== null && !session.winRecorded));
+  updateStats(resetStats(countsAsInProgress(session)));
   resetConfirming = false;
 };
 
@@ -835,20 +834,13 @@ const panelButtonPair = (left: Button["id"], leftLabel: string, right: Button["i
     { id: right, label: rightLabel, rect: { x: x + w + gap, y, w, h: 11 }, enabled: true },
   ];
 };
+// NO takes RESET's slot, so a double-tap on RESET lands on NO instead of
+// wiping the stats unread. (A double-tap on CLOSE is harmless: the panel has
+// already gone.)
 const statsButtons = (): Button[] =>
   resetConfirming
-    ? panelButtonPair("resetYes", "YES", "resetNo", "NO")
+    ? panelButtonPair("resetNo", "NO", "resetYes", "YES")
     : panelButtonPair("reset", "RESET", "close", "CLOSE");
-
-const closeButton = (): Button => {
-  const PANEL = panel();
-  return {
-    id: "close",
-    label: "CLOSE",
-    rect: { x: Math.round(SCREEN_W / 2 - 18), y: PANEL.y + PANEL.h - 18, w: 36, h: 11 },
-    enabled: true,
-  };
-};
 
 // A smaller panel than the win screen: being stuck isn't the end of the
 // world, and the board stays visible around it.
