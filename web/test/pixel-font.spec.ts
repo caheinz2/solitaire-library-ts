@@ -7,10 +7,19 @@ describe("textWidth", () => {
     expect(textWidth("AB")).toBe(7);
   });
 
-  it("counts the wide M and W glyphs as five pixels", () => {
+  it("counts M as five pixels and W as four", () => {
     expect(textWidth("M")).toBe(5);
     expect(textWidth("MOVES")).toBe(5 + 3 * 4 + 4);
-    expect(textWidth("new")).toBe(3 + 3 + 5 + 2);
+    expect(textWidth("W")).toBe(4);
+    expect(textWidth("new")).toBe(3 + 3 + 4 + 2);
+  });
+
+  // A bit string whose length isn't a multiple of the glyph height would
+  // give a fractional width and draw sheared.
+  it("gives every glyph a whole-pixel width", () => {
+    for (const char of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 :#.!-/?+<>'%") {
+      expect(Number.isInteger(textWidth(char))).toBe(true);
+    }
   });
 
   it("scales", () => {
