@@ -111,16 +111,23 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
       clearBottom: phone.h - TAB_TOOLBAR,
     }),
     readings: (phone) =>
-      reading(phone, { w: phone.w, h: phone.h - TAB_TOOLBAR }, insetsOf(phone.statusBar, 0), { standalone: false }),
+      reading(phone, { w: phone.w, h: phone.h - TAB_TOOLBAR }, insetsOf(phone.statusBar, 0), {
+        standalone: false,
+      }),
   },
   {
     name: "installed, below the status bar",
     mode: "ios-app-below-status-bar",
     truth: belowStatusBar,
     readings: (phone) =>
-      reading(phone, { w: phone.w, h: phone.h - phone.statusBar }, insetsOf(0, phone.homeIndicator), {
-        standalone: true,
-      }),
+      reading(
+        phone,
+        { w: phone.w, h: phone.h - phone.statusBar },
+        insetsOf(0, phone.homeIndicator),
+        {
+          standalone: true,
+        },
+      ),
   },
   {
     // A reading that includes the status bar, like 100lvh does in this mode.
@@ -128,9 +135,14 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
     mode: "ios-app-below-status-bar",
     truth: belowStatusBar,
     readings: (phone) => ({
-      ...reading(phone, { w: phone.w, h: phone.h - phone.statusBar }, insetsOf(0, phone.homeIndicator), {
-        standalone: true,
-      }),
+      ...reading(
+        phone,
+        { w: phone.w, h: phone.h - phone.statusBar },
+        insetsOf(0, phone.homeIndicator),
+        {
+          standalone: true,
+        },
+      ),
       innerH: phone.h,
     }),
   },
@@ -140,9 +152,14 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
     mode: "ios-app-below-status-bar",
     truth: belowStatusBar,
     readings: (phone) =>
-      reading(phone, { w: phone.w, h: phone.h - phone.statusBar }, insetsOf(0, phone.homeIndicator + 60), {
-        standalone: true,
-      }),
+      reading(
+        phone,
+        { w: phone.w, h: phone.h - phone.statusBar },
+        insetsOf(0, phone.homeIndicator + 60),
+        {
+          standalone: true,
+        },
+      ),
   },
   {
     name: "installed, under the status bar",
@@ -160,9 +177,14 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
     mode: "ios-app-under-status-bar",
     truth: (phone) => underStatusBar(phone, phone.h - phone.statusBar),
     readings: (phone) =>
-      reading(phone, { w: phone.w, h: phone.h - phone.statusBar }, insetsOf(phone.statusBar, phone.homeIndicator), {
-        standalone: true,
-      }),
+      reading(
+        phone,
+        { w: phone.w, h: phone.h - phone.statusBar },
+        insetsOf(phone.statusBar, phone.homeIndicator),
+        {
+          standalone: true,
+        },
+      ),
   },
   {
     // WebKit 301994 (iOS 26.1): drawn under the status bar, top inset 0.
@@ -170,7 +192,9 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
     mode: "ios-app-under-status-bar-no-inset",
     truth: (phone) => underStatusBar(phone),
     readings: (phone) =>
-      reading(phone, { w: phone.w, h: phone.h }, insetsOf(0, phone.homeIndicator), { standalone: true }),
+      reading(phone, { w: phone.w, h: phone.h }, insetsOf(0, phone.homeIndicator), {
+        standalone: true,
+      }),
   },
 ];
 
@@ -203,12 +227,15 @@ describe("fitting the board on iPhones", () => {
       expect(placed.hudBottom).toBeLessThan(placed.barTop);
     });
 
-    it.each(SCENARIOS)("$name: the button bar is above the home indicator and drawn", (scenario) => {
-      const placed = place(phone, scenario);
-      expect(placed.frameBottom).toBeLessThanOrEqual(placed.truth.clearBottom);
-      // Inside the part of the page iOS actually draws, too.
-      expect(placed.fit.frame.y + placed.fit.frame.h).toBeLessThanOrEqual(placed.truth.drawnH);
-    });
+    it.each(SCENARIOS)(
+      "$name: the button bar is above the home indicator and drawn",
+      (scenario) => {
+        const placed = place(phone, scenario);
+        expect(placed.frameBottom).toBeLessThanOrEqual(placed.truth.clearBottom);
+        // Inside the part of the page iOS actually draws, too.
+        expect(placed.fit.frame.y + placed.fit.frame.h).toBeLessThanOrEqual(placed.truth.drawnH);
+      },
+    );
 
     it.each(SCENARIOS)("$name: the board stays on the screen at full size", (scenario) => {
       const placed = place(phone, scenario);
@@ -234,19 +261,33 @@ describe("fitting the board on iPhones", () => {
     const phone = PHONES.find((candidate) => candidate.name === "iPhone 14")!;
     const placed = place(phone, SCENARIOS[1]!);
     // Status bar 0-47pt (strip 47-59pt), board from 94pt to 806pt, home indicator 810-844pt.
-    expect(placed.stage.box).toEqual({ x: 0, y: APP_BLUR_GAP, w: 390, h: 844 - 47 - APP_BLUR_GAP - 34 });
+    expect(placed.stage.box).toEqual({
+      x: 0,
+      y: APP_BLUR_GAP,
+      w: 390,
+      h: 844 - 47 - APP_BLUR_GAP - 34,
+    });
     expect(placed.fit.scale).toBe(2);
     expect(placed.frameTop).toBe(94);
     expect(placed.frameBottom).toBe(806);
   });
 
-  it.each(PHONES)("$name: puts the board in the same spot whether the app starts below the status bar or under it", (phone) => {
-    const below = place(phone, SCENARIOS.find((scenario) => scenario.name === "installed, below the status bar")!);
-    const under = place(phone, SCENARIOS.find((scenario) => scenario.name === "installed, under the status bar")!);
-    expect(below.frameTop).toBe(under.frameTop);
-    expect(below.fit.frame.w).toBe(under.fit.frame.w);
-    expect(below.fit.frame.h).toBe(under.fit.frame.h);
-  });
+  it.each(PHONES)(
+    "$name: puts the board in the same spot whether the app starts below the status bar or under it",
+    (phone) => {
+      const below = place(
+        phone,
+        SCENARIOS.find((scenario) => scenario.name === "installed, below the status bar")!,
+      );
+      const under = place(
+        phone,
+        SCENARIOS.find((scenario) => scenario.name === "installed, under the status bar")!,
+      );
+      expect(below.frameTop).toBe(under.frameTop);
+      expect(below.fit.frame.w).toBe(under.fit.frame.w);
+      expect(below.fit.frame.h).toBe(under.fit.frame.h);
+    },
+  );
 });
 
 describe("fitting the board elsewhere", () => {
@@ -275,7 +316,10 @@ describe("fitting the board elsewhere", () => {
       insetsOf(0, 20),
       { standalone: true },
     );
-    expect(computeStage(readings)).toMatchObject({ mode: "ios-app-below-status-bar", box: { y: APP_BLUR_GAP } });
+    expect(computeStage(readings)).toMatchObject({
+      mode: "ios-app-below-status-bar",
+      box: { y: APP_BLUR_GAP },
+    });
   });
 
   it("desktop browser: the whole window, whole-number scale, centred", () => {
@@ -306,17 +350,27 @@ describe("fitting the board elsewhere", () => {
 
   it("caps an inflated bottom inset on iOS only", () => {
     const phone: Phone = { name: "iPhone 14", w: 390, h: 844, statusBar: 47, homeIndicator: 34 };
-    const ios = computeStage(reading(phone, { w: 390, h: 797 }, insetsOf(0, 90), { standalone: true }));
-    const other = computeStage(reading(phone, { w: 390, h: 797 }, insetsOf(0, 90), { standalone: true, ios: false }));
+    const ios = computeStage(
+      reading(phone, { w: 390, h: 797 }, insetsOf(0, 90), { standalone: true }),
+    );
+    const other = computeStage(
+      reading(phone, { w: 390, h: 797 }, insetsOf(0, 90), { standalone: true, ios: false }),
+    );
     expect(797 - ios.box.y - ios.box.h).toBe(IOS_MAX_BOTTOM_INSET);
     expect(797 - other.box.y - other.box.h).toBe(90);
   });
 
   it("uses the gaps the modes promise", () => {
     const phone: Phone = { name: "iPhone 14", w: 390, h: 844, statusBar: 47, homeIndicator: 34 };
-    const tab = computeStage(reading(phone, { w: 390, h: 764 }, insetsOf(47, 0), { standalone: false }));
-    const under = computeStage(reading(phone, { w: 390, h: 844 }, insetsOf(47, 34), { standalone: true }));
-    const unreported = computeStage(reading(phone, { w: 390, h: 844 }, insetsOf(0, 34), { standalone: true }));
+    const tab = computeStage(
+      reading(phone, { w: 390, h: 764 }, insetsOf(47, 0), { standalone: false }),
+    );
+    const under = computeStage(
+      reading(phone, { w: 390, h: 844 }, insetsOf(47, 34), { standalone: true }),
+    );
+    const unreported = computeStage(
+      reading(phone, { w: 390, h: 844 }, insetsOf(0, 34), { standalone: true }),
+    );
     expect(tab.box.y).toBe(47 + TAB_BLUR_GAP);
     expect(under.box.y).toBe(47 + APP_BLUR_GAP);
     expect(under.stripH).toBe(47 + STATUS_STRIP_H);
@@ -331,6 +385,11 @@ describe("fitting the board elsewhere", () => {
       clientH: 0,
       innerH: Number.NaN,
     };
-    expect(computeStage(readings).box).toEqual({ x: 0, y: APP_BLUR_GAP, w: 390, h: 797 - APP_BLUR_GAP - 34 });
+    expect(computeStage(readings).box).toEqual({
+      x: 0,
+      y: APP_BLUR_GAP,
+      w: 390,
+      h: 797 - APP_BLUR_GAP - 34,
+    });
   });
 });

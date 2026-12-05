@@ -125,7 +125,8 @@ const topEdge = (
   if (portrait && viewH >= screenTall - 1) {
     return { mode: "ios-app-under-status-bar-no-inset", top: FALLBACK_STATUS_BAR + APP_BLUR_GAP };
   }
-  if (!portrait && viewH >= screenShort - 1) return { mode: "ios-app-no-status-bar", top: STATUS_STRIP_H };
+  if (!portrait && viewH >= screenShort - 1)
+    return { mode: "ios-app-no-status-bar", top: STATUS_STRIP_H };
   // The page starts at the status bar's bottom edge; the strip is within the gap.
   return { mode: "ios-app-below-status-bar", top: APP_BLUR_GAP };
 };

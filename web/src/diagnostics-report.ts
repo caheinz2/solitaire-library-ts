@@ -69,7 +69,8 @@ export const formatDiagnostics = (snapshot: DiagnosticsSnapshot): string => {
     `board    ${box(fit.frame)}, scale ${num(fit.scale)}, ${fit.screenH} rows`,
     `drawn    ${box(snapshot.frameDrawn)}`,
     ...snapshot.fitLog.map(
-      (entry) => `fit      ${num(Math.round(entry.at))}ms ${entry.trigger}: ${box(entry.box)}, scale ${num(entry.scale)}`,
+      (entry) =>
+        `fit      ${num(Math.round(entry.at))}ms ${entry.trigger}: ${box(entry.box)}, scale ${num(entry.scale)}`,
     ),
   ];
   return lines.join("\n");

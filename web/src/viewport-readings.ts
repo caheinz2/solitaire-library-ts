@@ -5,7 +5,9 @@
 import type { Insets, ViewportReadings } from "./viewport-fit";
 
 /** Values a browser test can force to stand in for an iPhone (dev builds only). */
-export type ViewportOverrides = Partial<Readonly<{ insets: Insets; standalone: boolean; ios: boolean }>>;
+export type ViewportOverrides = Partial<
+  Readonly<{ insets: Insets; standalone: boolean; ios: boolean }>
+>;
 
 const px = (value: string): number => Number.parseFloat(value) || 0;
 
@@ -23,7 +25,10 @@ export const isIOS = (): boolean => CSS.supports("-webkit-touch-callout", "none"
  * is the viewport fixed elements use, and padded by env(safe-area-inset-*),
  * so its padding is the insets in px.
  */
-export const readViewport = (probe: HTMLElement, overrides: ViewportOverrides = {}): ViewportReadings => {
+export const readViewport = (
+  probe: HTMLElement,
+  overrides: ViewportOverrides = {},
+): ViewportReadings => {
   const box = probe.getBoundingClientRect();
   const style = getComputedStyle(probe);
   const root = document.documentElement;

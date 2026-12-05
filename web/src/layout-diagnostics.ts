@@ -39,7 +39,9 @@ const displayMode = (): string =>
 // Which service worker build serves the app: its cache is named after it.
 const checkWorker = async (): Promise<string> => {
   if (!("serviceWorker" in navigator)) return "not available";
-  const control = navigator.serviceWorker.controller ? "controls this page" : "not controlling this page";
+  const control = navigator.serviceWorker.controller
+    ? "controls this page"
+    : "not controlling this page";
   try {
     const names = (await caches.keys()).filter((name) => name.startsWith("solitaire-"));
     return `${control}, ${names.length > 0 ? names.join(" ") : "no cache"}`;
@@ -55,7 +57,11 @@ const element = <K extends keyof HTMLElementTagNameMap>(
 
 // Each label goes in its own corner, so they don't cover each other where the
 // boxes share an edge.
-const outline = (label: string, color: string, corner: "top-left" | "top-right" | "bottom-left"): HTMLElement => {
+const outline = (
+  label: string,
+  color: string,
+  corner: "top-left" | "top-right" | "bottom-left",
+): HTMLElement => {
   const box = element("div", { className: "diagnostics-outline" });
   box.style.borderColor = color;
   box.style.color = color;
@@ -85,7 +91,11 @@ const placeOutline = (box: HTMLElement, x: number, y: number, w: number, h: numb
   Object.assign(box.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
 };
 
-const snapshot = (current: Overlay, state: LayoutState, frame: HTMLElement): DiagnosticsSnapshot => {
+const snapshot = (
+  current: Overlay,
+  state: LayoutState,
+  frame: HTMLElement,
+): DiagnosticsSnapshot => {
   const visual = window.visualViewport;
   const drawn = frame.getBoundingClientRect();
   return {
@@ -108,7 +118,8 @@ const snapshot = (current: Overlay, state: LayoutState, frame: HTMLElement): Dia
     screenAvail: { w: screen.availWidth, h: screen.availHeight },
     screenPosition: { x: window.screenX, y: window.screenY },
     orientation:
-      screen.orientation?.type ?? (matchMedia("(orientation: portrait)").matches ? "portrait" : "landscape"),
+      screen.orientation?.type ??
+      (matchMedia("(orientation: portrait)").matches ? "portrait" : "landscape"),
     dpr: window.devicePixelRatio || 1,
     units: {
       vh: current.units.vh.getBoundingClientRect().height,
@@ -198,7 +209,12 @@ export function openDiagnostics(state: () => LayoutState, frame: HTMLElement): v
       safe: outline("SAFE AREA", "#8cc8ec", "bottom-left"),
       box: outline("BOARD BOX", "#e8b860", "top-left"),
     },
-    units: { vh: unitProbe("100vh"), svh: unitProbe("100svh"), lvh: unitProbe("100lvh"), dvh: unitProbe("100dvh") },
+    units: {
+      vh: unitProbe("100vh"),
+      svh: unitProbe("100svh"),
+      lvh: unitProbe("100lvh"),
+      dvh: unitProbe("100dvh"),
+    },
     // Keeps the numbers live, e.g. while the phone is rotated.
     timer: window.setInterval(refreshDiagnostics, 1000),
   };

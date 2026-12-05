@@ -55,7 +55,11 @@ export default defineConfig(({ mode }) => {
     base: "./",
     // When the bundle was built, for the layout diagnostics (STATS, then INFO),
     // so a phone can show which deploy it is running.
-    define: { __BUILD_TIME__: JSON.stringify(`${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`) },
+    define: {
+      __BUILD_TIME__: JSON.stringify(
+        `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
+      ),
+    },
     plugins: [serviceWorker()],
     server: allowedHosts ? { allowedHosts } : {},
     preview: allowedHosts ? { allowedHosts } : {},
