@@ -62,6 +62,10 @@ self.addEventListener("fetch", (event) => {
 
 async function fromCache(key, request) {
   const cache = await caches.open(CACHE);
-  const hit = await cache.match(key, { ignoreSearch: true });
+  // The build's files are stored by URL alone. A server that answers with
+  // Vary: Origin (Vite's preview server does; the module script request
+  // carries an Origin header, the precache request doesn't) would otherwise
+  // make every lookup miss and quietly send the app to the network.
+  const hit = await cache.match(key, { ignoreSearch: true, ignoreVary: true });
   return hit ?? fetch(request);
 }
