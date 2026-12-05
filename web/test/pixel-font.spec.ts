@@ -14,6 +14,14 @@ describe("textWidth", () => {
     expect(textWidth("new")).toBe(3 + 3 + 4 + 2);
   });
 
+  // A bit string whose length isn't a multiple of the glyph height would
+  // give a fractional width and draw sheared.
+  it("gives every glyph a whole-pixel width", () => {
+    for (const char of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 :#.!-/?+<>'%") {
+      expect(Number.isInteger(textWidth(char))).toBe(true);
+    }
+  });
+
   it("scales", () => {
     expect(textWidth("MOVES", 2)).toBe(2 * textWidth("MOVES"));
   });
