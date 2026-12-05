@@ -23,6 +23,14 @@ export const recordWin = (stats: Stats, seconds: number, score: number): Stats =
   bestScore: stats.bestScore === null ? score : Math.max(stats.bestScore, score),
 });
 
+// Fresh stats after the player resets them. A deal that's in progress was
+// already counted as played, so it keeps that count: winning it afterwards
+// then reads 1/1 rather than 1 win out of 0 played.
+export const resetStats = (gameInProgress: boolean): Stats => ({
+  ...EMPTY_STATS,
+  played: gameInProgress ? 1 : 0,
+});
+
 // Whole percent of games won, or null before any game has been played.
 export const winRate = (stats: Stats): number | null =>
   stats.played === 0 ? null : Math.round((stats.won / stats.played) * 100);
