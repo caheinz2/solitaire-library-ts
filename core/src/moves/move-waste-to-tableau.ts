@@ -15,7 +15,7 @@ export const moveWasteCardToTableau: MoveHandler<[TableauIndex]> = (
 ) => {
   const cardToMove = peekTopCard(state.waste);
 
-  if (!cardToMove || !cardToMove.faceUp) {
+  if (!cardToMove?.faceUp) {
     return state;
   }
 

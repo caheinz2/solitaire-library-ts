@@ -74,7 +74,9 @@ describe("UndoGroups serialisation", () => {
     groups.addAutoMove();
     groups.closeAutoPlay();
     groups.startPlayerMove();
-    const restored = new UndoGroups(JSON.parse(JSON.stringify(groups.toJSON())));
+    const restored = new UndoGroups(
+      JSON.parse(JSON.stringify(groups.toJSON())) as ReturnType<UndoGroups["toJSON"]>,
+    );
 
     expect(restored.toJSON()).toEqual(groups.toJSON());
     expect(restored.takeUndo()).toEqual({ coreMoves: 1, counted: true });

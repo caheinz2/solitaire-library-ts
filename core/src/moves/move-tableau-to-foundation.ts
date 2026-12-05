@@ -15,7 +15,7 @@ export const moveTableauCardToFoundation: MoveHandler<
   const sourcePile = state.tableau[tableauIndex];
   const cardToMove = peekTopCard(sourcePile);
 
-  if (!cardToMove || !cardToMove.faceUp) {
+  if (!cardToMove?.faceUp) {
     return state;
   }
 

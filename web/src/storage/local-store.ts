@@ -51,6 +51,9 @@ export const isSavedGame = (value: unknown): value is SavedGame => {
   );
 };
 
+// GameStore is async so a remote store can implement it; this one is
+// synchronous underneath, and async keeps errors as rejections.
+/* eslint-disable @typescript-eslint/require-await */
 export const createLocalStore = (storage: KeyValue): GameStore => ({
   async loadGame() {
     const value = readJson(storage, GAME_KEY);
@@ -76,6 +79,7 @@ export const createLocalStore = (storage: KeyValue): GameStore => ({
     writeJson(storage, STATS_KEY, stats);
   },
 });
+/* eslint-enable @typescript-eslint/require-await */
 
 // In-memory stand-in for when the browser refuses storage entirely: the game
 // still works, it just won't survive a refresh.

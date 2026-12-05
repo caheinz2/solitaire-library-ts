@@ -1135,7 +1135,7 @@ canvas.addEventListener("pointerdown", (event) => {
 const DRAG_THRESHOLD_PX = 6;
 
 canvas.addEventListener("pointermove", (event) => {
-  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (drag?.pointerId !== event.pointerId) return;
   const { x, y } = toLogical(event);
   drag.pointerX = x;
   drag.pointerY = y;
