@@ -13,7 +13,7 @@ import { BUFFER_SCALE } from "./layout";
 // got a pixel or two narrower. Most glyphs are six wide with a two-wide gap.
 // M, N, V, W and # need an odd width to be symmetric, so they take seven and
 // leave a one-wide gap.
-const GLYPHS: Readonly<Record<string, readonly string[]>> = {
+const GLYPHS: Readonly<Record<string, ReadonlyArray<string>>> = {
   A: [".1111.", "11..11", "11..11", "11..11", "111111", "11..11", "11..11", "11..11", "11..11"],
   B: ["11111.", "11..11", "11..11", "11..11", "11111.", "11..11", "11..11", "11..11", "11111."],
   C: [".1111.", "11..11", "11....", "11....", "11....", "11....", "11....", "11..11", ".1111."],
@@ -87,8 +87,8 @@ const SUBPIXELS = BUFFER_SCALE;
 // How far each glyph advances, in board pixels.
 export const GLYPH_ADVANCE = ADVANCE / SUBPIXELS;
 
-const glyphFor = (char: string): readonly string[] => GLYPHS[char] ?? GLYPHS["?"] ?? [];
-const inkWidth = (glyph: readonly string[]): number => glyph[0]?.length ?? 0;
+const glyphFor = (char: string): ReadonlyArray<string> => GLYPHS[char] ?? GLYPHS["?"] ?? [];
+const inkWidth = (glyph: ReadonlyArray<string>): number => glyph[0]?.length ?? 0;
 
 // Width in board pixels, from the left edge of the first glyph to the right
 // edge of the last one's ink. Multiply-by-scale applies as for drawText.
