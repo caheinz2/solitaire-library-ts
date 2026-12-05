@@ -219,7 +219,7 @@ describe("Game.usefulMoves", () => {
 
     const moves = game.usefulMoves();
     void game.isStuck;
-    (moves as Move[]).length = 0;
+    moves.length = 0;
 
     expect(getStateSnapshot(game)).toEqual(before);
     expect(game.usefulMoves().length).toBeGreaterThan(0);

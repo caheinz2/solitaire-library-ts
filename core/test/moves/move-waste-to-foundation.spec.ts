@@ -115,7 +115,7 @@ describe("moveWasteToFoundation", () => {
 
     const topWasteCard = game.waste[game.waste.length - 1];
 
-    if (!topWasteCard || topWasteCard.rank !== "A") {
+    if (topWasteCard?.rank !== "A") {
       throw new Error("Expected to find an ace on top of waste");
     }
 

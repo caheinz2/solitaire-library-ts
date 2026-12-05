@@ -226,7 +226,7 @@ export const spotRect = (spot: Spot): Rect => {
 };
 
 // Every pixel of a sprite drawn with a given character, e.g. the lenses.
-export const pixelsOf = (sprite: Sprite, char: string): Array<readonly [number, number]> =>
+export const pixelsOf = (sprite: Sprite, char: string): (readonly [number, number])[] =>
   sprite.rows.flatMap((row, y) =>
     [...row].flatMap((c, x) => (c === char ? [[x, y] as const] : [])),
   );

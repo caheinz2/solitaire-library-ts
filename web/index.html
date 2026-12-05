@@ -18,9 +18,10 @@
     <style>
       /* Keep the board out from under the iPhone status bar, notch and home
          indicator (issue #39). The extra top space, only when there is an
-         inset, clears the blur iOS draws just below the status bar. */
+         inset, clears the blur iOS draws just below the status bar: 10px
+         still left the top bar's edge in it on an iPhone. */
       :root {
-        --safe-top: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px), 10px));
+        --safe-top: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px), 20px));
         --safe-right: env(safe-area-inset-right, 0px);
         --safe-bottom: env(safe-area-inset-bottom, 0px);
         --safe-left: env(safe-area-inset-left, 0px);

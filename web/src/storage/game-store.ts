@@ -21,7 +21,7 @@ export type SavedGame = Readonly<{
 // Where games and stats are kept. The app only talks to this interface, so
 // localStorage can later be swapped for (or mirrored to) a server or DB.
 // Methods are async for that reason, even though localStorage is not.
-export interface GameStore {
+export type GameStore = {
   loadGame(): Promise<SavedGame | null>;
   saveGame(game: SavedGame): Promise<void>;
   clearGame(): Promise<void>;
