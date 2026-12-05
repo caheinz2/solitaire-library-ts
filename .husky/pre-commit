@@ -1,0 +1,14 @@
+# Type-check every workspace (tsc can't check files in isolation), then lint
+# only the staged files so the hook stays quick. Skip in an emergency with
+# `git commit --no-verify`.
+if ! command -v npm >/dev/null 2>&1; then
+  echo "pre-commit: npm not found on PATH; add Node to PATH (see ~/.config/husky/init.sh in the husky docs) or commit with --no-verify." >&2
+  exit 1
+fi
+
+npm run typecheck --silent || exit 1
+
+# -z/xargs -0 keeps odd file names intact; --no-warn-ignored lets staged files
+# that the config ignores (dist, public) pass through quietly.
+git diff --cached --name-only --diff-filter=ACMR -z -- '*.ts' '*.js' '*.mjs' |
+  xargs -0 -r npx eslint --max-warnings=0 --no-warn-ignored
