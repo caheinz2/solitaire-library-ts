@@ -1573,7 +1573,7 @@ const drawWinPanel = (now: number): void => {
 
 const drawStatsPanel = (): void => {
   if (resetConfirming) {
-    drawPanel("RESET?", 0, ["CLEAR ALL STATS FOR GOOD?", "THIS CAN'T BE UNDONE"], statsButtons());
+    drawPanel("RESET?", 0, ["CLEAR ALL STATS?", "THIS CAN'T BE UNDONE"], statsButtons());
     return;
   }
   const rate = winRate(stats);
