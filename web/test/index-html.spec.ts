@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { readFileSync } from "node:fs";
 
 import { STATUS_STRIP_H } from "../src/viewport-fit";
@@ -34,10 +35,9 @@ describe("index.html, for installed iPhone apps", () => {
     expect(strip).toContain("right: 0;");
     expect(strip).toContain(`height: calc(env(safe-area-inset-top, 0px) + ${STATUS_STRIP_H}px);`);
     // WebKit only extends an opaque colour into the status bar.
-    expect(strip).toMatch(/background-color: #[0-9a-f]{6};/);
+    expect(strip).toContain("background-color: var(--page-bg);");
+    expect(rule(":root")).toMatch(/--page-bg: #[0-9a-f]{6};/);
     expect(strip).not.toContain("backdrop-filter");
-    // WebKit finds it by hit testing, which may skip pointer-events: none.
-    expect(strip).not.toContain("pointer-events");
   });
 
   it("measures the viewport and insets with a fixed probe", () => {

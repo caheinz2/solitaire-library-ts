@@ -15,13 +15,25 @@ export type FitLogEntry = Readonly<{
   scale: number;
 }>;
 
+/** What a fit measured and chose (fitToWindow in main.ts). */
+export type LayoutState = Readonly<{
+  readings: ViewportReadings;
+  stage: Stage;
+  fit: BoardFit;
+  /** The most recent fits that changed anything, oldest first. */
+  fitLog: ReadonlyArray<FitLogEntry>;
+}>;
+
 export type DiagnosticsSnapshot = Readonly<{
+  /** The bundle's file name, which carries a hash of its content. */
   build: string;
   worker: string;
   /** The display-mode media query that matches. */
   displayMode: string;
+  /** navigator.standalone, iOS's own flag (undefined elsewhere). */
+  navigatorStandalone: boolean | undefined;
   userAgent: string;
-  readings: ViewportReadings;
+  layout: LayoutState;
   visualViewport: Readonly<{
     width: number;
     height: number;
@@ -36,25 +48,35 @@ export type DiagnosticsSnapshot = Readonly<{
   dpr: number;
   /** Heights of fixed boxes sized 100vh, 100svh, 100lvh and 100dvh. */
   units: Readonly<{ vh: number; svh: number; lvh: number; dvh: number }>;
-  stage: Stage;
-  fit: BoardFit;
   /** Where the frame actually is (its bounding box), to check the placement. */
   frameDrawn: Rect;
-  /** The most recent fits that changed anything, oldest first. */
-  fitLog: ReadonlyArray<FitLogEntry>;
+  /** The status strip as drawn: its computed display and its height. */
+  strip: Readonly<{ display: string; height: number }>;
+  /** The element at the top centre, 4px down, where WebKit looks for the
+      colour to paint the status bar (the overlay's own boxes left out). */
+  topHit: string;
+  /** Where the frame was when the overlay opened, and after the fit it does
+      then: if they differ, a fit had been missed. */
+  opened: Readonly<{ before: Rect; after: Rect }>;
 }>;
 
 const num = (value: number): string => (Number.isInteger(value) ? String(value) : value.toFixed(2));
 const size = (w: number, h: number): string => `${num(w)} x ${num(h)}`;
 const box = (rect: Rect): string => `${size(rect.w, rect.h)} at ${num(rect.x)},${num(rect.y)}`;
+const sameRect = (a: Rect, b: Rect): boolean =>
+  Math.abs(a.x - b.x) < 0.5 &&
+  Math.abs(a.y - b.y) < 0.5 &&
+  Math.abs(a.w - b.w) < 0.5 &&
+  Math.abs(a.h - b.h) < 0.5;
 
 export const formatDiagnostics = (snapshot: DiagnosticsSnapshot): string => {
-  const { readings, stage, fit, visualViewport: visual, units } = snapshot;
+  const { visualViewport: visual, units, opened, strip } = snapshot;
+  const { readings, stage, fit, fitLog } = snapshot.layout;
   const { insets } = readings;
   const lines = [
     `build    ${snapshot.build}`,
     `worker   ${snapshot.worker}`,
-    `display  ${snapshot.displayMode}, ${readings.standalone ? "installed" : "not installed"}, ${readings.ios ? "iOS" : "not iOS"}`,
+    `display  ${snapshot.displayMode}, navigator.standalone ${String(snapshot.navigatorStandalone)}, ${readings.standalone ? "installed" : "not installed"}, ${readings.ios ? "iOS" : "not iOS"}`,
     `agent    ${snapshot.userAgent}`,
     `inner    ${size(readings.innerW, readings.innerH)}`,
     `client   ${size(readings.clientW, readings.clientH)}`,
@@ -68,7 +90,9 @@ export const formatDiagnostics = (snapshot: DiagnosticsSnapshot): string => {
     `box      ${box(stage.box)}${stage.stripH > 0 ? `, strip ${num(stage.stripH)}` : ""}`,
     `board    ${box(fit.frame)}, scale ${num(fit.scale)}, ${fit.screenH} rows`,
     `drawn    ${box(snapshot.frameDrawn)}`,
-    ...snapshot.fitLog.map(
+    `strip    ${strip.display}, ${num(strip.height)} tall; top centre hits ${snapshot.topHit}`,
+    `opened   ${sameRect(opened.before, opened.after) ? "board was already in place" : `board was at ${box(opened.before)}: a fit had been missed`}`,
+    ...fitLog.map(
       (entry) =>
         `fit      ${num(Math.round(entry.at))}ms ${entry.trigger}: ${box(entry.box)}, scale ${num(entry.scale)}`,
     ),

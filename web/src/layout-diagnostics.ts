@@ -4,39 +4,54 @@
 // bar or dev tools, so this is how a phone reports what it sees (issue #39).
 
 import { formatDiagnostics } from "./diagnostics-report";
+import type { DiagnosticsSnapshot, LayoutState } from "./diagnostics-report";
+import type { Rect } from "./layout";
 import { isUpdateReady } from "./pwa";
-import type { DiagnosticsSnapshot, FitLogEntry } from "./diagnostics-report";
-import type { BoardFit, Stage, ViewportReadings } from "./viewport-fit";
 
-export type LayoutState = Readonly<{
-  readings: ViewportReadings;
-  stage: Stage;
-  fit: BoardFit;
-  fitLog: ReadonlyArray<FitLogEntry>;
-}>;
-
+// One opening of the overlay.
 type Overlay = {
-  panel: HTMLElement;
-  text: HTMLElement;
-  copy: HTMLButtonElement;
-  outlines: Readonly<Record<"viewport" | "safe" | "box", HTMLElement>>;
-  units: Readonly<Record<"vh" | "svh" | "lvh" | "dvh", HTMLElement>>;
-  timer: number;
+  /** Fits the board afresh and says how (main.ts). */
+  readonly state: () => LayoutState;
+  readonly frame: HTMLElement;
+  readonly panel: HTMLElement;
+  readonly text: HTMLElement;
+  readonly copy: HTMLButtonElement;
+  readonly outlines: Readonly<Record<"viewport" | "safe" | "box", HTMLElement>>;
+  readonly units: Readonly<Record<"vh" | "svh" | "lvh" | "dvh", HTMLElement>>;
+  readonly opened: Readonly<{ before: Rect; after: Rect }>;
+  readonly timer: number;
+  worker: string;
 };
 
 let overlay: Overlay | null = null;
-let worker = "checking";
 
-// The bundle's file name carries its content hash, so it names the build.
-const bundle = new URL(import.meta.url).pathname.split("/").pop() ?? "unknown";
-const build = `${bundle}, built ${__BUILD_TIME__}`;
+// The bundle's file name carries a hash of its content, so it names the build.
+const build = new URL(import.meta.url).pathname.split("/").pop() ?? "unknown";
+
+// What WebKit would take the status bar's colour from: the element at the
+// top centre, 4px down. elementsFromPoint skips pointer-events: none (the
+// outlines); the panel is left out by hand.
+const topHit = (width: number): string => {
+  const hit = document
+    .elementsFromPoint(width / 2, 4)
+    .find((candidate) => !candidate.closest("#diagnostics"));
+  if (!hit) return "nothing";
+  return hit.id ? `#${hit.id}` : hit.tagName.toLowerCase();
+};
+
+const stripState = (): DiagnosticsSnapshot["strip"] => {
+  const strip = document.querySelector<HTMLElement>("#status-strip");
+  if (!strip) return { display: "missing", height: 0 };
+  return { display: getComputedStyle(strip).display, height: strip.getBoundingClientRect().height };
+};
 
 const displayMode = (): string =>
   ["fullscreen", "standalone", "minimal-ui", "browser"].find(
     (mode) => matchMedia(`(display-mode: ${mode})`).matches,
   ) ?? "unknown";
 
-// Which service worker build serves the app: its cache is named after it.
+// Which service worker build serves the app: sw.js names its cache
+// CACHE_PREFIX ("solitaire-") plus its version.
 const checkWorker = async (): Promise<string> => {
   if (!("serviceWorker" in navigator)) return "not available";
   const control = navigator.serviceWorker.controller
@@ -55,6 +70,11 @@ const element = <K extends keyof HTMLElementTagNameMap>(
   props: Partial<Pick<HTMLElement, "id" | "className" | "textContent">> = {},
 ): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props);
 
+const rectOf = (target: HTMLElement): Rect => {
+  const { x, y, width, height } = target.getBoundingClientRect();
+  return { x, y, w: width, h: height };
+};
+
 // Each label goes in its own corner, so they don't cover each other where the
 // boxes share an edge.
 const outline = (
@@ -65,8 +85,7 @@ const outline = (
   const box = element("div", { className: "diagnostics-outline" });
   box.style.borderColor = color;
   box.style.color = color;
-  const tag = element("span", { textContent: label, className: corner });
-  box.append(tag);
+  box.append(element("span", { textContent: label, className: corner }));
   document.body.append(box);
   return box;
 };
@@ -91,21 +110,17 @@ const placeOutline = (box: HTMLElement, x: number, y: number, w: number, h: numb
   Object.assign(box.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
 };
 
-const snapshot = (
-  current: Overlay,
-  state: LayoutState,
-  frame: HTMLElement,
-): DiagnosticsSnapshot => {
+const snapshot = (current: Overlay, layout: LayoutState): DiagnosticsSnapshot => {
   const visual = window.visualViewport;
-  const drawn = frame.getBoundingClientRect();
   return {
     build,
     // A new deploy's worker can take over while the page keeps running the
     // build it loaded, until NEW reloads it (pwa.ts).
-    worker: isUpdateReady() ? `${worker}, newer build ready: NEW loads it` : worker,
+    worker: isUpdateReady() ? `${current.worker}, newer build ready: NEW loads it` : current.worker,
     displayMode: displayMode(),
+    navigatorStandalone: (navigator as Navigator & { standalone?: boolean }).standalone,
     userAgent: navigator.userAgent,
-    readings: state.readings,
+    layout,
     visualViewport: visual
       ? {
           width: visual.width,
@@ -127,33 +142,30 @@ const snapshot = (
       lvh: current.units.lvh.getBoundingClientRect().height,
       dvh: current.units.dvh.getBoundingClientRect().height,
     },
-    stage: state.stage,
-    fit: state.fit,
-    frameDrawn: { x: drawn.x, y: drawn.y, w: drawn.width, h: drawn.height },
-    fitLog: state.fitLog,
+    frameDrawn: rectOf(current.frame),
+    strip: stripState(),
+    topHit: topHit(layout.readings.fixedW),
+    opened: current.opened,
   };
 };
 
-let readState: (() => LayoutState) | null = null;
-let frameElement: HTMLElement | null = null;
-
-// Re-reads everything: on opening, then every second while open.
-function refreshDiagnostics(): void {
-  if (!overlay || !readState || !frameElement) return;
-  const state = readState();
-  const { readings, stage } = state;
+// Fits the board again and re-reads everything: on opening, then every
+// second while open.
+const refresh = (current: Overlay): void => {
+  const layout = current.state();
+  const { readings, stage } = layout;
   const { insets } = readings;
-  overlay.text.textContent = formatDiagnostics(snapshot(overlay, state, frameElement));
-  placeOutline(overlay.outlines.viewport, 0, 0, readings.fixedW, readings.fixedH);
+  current.text.textContent = formatDiagnostics(snapshot(current, layout));
+  placeOutline(current.outlines.viewport, 0, 0, readings.fixedW, readings.fixedH);
   placeOutline(
-    overlay.outlines.safe,
+    current.outlines.safe,
     insets.left,
     insets.top,
     readings.fixedW - insets.left - insets.right,
     readings.fixedH - insets.top - insets.bottom,
   );
-  placeOutline(overlay.outlines.box, stage.box.x, stage.box.y, stage.box.w, stage.box.h);
-}
+  placeOutline(current.outlines.box, stage.box.x, stage.box.y, stage.box.w, stage.box.h);
+};
 
 export function isDiagnosticsOpen(): boolean {
   return overlay !== null;
@@ -186,8 +198,11 @@ const copyText = async (current: Overlay): Promise<void> => {
 /** Opens the overlay over the board. `state` fits the board and says how. */
 export function openDiagnostics(state: () => LayoutState, frame: HTMLElement): void {
   closeDiagnostics();
-  readState = state;
-  frameElement = frame;
+  // Fit once before anything else: if that moves the board, a fit had been
+  // missed, and the overlay says so (the screenshot shows the board after).
+  const before = rectOf(frame);
+  state();
+  const after = rectOf(frame);
   const panel = element("div", { id: "diagnostics" });
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", "Layout diagnostics");
@@ -201,6 +216,8 @@ export function openDiagnostics(state: () => LayoutState, frame: HTMLElement): v
   panel.append(text, buttons);
   document.body.append(panel);
   const current: Overlay = {
+    state,
+    frame,
     panel,
     text,
     copy,
@@ -215,15 +232,17 @@ export function openDiagnostics(state: () => LayoutState, frame: HTMLElement): v
       lvh: unitProbe("100lvh"),
       dvh: unitProbe("100dvh"),
     },
+    opened: { before, after },
     // Keeps the numbers live, e.g. while the phone is rotated.
-    timer: window.setInterval(refreshDiagnostics, 1000),
+    timer: window.setInterval(() => refresh(current), 1000),
+    worker: "checking",
   };
   overlay = current;
   copy.addEventListener("click", () => void copyText(current));
   close.addEventListener("click", closeDiagnostics);
-  refreshDiagnostics();
+  refresh(current);
   void checkWorker().then((result) => {
-    worker = result;
-    refreshDiagnostics();
+    current.worker = result;
+    if (overlay === current) refresh(current);
   });
 }

@@ -43,11 +43,10 @@ import {
 import type { Stats } from "./stats";
 import { displayScore, finalScore } from "./scoring";
 import { computeStage, fitBoard } from "./viewport-fit";
+import type { ViewportReadings } from "./viewport-fit";
 import { readViewport } from "./viewport-readings";
-import type { ViewportOverrides } from "./viewport-readings";
-import type { FitLogEntry } from "./diagnostics-report";
+import type { FitLogEntry, LayoutState } from "./diagnostics-report";
 import { closeDiagnostics, isDiagnosticsOpen, openDiagnostics } from "./layout-diagnostics";
-import type { LayoutState } from "./layout-diagnostics";
 
 // ---------------------------------------------------------------------------
 // Canvas setup
@@ -73,7 +72,9 @@ if (
   !screenCtxOrNull ||
   !ctxOrNull
 ) {
-  throw new Error("Missing #screen canvas");
+  throw new Error(
+    "index.html lacks #screen, #frame, #viewport-probe, #status-strip or #deal-input, or canvas 2D is unavailable",
+  );
 }
 const dealInput: HTMLInputElement = dealInputOrNull;
 const screenCtx: CanvasRenderingContext2D = screenCtxOrNull;
@@ -119,18 +120,20 @@ const cycleScene = (): void => {
 };
 
 // Browser tests stand in for an iPhone by forcing these (dev builds only).
+type ViewportOverrides = Partial<Pick<ViewportReadings, "insets" | "standalone" | "ios">>;
 let viewportOverrides: ViewportOverrides = {};
 // The last few fits that changed anything, for the layout diagnostics.
 const fitLog: FitLogEntry[] = [];
 const FIT_LOG_SIZE = 6;
-let lastFitKey = "";
+let lastPlace = "";
+let lastSize = "";
 
 // Places and sizes the board for the screen (see viewport-fit.ts). It runs on
 // every hint that the viewport or the safe-area insets might have changed,
-// so it does nothing when they haven't. Returns what it measured and chose,
-// for the layout diagnostics.
+// and only moves the frame or resizes the canvas when the fit has changed.
+// Returns what it measured and chose, for the layout diagnostics.
 const fitToWindow = (trigger: string): LayoutState => {
-  const readings = readViewport(probe, viewportOverrides);
+  const readings: ViewportReadings = { ...readViewport(probe), ...viewportOverrides };
   const stage = computeStage(readings);
   const fit = fitBoard(stage.box);
   statusStrip.style.display = stage.stripH > 0 ? "block" : "none";
@@ -143,16 +146,22 @@ const fitToWindow = (trigger: string): LayoutState => {
   }
   const dpr = window.devicePixelRatio || 1;
   const { x, y, w, h } = fit.frame;
+  const place = `${x},${y}`;
   // Setting a canvas's size clears it even to the same value, and several
-  // triggers can fit for one change, so skip refits that change nothing to
-  // avoid blank frames.
-  const fitKey = `${x},${y} ${w}x${h}@${dpr}:${screenH}`;
-  if (fitKey !== lastFitKey) {
-    lastFitKey = fitKey;
+  // triggers can fit for one change, so it is only resized when its size
+  // changes, to avoid blank frames.
+  const size = `${w}x${h}@${dpr}:${screenH}`;
+  if (place !== lastPlace || size !== lastSize) {
     fitLog.push({ at: performance.now(), trigger, box: stage.box, scale: fit.scale });
     if (fitLog.length > FIT_LOG_SIZE) fitLog.shift();
+  }
+  if (place !== lastPlace) {
+    lastPlace = place;
     frame.style.left = `${x}px`;
     frame.style.top = `${y}px`;
+  }
+  if (size !== lastSize) {
+    lastSize = size;
     frame.style.width = `${w}px`;
     frame.style.height = `${h}px`;
     canvas.width = Math.round(w * dpr);
@@ -933,7 +942,7 @@ const pressButton = (button: Button): void => {
   if (button.id === "stats") openStats();
   if (button.id === "close") closeStats();
   if (button.id === "info") {
-    // Closed, so the board's edges show around the diagnostics.
+    // Closed first, so dismissing the diagnostics goes straight back to the board.
     closeStats();
     openDiagnostics(diagnosticsState, frame);
   }
@@ -1125,9 +1134,21 @@ canvas.addEventListener("mousedown", (event) => {
   if (dealDialogOpen) event.preventDefault();
 });
 
+// Holding the top bar beside the deal number this long opens the layout
+// diagnostics: a way in for when STATS, in the bottom bar, can't be reached
+// (issue #39).
+const DIAGNOSTICS_HOLD_MS = 800;
+let diagnosticsHold: { pointerId: number; x: number; y: number; timer: number } | null = null;
+
+const cancelDiagnosticsHold = (): void => {
+  if (diagnosticsHold) window.clearTimeout(diagnosticsHold.timer);
+  diagnosticsHold = null;
+};
+
 canvas.addEventListener("pointerdown", (event) => {
   // Primary button only, and one pointer at a time (a second finger is ignored).
   if (event.button !== 0 || drag) return;
+  cancelDiagnosticsHold();
   // A tap outside the layout diagnostics closes them, and only that.
   if (isDiagnosticsOpen()) {
     closeDiagnostics();
@@ -1161,6 +1182,21 @@ canvas.addEventListener("pointerdown", (event) => {
   if (pointInRect(dealLabelRect(), x, y)) {
     openDealDialog();
     return;
+  }
+  // The rest of the top bar does nothing on a tap, so a tap there carries on
+  // as before.
+  if (y < HUD_H) {
+    diagnosticsHold = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      timer: window.setTimeout(() => {
+        diagnosticsHold = null;
+        openDiagnostics(diagnosticsState, frame);
+      }, DIAGNOSTICS_HOLD_MS),
+    };
+    // So letting go off the canvas still cancels it.
+    canvas.setPointerCapture(event.pointerId);
   }
   if (session.finishedSeconds !== null) return;
   // Tapping anywhere else just closes the notice, so the player can look.
@@ -1207,6 +1243,13 @@ canvas.addEventListener("pointerdown", (event) => {
 const DRAG_THRESHOLD_PX = 6;
 
 canvas.addEventListener("pointermove", (event) => {
+  const hold = diagnosticsHold;
+  if (
+    hold?.pointerId === event.pointerId &&
+    Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > DRAG_THRESHOLD_PX
+  ) {
+    cancelDiagnosticsHold();
+  }
   if (drag?.pointerId !== event.pointerId) return;
   const { x, y } = toLogical(event);
   drag.pointerX = x;
@@ -1284,15 +1327,18 @@ const endDrag = (cancelled: boolean): void => {
 };
 
 canvas.addEventListener("pointerup", (event) => {
+  if (diagnosticsHold?.pointerId === event.pointerId) cancelDiagnosticsHold();
   if (drag?.pointerId === event.pointerId) endDrag(false);
 });
 canvas.addEventListener("pointercancel", (event) => {
+  if (diagnosticsHold?.pointerId === event.pointerId) cancelDiagnosticsHold();
   if (drag?.pointerId === event.pointerId) endDrag(true);
 });
 // Safety net: if the browser drops the capture without a pointerup, clear the
 // drag so later presses aren't ignored. (After a normal pointerup, drag is
 // already null and this does nothing.)
 canvas.addEventListener("lostpointercapture", (event) => {
+  if (diagnosticsHold?.pointerId === event.pointerId) cancelDiagnosticsHold();
   if (drag?.pointerId === event.pointerId) endDrag(true);
 });
 
@@ -1793,13 +1839,13 @@ const tick = (now: number): void => {
   requestAnimationFrame(tick);
 };
 
-// Fit again on every hint that the viewport or the safe-area insets changed,
-// and again a frame and half a second later: WebKit can update the insets
-// after the event that announced the change. An installed iOS app's viewport
-// and insets can also settle after launch, or on coming back from the
-// background, with no event at all (issue #39), hence the watch on the
-// probe's box (its padding is the insets) and the timers. Fits that change
-// nothing are skipped.
+// Fit again on every event that says the viewport or the safe-area insets may
+// have changed, and again a frame and half a second after it: WebKit can
+// update the insets after the event that announced the change. An installed
+// iOS app's viewport and insets can also settle after launch, or on coming
+// back from the background, with no event at all (issue #39), hence the watch
+// on the probe's box (its padding is the insets) and the timers. Fits that
+// change nothing don't touch the frame or canvas.
 const refit = (trigger: string): void => {
   fitToWindow(trigger);
   requestAnimationFrame(() => fitToWindow(`${trigger} +frame`));
@@ -1809,6 +1855,10 @@ window.addEventListener("resize", () => refit("resize"));
 window.addEventListener("orientationchange", () => refit("orientation"));
 window.visualViewport?.addEventListener("resize", () => refit("visual resize"));
 window.addEventListener("pageshow", () => refit("pageshow"));
+// Two observers: the probe's content box changes with the insets alone, and
+// its border box with the viewport, even when the top inset changes by the
+// same amount (starting below the status bar or drawing under it moves both
+// by the status bar's height, leaving the content box as it was).
 for (const box of ["border-box", "content-box"] as const) {
   new ResizeObserver(() => fitToWindow(`probe ${box}`)).observe(probe, { box });
 }

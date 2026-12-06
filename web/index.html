@@ -23,22 +23,29 @@
     <meta name="apple-mobile-web-app-title" content="solitaire" />
     <title>lofi solitaire</title>
     <style>
+      :root {
+        /* The page colour, also theme-color above and in the manifest. */
+        --page-bg: #14111a;
+      }
       html,
       body {
         margin: 0;
         height: 100%;
-        background: #14111a;
+        background: var(--page-bg);
         overflow: hidden;
       }
+      /* No rubber-band bounce or pull-to-refresh: a swipe that starts beside
+         the board would otherwise drag the whole page, fixed board included. */
       html {
         overscroll-behavior: none;
       }
       /* An installed iOS app that draws under the status bar can be laid out
-         one status bar short (WebKit 301108); making the page as tall as the
-         screen there is the reported workaround, and the board copes either
-         way. In an app that starts below the status bar the inset is 0, so
-         this is just 100% (100lvh would wrongly include the status bar there,
-         WebKit 316008). */
+         one status bar short; making the page as tall as the screen there is
+         the workaround frappe-ui#1289 found in the iOS 26.2 Simulator (WebKit
+         301108 is the same in Safari), and the board copes either way. In an
+         app that starts below the status bar the inset is 0, so this is just
+         100% (100lvh would wrongly include the status bar there, WebKit
+         316008). */
       @media (display-mode: standalone) {
         html {
           min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px)));
@@ -46,7 +53,8 @@
       }
       body {
         background:
-          radial-gradient(ellipse at 20% 0%, rgba(232, 184, 96, 0.08), transparent 60%), #14111a;
+          radial-gradient(ellipse at 20% 0%, rgba(232, 184, 96, 0.08), transparent 60%),
+          var(--page-bg);
       }
       /* Measures the viewport that fixed elements are laid out in, and the
          safe-area insets as its padding (src/viewport-readings.ts). */
@@ -61,13 +69,14 @@
         z-index: -1;
       }
       /* In an installed iOS app, a full-width, opaque, fixed strip at the top
-         makes iOS paint the status bar in its colour and drop the blur it
-         draws over the top of the page. WebKit's rules: hit at the top centre
-         (so no pointer-events: none; the board never sits under it), at least
-         90% of the width, over 10px tall, an opaque background colour, no
-         backdrop-filter. The board keeps clear of the blur anyway
-         (src/viewport-fit.ts, where STATUS_STRIP_H must match the 12px), and
-         the script keeps the height in step after the first paint. */
+         should make iOS paint the status bar in its colour and drop the blur it
+         draws over the top of the page (on an iPhone: an iPad keeps a hard
+         edge there). WebKit's rules: the element at the top centre, 4px down,
+         at least 90% of the width, over 10px tall, an opaque background
+         colour, no backdrop-filter. The board never sits under it, and keeps
+         clear of the blur anyway (src/viewport-fit.ts, where STATUS_STRIP_H
+         must match the 12px); the script keeps the height in step after the
+         first paint. */
       #status-strip {
         display: none;
         position: fixed;
@@ -76,7 +85,7 @@
         right: 0;
         z-index: 1;
         height: calc(env(safe-area-inset-top, 0px) + 12px);
-        background-color: #14111a;
+        background-color: var(--page-bg);
       }
       @supports (-webkit-touch-callout: none) {
         @media (display-mode: standalone) {
@@ -214,10 +223,6 @@
       .diagnostics-outline .bottom-left {
         left: 2px;
         bottom: 2px;
-      }
-      #diagnostics[hidden],
-      .diagnostics-outline[hidden] {
-        display: none;
       }
     </style>
   </head>

@@ -5,16 +5,18 @@
 //
 // Why it works this way (issue #39, four rounds): an installed iPhone app
 // either starts below the status bar or draws under it, depending on how the
-// icon was added and on the iOS version, and the page can't ask which. iOS
-// has also mis-sized the viewport in each mode: 100vh and 100lvh include the
-// status bar in apps that start below it (WebKit 316008), and apps that draw
-// under it have been laid out one status bar short (WebKit 301108) or told
-// the top inset is 0 (WebKit 301994). So nothing here uses vh units: the box
-// comes from the viewport that fixed elements are laid out in, plus the
-// safe-area insets, and the frame is fixed in that same viewport, so the
-// measurement and the placement can't disagree. In both modes the board keeps
-// the same gap below the status bar, so it lands at the same spot on the
-// screen whichever mode iOS picks.
+// icon was added and on the iOS version (from iOS 26.1 some apps that asked to
+// draw under it start below it, WebKit 301994), and the page can't ask which.
+// iOS has also mis-sized the viewport in each mode: 100vh and 100lvh include
+// the status bar in apps that start below it (WebKit 316008), apps that draw
+// under it have been laid out one status bar short (frappe-ui#1289, in the
+// iOS 26.2 Simulator), and some installs report no bottom inset (WebKit
+// 317153). So nothing here uses vh units: the box comes from the viewport
+// that fixed elements are laid out in, plus the safe-area insets, with floors
+// and caps where iOS has misreported them, and the frame is fixed in that
+// same viewport, so the measurement and the placement can't disagree. In both
+// modes the board keeps the same gap below the status bar, so it lands at the
+// same spot on the screen whichever mode iOS picks.
 
 import { MAX_SCREEN_H, SCREEN_H, SCREEN_W } from "./layout";
 import type { Rect } from "./layout";
@@ -23,17 +25,21 @@ export type Insets = Readonly<{ top: number; right: number; bottom: number; left
 
 /** What the page can measure about where it may draw, all in CSS px. */
 export type ViewportReadings = Readonly<{
-  /** A `position: fixed; inset: 0` probe: the viewport fixed elements are laid out in. */
+  /** Width of a `position: fixed; inset: 0` probe: the viewport fixed elements use. */
   fixedW: number;
+  /** Height of the same probe. */
   fixedH: number;
-  /** document.documentElement.clientWidth/Height: the initial containing block. */
+  /** document.documentElement.clientWidth: the initial containing block. */
   clientW: number;
+  /** document.documentElement.clientHeight. */
   clientH: number;
-  /** window.innerWidth/innerHeight. */
+  /** window.innerWidth, or 0 while it can't be trusted (pinch zoom, typing). */
   innerW: number;
+  /** window.innerHeight, or 0 likewise. */
   innerH: number;
-  /** screen.width/height. iOS reports the portrait size in either orientation. */
+  /** screen.width. iOS reports the portrait size in either orientation. */
   screenW: number;
+  /** screen.height. */
   screenH: number;
   /** env(safe-area-inset-*), as resolved on the probe. */
   insets: Insets;
@@ -48,15 +54,21 @@ export type FitMode =
   | "browser"
   /** An installed app outside iOS. */
   | "app"
-  /** An installed iOS app that starts below the status bar. The status strip
-      (index.html) turns the status bar solid, which should remove the blur. */
+  /** An installed iOS app that starts below the status bar. On an iPhone the
+      status strip (index.html) should make iOS paint the status bar solid and
+      drop the blur; an iPad keeps a hard edge there whatever the page does. */
   | "ios-app-below-status-bar"
   /** An installed iOS app drawing under the status bar (an icon added while
       the page asked for black-translucent). The blur can't be removed. */
   | "ios-app-under-status-bar"
-  /** As above, but iOS reports no top inset (iOS 26.1), so it is assumed. */
+  /** As tall as the screen with no top inset: drawing under the status bar
+      with the inset missing, or below it with every height reading too tall.
+      No report shows either, and they can't be told apart, so the box keeps
+      clear of a status bar at the top for the first and at the bottom for the
+      second. */
   | "ios-app-under-status-bar-no-inset"
-  /** An installed iOS app with no status bar: an iPhone on its side. */
+  /** An installed app on an iPhone on its side, where iOS shows no status bar
+      (iOS 26 reports a 20pt top inset there all the same). */
   | "ios-app-no-status-bar";
 
 export type Stage = Readonly<{
@@ -76,22 +88,39 @@ export type BoardFit = Readonly<{
   frame: Rect;
 }>;
 
-/** Height of the status strip (#status-strip in index.html, which must match):
-    more than 10px, so WebKit takes its colour from the CSS. */
+/** How far the status strip (#status-strip in index.html, which must match)
+    reaches below the top inset: more than 10px, so WebKit takes the status
+    bar's colour from it. */
 export const STATUS_STRIP_H = 12;
 /** iOS can report an inflated bottom inset at launch; the home indicator never
     needs more than this. Android's navigation bar can, so it isn't capped. */
 export const IOS_MAX_BOTTOM_INSET = 34;
-/** Gap under the status bar in a Safari tab, clear of the thin blur there. */
+/** The home indicator's inset on every iPhone that has one, upright... */
+export const HOME_INDICATOR_INSET = 34;
+/** ...and the least any reports on its side (20 on the iPhone 17 family, 21
+    before). An installed app takes at least these on such an iPhone: iOS has
+    reported a bottom inset of 0 there (WebKit 317153), which would put the
+    button bar behind the home indicator. */
+export const HOME_INDICATOR_INSET_SIDEWAYS = 20;
+/** iPhones with a home indicator are more than twice as tall as wide (2.16 or
+    more, under Display Zoom too); those with a home button (1.78) and iPads
+    (1.52 at most) aren't. */
+export const HOME_INDICATOR_ASPECT = 2;
+/** iPhones are at least 1.78 times as tall as wide, iPads at most 1.52 (the
+    iPad mini). */
+export const PHONE_ASPECT = 1.6;
+/** Gap under the status bar in a Safari tab, up to this much (no more than
+    the inset), clear of the thin blur there. */
 export const TAB_BLUR_GAP = 20;
 /** Gap under the status bar in an installed iOS app, in either mode. iOS blurs
-    the top of the page 20 to 43pt below the status bar (WebKit 301994, 329103;
-    about 28pt on the owner's phone in December 2026). The status strip should
-    remove the blur in an app that starts below the status bar, but the board
-    doesn't count on it. */
+    the top of the page below the status bar: about 40pt deep in WebKit 329103,
+    43pt in one write-up, about 28pt on the owner's phone in December 2026. The
+    status strip should remove the blur on an iPhone in an app that starts
+    below the status bar, but the board doesn't count on it. */
 export const APP_BLUR_GAP = 44;
-/** Top inset assumed when an installed app draws under the status bar but iOS
-    reports none: as tall as the Dynamic Island iPhones' status bar. */
+/** The status bar assumed when the page can't tell where it is: the Dynamic
+    Island iPhones' (the iPhone Air's is 68; its extra 6pt comes out of the
+    gap). */
 export const FALLBACK_STATUS_BAR = 62;
 
 // The viewport is measured three ways. iOS has had bugs that inflate each of
@@ -103,40 +132,60 @@ const smallest = (...values: ReadonlyArray<number>): number => {
   return usable.length > 0 ? Math.min(...usable) : 1;
 };
 
+// The screen's long side over its short side; 0 if it isn't known.
+const screenAspect = (readings: ViewportReadings): number => {
+  const short = Math.min(readings.screenW, readings.screenH);
+  return short > 0 ? Math.max(readings.screenW, readings.screenH) / short : 0;
+};
+
 const topEdge = (
   readings: ViewportReadings,
-  viewW: number,
   viewH: number,
+  portrait: boolean,
 ): { mode: FitMode; top: number } => {
   const inset = readings.insets.top;
   if (!readings.standalone) {
     return { mode: "browser", top: inset + (readings.ios ? Math.min(inset, TAB_BLUR_GAP) : 0) };
   }
   if (!readings.ios) return { mode: "app", top: inset };
+  // iPhones hide the status bar on their side, so the board only clears the
+  // inset and the strip below it.
+  if (!portrait && screenAspect(readings) >= PHONE_ASPECT) {
+    return { mode: "ios-app-no-status-bar", top: inset + STATUS_STRIP_H };
+  }
   if (inset > 0) return { mode: "ios-app-under-status-bar", top: inset + APP_BLUR_GAP };
   // An app that starts below the status bar is shorter than the screen by the
-  // status bar. One as tall as the screen in portrait must be drawing under
-  // the status bar (every iPhone shows one in portrait), whatever the inset;
-  // one as tall as the screen on its side has none (iPhones hide it there,
-  // iPads don't).
+  // status bar (every iPhone shows one upright, and iPads always do).
   const screenTall = Math.max(readings.screenW, readings.screenH);
   const screenShort = Math.min(readings.screenW, readings.screenH);
-  const portrait = viewH > viewW;
-  if (portrait && viewH >= screenTall - 1) {
+  if (viewH >= (portrait ? screenTall : screenShort) - 1) {
     return { mode: "ios-app-under-status-bar-no-inset", top: FALLBACK_STATUS_BAR + APP_BLUR_GAP };
   }
-  if (!portrait && viewH >= screenShort - 1)
-    return { mode: "ios-app-no-status-bar", top: STATUS_STRIP_H };
   // The page starts at the status bar's bottom edge; the strip is within the gap.
   return { mode: "ios-app-below-status-bar", top: APP_BLUR_GAP };
+};
+
+const bottomEdge = (readings: ViewportReadings, mode: FitMode, portrait: boolean): number => {
+  const inset = readings.insets.bottom;
+  if (!readings.ios) return inset;
+  const capped = Math.min(inset, IOS_MAX_BOTTOM_INSET);
+  if (!readings.standalone) return capped;
+  const floored =
+    screenAspect(readings) >= HOME_INDICATOR_ASPECT
+      ? Math.max(capped, portrait ? HOME_INDICATOR_INSET : HOME_INDICATOR_INSET_SIDEWAYS)
+      : capped;
+  // The page may really start a status bar down (see the mode), so the box
+  // stops a status bar short of where the viewport claims to end.
+  return mode === "ios-app-under-status-bar-no-inset" ? floored + FALLBACK_STATUS_BAR : floored;
 };
 
 export const computeStage = (readings: ViewportReadings): Stage => {
   const viewW = smallest(readings.fixedW, readings.clientW, readings.innerW);
   const viewH = smallest(readings.fixedH, readings.clientH, readings.innerH);
+  const portrait = viewH > viewW;
   const { insets } = readings;
-  const bottom = readings.ios ? Math.min(insets.bottom, IOS_MAX_BOTTOM_INSET) : insets.bottom;
-  const { mode, top } = topEdge(readings, viewW, viewH);
+  const { mode, top } = topEdge(readings, viewH, portrait);
+  const bottom = bottomEdge(readings, mode, portrait);
   // The strip shows in every installed iOS app (index.html shows it from the
   // first paint): under the status bar it only fills in behind it.
   const stripH = readings.standalone && readings.ios ? insets.top + STATUS_STRIP_H : 0;

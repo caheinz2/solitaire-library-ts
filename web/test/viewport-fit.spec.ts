@@ -1,7 +1,9 @@
-import { BAR_H, HUD_H, SCREEN_H, SCREEN_W } from "../src/layout";
+import { MAX_SCREEN_H, SCREEN_H, SCREEN_W } from "../src/layout";
 import {
   APP_BLUR_GAP,
   FALLBACK_STATUS_BAR,
+  HOME_INDICATOR_INSET,
+  HOME_INDICATOR_INSET_SIDEWAYS,
   IOS_MAX_BOTTOM_INSET,
   STATUS_STRIP_H,
   TAB_BLUR_GAP,
@@ -33,12 +35,14 @@ const PHONES: ReadonlyArray<Phone> = [
   { name: "iPhone 14 Plus", w: 428, h: 926, statusBar: 47, homeIndicator: 34 },
   { name: "iPhone 15", w: 393, h: 852, statusBar: 59, homeIndicator: 34 },
   { name: "iPhone 15 Pro Max", w: 430, h: 932, statusBar: 59, homeIndicator: 34 },
-  { name: "iPhone 16 Pro", w: 402, h: 874, statusBar: 62, homeIndicator: 34 },
-  { name: "iPhone 16 Pro Max", w: 440, h: 956, statusBar: 62, homeIndicator: 34 },
+  { name: "iPhone 16 Pro, 17, 17 Pro", w: 402, h: 874, statusBar: 62, homeIndicator: 34 },
+  { name: "iPhone Air", w: 420, h: 912, statusBar: 68, homeIndicator: 34 },
+  { name: "iPhone 16 Pro Max, 17 Pro Max", w: 440, h: 956, statusBar: 62, homeIndicator: 34 },
 ];
 
-// The deepest reported reach of iOS's blur below the status bar (WebKit 329103,
-// ios-pwa-top-blur). Safari tabs draw only a thin one.
+// The deepest reported reach of iOS's blur below the status bar: about 40pt in
+// WebKit 329103, 43pt in the ios-pwa-top-blur write-up. Safari tabs draw only
+// a thin one.
 const APP_BLUR_REACH = 43;
 const TAB_BLUR_REACH = 20;
 // Safari's bottom toolbar, which covers the home indicator in a tab.
@@ -100,6 +104,19 @@ const underStatusBar = (phone: Phone, drawnH = phone.h): Truth => ({
   clearBottom: Math.min(drawnH, phone.h - phone.homeIndicator),
 });
 
+const belowReadings = (phone: Phone): ViewportReadings =>
+  reading(phone, { w: phone.w, h: phone.h - phone.statusBar }, insetsOf(0, phone.homeIndicator), {
+    standalone: true,
+  });
+
+// Installed below the status bar, with some readings wrong.
+const belowWith = (name: string, wrong: (phone: Phone) => Partial<ViewportReadings>): Scenario => ({
+  name: `installed, below the status bar, ${name}`,
+  mode: "ios-app-below-status-bar",
+  truth: belowStatusBar,
+  readings: (phone) => ({ ...belowReadings(phone), ...wrong(phone) }),
+});
+
 const SCENARIOS: ReadonlyArray<Scenario> = [
   {
     name: "Safari tab",
@@ -119,30 +136,27 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
     name: "installed, below the status bar",
     mode: "ios-app-below-status-bar",
     truth: belowStatusBar,
-    readings: (phone) =>
-      reading(
-        phone,
-        { w: phone.w, h: phone.h - phone.statusBar },
-        insetsOf(0, phone.homeIndicator),
-        {
-          standalone: true,
-        },
-      ),
+    readings: belowReadings,
   },
+  // The viewport is read three ways and the smallest wins, since iOS has had
+  // bugs inflating each in some mode (100lvh includes the status bar in this
+  // one, WebKit 316008). One wrong reading at a time:
+  belowWith("the fixed probe as tall as the screen", (phone) => ({ fixedH: phone.h })),
+  belowWith("clientHeight as tall as the screen", (phone) => ({ clientH: phone.h })),
+  belowWith("innerHeight as tall as the screen", (phone) => ({ innerH: phone.h })),
+  belowWith("the fixed probe wider than the screen", (phone) => ({ fixedW: phone.w + 200 })),
+  // WebKit 317153: an install that reports no bottom inset.
+  belowWith("bottom inset reported 0", () => ({ insets: insetsOf(0, 0) })),
   {
-    // A reading that includes the status bar, like 100lvh does in this mode.
-    name: "installed, below the status bar, innerHeight as tall as the screen",
-    mode: "ios-app-below-status-bar",
+    // Every reading too tall can't be told from the no-inset case below, so
+    // the board has to fit either way.
+    name: "installed, below the status bar, every height reading as tall as the screen",
+    mode: "ios-app-under-status-bar-no-inset",
     truth: belowStatusBar,
     readings: (phone) => ({
-      ...reading(
-        phone,
-        { w: phone.w, h: phone.h - phone.statusBar },
-        insetsOf(0, phone.homeIndicator),
-        {
-          standalone: true,
-        },
-      ),
+      ...belowReadings(phone),
+      fixedH: phone.h,
+      clientH: phone.h,
       innerH: phone.h,
     }),
   },
@@ -171,8 +185,8 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
       }),
   },
   {
-    // WebKit 301108: laid out one status bar short, and fixed content past
-    // that edge isn't drawn.
+    // frappe-ui#1289 (iOS 26.2 Simulator): laid out one status bar short, and
+    // fixed content past that edge isn't drawn.
     name: "installed, under the status bar, viewport one status bar short",
     mode: "ios-app-under-status-bar",
     truth: (phone) => underStatusBar(phone, phone.h - phone.statusBar),
@@ -187,7 +201,8 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
       ),
   },
   {
-    // WebKit 301994 (iOS 26.1): drawn under the status bar, top inset 0.
+    // Not reported, but nothing rules it out: drawn under the status bar with
+    // no top inset.
     name: "installed, under the status bar, no top inset reported",
     mode: "ios-app-under-status-bar-no-inset",
     truth: (phone) => underStatusBar(phone),
@@ -198,21 +213,26 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
   },
 ];
 
-// Where the board's parts land on the glass for a scenario.
+const scenarioNamed = (name: string): Scenario => {
+  const found = SCENARIOS.find((candidate) => candidate.name === name);
+  if (!found) throw new Error(`no scenario named ${name}`);
+  return found;
+};
+
+const phoneNamed = (name: string): Phone => {
+  const found = PHONES.find((candidate) => candidate.name === name);
+  if (!found) throw new Error(`no phone named ${name}`);
+  return found;
+};
+
+// Where the board lands on the glass for a scenario: the frame's top is the
+// top bar's top edge, and its bottom the button bar's bottom edge.
 const place = (phone: Phone, scenario: Scenario) => {
   const truth = scenario.truth(phone);
   const stage = computeStage(scenario.readings(phone));
   const fit = fitBoard(stage.box);
   const top = truth.pageTop + fit.frame.y;
-  return {
-    truth,
-    stage,
-    fit,
-    frameTop: top,
-    frameBottom: top + fit.frame.h,
-    hudBottom: top + HUD_H * fit.scale,
-    barTop: top + (fit.screenH - BAR_H) * fit.scale,
-  };
+  return { truth, stage, fit, frameTop: top, frameBottom: top + fit.frame.h };
 };
 
 describe("fitting the board on iPhones", () => {
@@ -224,7 +244,6 @@ describe("fitting the board on iPhones", () => {
     it.each(SCENARIOS)("$name: the top bar is clear of the status bar and its blur", (scenario) => {
       const placed = place(phone, scenario);
       expect(placed.frameTop).toBeGreaterThanOrEqual(placed.truth.clearTop);
-      expect(placed.hudBottom).toBeLessThan(placed.barTop);
     });
 
     it.each(SCENARIOS)(
@@ -258,8 +277,7 @@ describe("fitting the board on iPhones", () => {
   });
 
   it("fits the owner's phone (issue #39) clear of the status bar's blur and the home indicator", () => {
-    const phone = PHONES.find((candidate) => candidate.name === "iPhone 14")!;
-    const placed = place(phone, SCENARIOS[1]!);
+    const placed = place(phoneNamed("iPhone 14"), scenarioNamed("installed, below the status bar"));
     // Status bar 0-47pt (strip 47-59pt), board from 94pt to 806pt, home indicator 810-844pt.
     expect(placed.stage.box).toEqual({
       x: 0,
@@ -275,14 +293,8 @@ describe("fitting the board on iPhones", () => {
   it.each(PHONES)(
     "$name: puts the board in the same spot whether the app starts below the status bar or under it",
     (phone) => {
-      const below = place(
-        phone,
-        SCENARIOS.find((scenario) => scenario.name === "installed, below the status bar")!,
-      );
-      const under = place(
-        phone,
-        SCENARIOS.find((scenario) => scenario.name === "installed, under the status bar")!,
-      );
+      const below = place(phone, scenarioNamed("installed, below the status bar"));
+      const under = place(phone, scenarioNamed("installed, under the status bar"));
       expect(below.frameTop).toBe(under.frameTop);
       expect(below.fit.frame.w).toBe(under.fit.frame.w);
       expect(below.fit.frame.h).toBe(under.fit.frame.h);
@@ -290,7 +302,39 @@ describe("fitting the board on iPhones", () => {
   );
 });
 
+describe("fitBoard", () => {
+  it("caps a tall, narrow box at the tallest board and centres it", () => {
+    const fit = fitBoard({ x: 0, y: 0, w: SCREEN_W, h: 1200 });
+    expect(fit.screenH).toBe(MAX_SCREEN_H);
+    expect(fit.scale).toBe(1);
+    expect(fit.frame).toEqual({ x: 0, y: (1200 - MAX_SCREEN_H) / 2, w: SCREEN_W, h: MAX_SCREEN_H });
+  });
+
+  it("keeps the frame finite and inside a 1px box", () => {
+    const box = { x: 5, y: 7, w: 1, h: 1 };
+    const { scale, frame } = fitBoard(box);
+    expect(scale).toBeGreaterThan(0);
+    for (const value of [scale, frame.x, frame.y, frame.w, frame.h]) {
+      expect(Number.isFinite(value)).toBe(true);
+    }
+    expect(frame.x).toBeGreaterThanOrEqual(box.x);
+    expect(frame.y).toBeGreaterThanOrEqual(box.y);
+    expect(frame.x + frame.w).toBeLessThanOrEqual(box.x + box.w);
+    expect(frame.y + frame.h).toBeLessThanOrEqual(box.y + box.h);
+  });
+});
+
 describe("fitting the board elsewhere", () => {
+  it("browser tab outside iOS: just the inset, no blur gap", () => {
+    const readings = reading(
+      { name: "Pixel", w: 412, h: 915, statusBar: 24, homeIndicator: 0 },
+      { w: 412, h: 800 },
+      insetsOf(24, 0),
+      { standalone: false, ios: false },
+    );
+    expect(computeStage(readings)).toMatchObject({ mode: "browser", box: { y: 24 } });
+  });
+
   it("rotated iPhone app: inside the notch and home-indicator insets", () => {
     const readings = reading(
       { name: "iPhone 14", w: 390, h: 844, statusBar: 47, homeIndicator: 34 },
@@ -309,6 +353,32 @@ describe("fitting the board elsewhere", () => {
     expect(frame.y + frame.h).toBeLessThanOrEqual(390 - 21);
   });
 
+  it("iPhone on its side on iOS 26: below the 20pt top inset, though no status bar shows", () => {
+    const readings = reading(
+      { name: "iPhone 17 Pro", w: 402, h: 874, statusBar: 62, homeIndicator: 34 },
+      { w: 874, h: 402 },
+      { top: 20, right: 62, bottom: 20, left: 62 },
+      { standalone: true },
+    );
+    const stage = computeStage(readings);
+    const { frame } = fitBoard(stage.box);
+    expect(stage.mode).toBe("ios-app-no-status-bar");
+    expect(stage.box.y).toBe(20 + STATUS_STRIP_H);
+    expect(frame.y).toBeGreaterThanOrEqual(stage.stripH);
+    expect(frame.y + frame.h).toBeLessThanOrEqual(402 - 20);
+  });
+
+  it("iPhone on its side reporting no bottom inset: still clear of the home indicator", () => {
+    const readings = reading(
+      { name: "iPhone 14", w: 390, h: 844, statusBar: 47, homeIndicator: 34 },
+      { w: 844, h: 390 },
+      { top: 0, right: 47, bottom: 0, left: 47 },
+      { standalone: true },
+    );
+    const { box } = computeStage(readings);
+    expect(390 - box.y - box.h).toBe(HOME_INDICATOR_INSET_SIDEWAYS);
+  });
+
   it("iPad on its side, installed: it keeps its status bar, so the board keeps the gap", () => {
     const readings = reading(
       { name: "iPad Air", w: 820, h: 1180, statusBar: 24, homeIndicator: 20 },
@@ -319,6 +389,19 @@ describe("fitting the board elsewhere", () => {
     expect(computeStage(readings)).toMatchObject({
       mode: "ios-app-below-status-bar",
       box: { y: APP_BLUR_GAP },
+    });
+  });
+
+  it("iPad on its side as tall as the screen with no inset: not taken for an iPhone", () => {
+    const readings = reading(
+      { name: "iPad Air", w: 820, h: 1180, statusBar: 24, homeIndicator: 20 },
+      { w: 1180, h: 820 },
+      insetsOf(0, 20),
+      { standalone: true },
+    );
+    expect(computeStage(readings)).toMatchObject({
+      mode: "ios-app-under-status-bar-no-inset",
+      box: { y: FALLBACK_STATUS_BAR + APP_BLUR_GAP },
     });
   });
 
@@ -375,6 +458,24 @@ describe("fitting the board elsewhere", () => {
     expect(under.box.y).toBe(47 + APP_BLUR_GAP);
     expect(under.stripH).toBe(47 + STATUS_STRIP_H);
     expect(unreported.box.y).toBe(FALLBACK_STATUS_BAR + APP_BLUR_GAP);
+    // A Safari tab's toolbar covers the home indicator, so no floor there.
+    expect(764 - tab.box.y - tab.box.h).toBe(0);
+    expect(844 - unreported.box.y - unreported.box.h).toBe(
+      HOME_INDICATOR_INSET + FALLBACK_STATUS_BAR,
+    );
+  });
+
+  it("floors the bottom inset on iPhones with a home indicator, not on others", () => {
+    const zero = (phone: Phone) =>
+      computeStage(
+        reading(phone, { w: phone.w, h: phone.h - phone.statusBar }, insetsOf(0, 0), {
+          standalone: true,
+        }),
+      );
+    const faceId = zero(phoneNamed("iPhone 14"));
+    const homeButton = zero(phoneNamed("iPhone SE"));
+    expect(844 - 47 - faceId.box.y - faceId.box.h).toBe(HOME_INDICATOR_INSET);
+    expect(667 - 20 - homeButton.box.y - homeButton.box.h).toBe(0);
   });
 
   it("ignores readings that are missing", () => {
