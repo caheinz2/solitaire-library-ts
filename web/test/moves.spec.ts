@@ -1,14 +1,17 @@
 import { Game } from "@caheinz2/solitaire-core";
-import type { Card } from "@caheinz2/solitaire-core";
+import type { Card, Foundation, Foundations, Move, Suit } from "@caheinz2/solitaire-core";
 import type { BoardView } from "../src/layout";
 import {
   applyMove,
   autoFoundationStep,
+  isSafeToAutoPlay,
   smartTargets,
   sourceForLocation,
   tryTargets,
 } from "../src/moves";
 import type { GameActions } from "../src/moves";
+import { playMove } from "../src/hints";
+import { RecordingGame } from "../src/recording-game";
 
 const card = (rank: Card["rank"], suit: Card["suit"], faceUp = true): Card => ({
   rank,
@@ -182,8 +185,8 @@ describe("autoFoundationStep", () => {
       ...emptyBoard,
       tableau: [
         [card("A", "clubs", false)],
-        [card("5", "hearts")],
-        [card("6", "clubs")],
+        [card("2", "hearts")],
+        [card("2", "clubs")],
         [],
         [],
         [],
@@ -208,7 +211,7 @@ describe("autoFoundationStep", () => {
   it("passes over cards the caller holds back", () => {
     const board: BoardView = {
       ...emptyBoard,
-      tableau: [[card("2", "hearts")], [card("4", "clubs")], [], [], [], [], []],
+      tableau: [[card("2", "hearts")], [card("A", "clubs")], [], [], [], [], []],
     };
     const { game, calls } = acceptAll();
 
@@ -246,5 +249,130 @@ describe("autoFoundationStep", () => {
     expect(moves).toBeGreaterThanOrEqual(visibleAces);
     // Nothing left that could still go up.
     expect(autoFoundationStep(game, read())).toBe(false);
+  });
+});
+
+// Foundations holding each listed suit from the ace up to the given rank.
+const foundationsUpTo = (tops: Partial<Record<Suit, Card["rank"]>>): Foundations => {
+  const ranks: ReadonlyArray<Card["rank"]> = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+  const piles = (Object.entries(tops) as [Suit, Card["rank"]][]).map(([suit, top]): Foundation => ({
+    suit,
+    cards: ranks.slice(0, ranks.indexOf(top) + 1).map((rank) => card(rank, suit)),
+  }));
+  const empty = (): Foundation => ({ suit: null, cards: [] });
+  const [a = empty(), b = empty(), c = empty(), d = empty()] = piles;
+  return [a, b, c, d];
+};
+
+describe("isSafeToAutoPlay", () => {
+  it("always lets aces and twos go", () => {
+    const none = foundationsUpTo({});
+    expect(isSafeToAutoPlay(card("A", "spades"), none)).toBe(true);
+    expect(isSafeToAutoPlay(card("2", "hearts"), foundationsUpTo({ hearts: "A" }))).toBe(true);
+  });
+
+  it("holds a card back until both opposite-colour cards one rank lower are up", () => {
+    const threeHearts = card("3", "hearts");
+    expect(isSafeToAutoPlay(threeHearts, foundationsUpTo({ hearts: "2" }))).toBe(false);
+    expect(isSafeToAutoPlay(threeHearts, foundationsUpTo({ hearts: "2", clubs: "2" }))).toBe(false);
+    expect(
+      isSafeToAutoPlay(threeHearts, foundationsUpTo({ hearts: "2", clubs: "2", spades: "A" })),
+    ).toBe(false);
+    expect(
+      isSafeToAutoPlay(threeHearts, foundationsUpTo({ hearts: "2", clubs: "3", spades: "2" })),
+    ).toBe(true);
+  });
+
+  it("ignores same-colour foundations", () => {
+    const fiveSpades = card("5", "spades");
+    expect(
+      isSafeToAutoPlay(fiveSpades, foundationsUpTo({ spades: "4", clubs: "9", diamonds: "3" })),
+    ).toBe(false);
+    expect(
+      isSafeToAutoPlay(fiveSpades, foundationsUpTo({ spades: "4", diamonds: "4", hearts: "4" })),
+    ).toBe(true);
+  });
+});
+
+describe("autoFoundationStep and the safe rule", () => {
+  it("leaves an unsafe card for the player and sends it once it is safe", () => {
+    const board: BoardView = {
+      ...emptyBoard,
+      waste: [card("3", "hearts")],
+      foundations: foundationsUpTo({ hearts: "2" }),
+      tableau: [[card("2", "spades")], [], [], [], [], [], []],
+    };
+    const { game, calls } = recordingGame(() => true);
+    // 2♠ is safe and goes; 3♥ waits while a black 2 is still out.
+    expect(autoFoundationStep(game, board)).toBe(true);
+    expect(calls).toEqual(["moveTableauToFoundation(0,0)"]);
+
+    const stillOut: BoardView = { ...board, tableau: emptyBoard.tableau };
+    expect(autoFoundationStep(recordingGame(() => true).game, stillOut)).toBe(false);
+
+    const bothUp: BoardView = {
+      ...stillOut,
+      foundations: foundationsUpTo({ hearts: "2", clubs: "2", spades: "2" }),
+    };
+    const after = recordingGame(() => true);
+    expect(autoFoundationStep(after.game, bothUp)).toBe(true);
+    expect(after.calls).toEqual(["moveWasteToFoundation(0)"]);
+  });
+
+  it("keeps 3♥ in play on deal 2509, where 2♠ needs it to open a column", () => {
+    // Issue #55: with every playable card going up, the last draw below sent
+    // 3♥ to its foundation. 2♠ then had nowhere to go (A♠ and 3♦ are both
+    // buried under it), and the deal could only be won by pulling 3♥ back.
+    const t = (from: number, to: number, count = 1): Move =>
+      ({ kind: "tableauToTableau", from, to, count }) as Move;
+    const w = (to: number): Move => ({ kind: "wasteToTableau", tableauIndex: to }) as Move;
+    const draws = (n: number): Move[] => Array.from({ length: n }, () => ({ kind: "draw" }));
+    const moves: Move[] = [
+      t(6, 4),
+      t(0, 3),
+      t(2, 0),
+      t(2, 0),
+      ...draws(3),
+      w(0),
+      ...draws(9),
+      w(6),
+      w(4),
+      ...draws(2),
+      w(2),
+      w(6),
+      ...draws(4),
+      w(6),
+      w(4),
+      w(6),
+      w(4),
+      t(1, 4),
+      t(6, 1, 5),
+      t(6, 0),
+      ...draws(4),
+      w(1),
+      ...draws(3),
+      w(0),
+      ...draws(1),
+    ];
+    const game = RecordingGame.deal(2509);
+    const autoPlay = (): void => {
+      while (autoFoundationStep(game, game)) {
+        // keep going until nothing safe is left
+      }
+    };
+    autoPlay();
+    for (const move of moves) {
+      expect(playMove(game, move)).toBe(true);
+      autoPlay();
+    }
+
+    expect(game.waste.at(-1)).toMatchObject({ rank: "3", suit: "hearts" });
+    const column = game.tableau[5];
+    expect(column.at(-1)).toMatchObject({ rank: "2", suit: "spades" });
+    // The useful move the old auto-play took away: 3♥ onto 4♣, then 2♠ on it.
+    expect(game.tableau[4].at(-1)).toMatchObject({ rank: "4", suit: "clubs" });
+    expect(game.moveWasteToTableau(4)).toBe(true);
+    expect(game.moveTableauToTableau(5, 4, 1)).toBe(true);
+    expect(game.tableau[5].at(-1)?.faceUp).toBe(true);
   });
 });

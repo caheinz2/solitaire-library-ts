@@ -74,8 +74,11 @@ that variable in the environment. Names are comma-separated, and a leading dot
   tableau pile)
 - **Drag** a card or a face-up run to place it exactly
 - **Tap the stock** to draw three
-- **Auto-play**: after every move, any card that can go to a foundation slides
-  there by itself, one at a time, which also finishes the game for you
+- **Auto-play**: after every move, cards that are safe to send up slide to the
+  foundations by themselves, one at a time: aces and twos always, and any
+  other card once both opposite-colour cards one rank lower are up (so nothing
+  could still need it). Tap or drag any other card up yourself. Once every
+  card is face up and the stock is used up, this finishes the game for you
 - **UNDO** / `U` / `Ctrl+Z` takes back your last move together with the cards it
   sent up; **NEW** / `N`; draw with `Space` or `D`
 - A card you pull down from a foundation stays put until it is covered or moved
