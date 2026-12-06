@@ -1,5 +1,12 @@
 import { Game } from "@caheinz2/solitaire-core";
-import type { Card, Foundation, Foundations, Move, Suit } from "@caheinz2/solitaire-core";
+import type {
+  Card,
+  Foundation,
+  Foundations,
+  Move,
+  Suit,
+  TableauIndex,
+} from "@caheinz2/solitaire-core";
 import type { BoardView } from "../src/layout";
 import {
   applyMove,
@@ -254,7 +261,21 @@ describe("autoFoundationStep", () => {
 
 // Foundations holding each listed suit from the ace up to the given rank.
 const foundationsUpTo = (tops: Partial<Record<Suit, Card["rank"]>>): Foundations => {
-  const ranks: ReadonlyArray<Card["rank"]> = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+  const ranks: ReadonlyArray<Card["rank"]> = [
+    "A",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "10",
+    "J",
+    "Q",
+    "K",
+  ];
   const piles = (Object.entries(tops) as [Suit, Card["rank"]][]).map(([suit, top]): Foundation => ({
     suit,
     cards: ranks.slice(0, ranks.indexOf(top) + 1).map((rank) => card(rank, suit)),
@@ -323,9 +344,13 @@ describe("autoFoundationStep and the safe rule", () => {
     // Issue #55: with every playable card going up, the last draw below sent
     // 3♥ to its foundation. 2♠ then had nowhere to go (A♠ and 3♦ are both
     // buried under it), and the deal could only be won by pulling 3♥ back.
-    const t = (from: number, to: number, count = 1): Move =>
-      ({ kind: "tableauToTableau", from, to, count }) as Move;
-    const w = (to: number): Move => ({ kind: "wasteToTableau", tableauIndex: to }) as Move;
+    const t = (from: TableauIndex, to: TableauIndex, count = 1): Move => ({
+      kind: "tableauToTableau",
+      from,
+      to,
+      count,
+    });
+    const w = (to: TableauIndex): Move => ({ kind: "wasteToTableau", tableauIndex: to });
     const draws = (n: number): Move[] => Array.from({ length: n }, () => ({ kind: "draw" }));
     const moves: Move[] = [
       t(6, 4),

@@ -373,8 +373,9 @@ const cancelDrag = (): void => {
 
 // ---------------------------------------------------------------------------
 // Auto-play: after every player action (and each deal), every card that is
-// safe to send up (see isSafeToAutoPlay) slides there one at a time, so each move animates and
-// the card it uncovers flips or the waste fan shifts before the next one.
+// safe to send up (see isSafeToAutoPlay) slides there one at a time, so each
+// move animates and the card it uncovers flips or the waste fan shifts before
+// the next one.
 
 // Wait for the player's card to land (or the deal to finish) before starting.
 const AUTO_START_MS = 220;

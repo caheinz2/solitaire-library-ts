@@ -133,8 +133,8 @@ const foundationHeight = (foundations: Foundations, suit: Card["suit"]): number 
 // The classic safe rule (AisleRiot's, see issue #55): a card may go up by
 // itself only when nothing still in play could need it as a base, that is
 // when both opposite-colour cards one rank lower are already up. Aces and
-// twos always qualify, since nothing builds on them in the tableau except
-// aces, which never stay there. Anything else is the player's call: a low
+// twos always qualify: the only card that fits on a two is an ace, and an
+// ace has no use in the tableau. Anything else is the player's call: a low
 // card can still be needed to park a card on and free what lies under it.
 // Once the stock and waste are empty and every card is face up, the lowest
 // card left always tops its pile and is always safe, so the rule still
