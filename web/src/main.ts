@@ -7,7 +7,6 @@ import {
   CARD_H,
   CARD_W,
   HUD_H,
-  MAX_SCREEN_H,
   SCREEN_H,
   SCREEN_W,
   cardId,
@@ -43,6 +42,11 @@ import {
 } from "./stats";
 import type { Stats } from "./stats";
 import { displayScore, finalScore } from "./scoring";
+import { computeStage, fitBoard } from "./viewport-fit";
+import type { ViewportReadings } from "./viewport-fit";
+import { readViewport } from "./viewport-readings";
+import type { FitLogEntry, LayoutState } from "./diagnostics-report";
+import { closeDiagnostics, isDiagnosticsOpen, openDiagnostics } from "./layout-diagnostics";
 
 // ---------------------------------------------------------------------------
 // Canvas setup
@@ -53,12 +57,24 @@ import { displayScore, finalScore } from "./scoring";
 // instead of relying on CSS image-rendering support.
 const canvas = document.querySelector<HTMLCanvasElement>("#screen");
 const frame = document.querySelector<HTMLElement>("#frame");
+const probe = document.querySelector<HTMLElement>("#viewport-probe");
+const statusStrip = document.querySelector<HTMLElement>("#status-strip");
 const dealInputOrNull = document.querySelector<HTMLInputElement>("#deal-input");
 const screenCtxOrNull = canvas?.getContext("2d");
 const buffer = document.createElement("canvas");
 const ctxOrNull = buffer.getContext("2d");
-if (!canvas || !frame || !dealInputOrNull || !screenCtxOrNull || !ctxOrNull) {
-  throw new Error("Missing #screen canvas");
+if (
+  !canvas ||
+  !frame ||
+  !probe ||
+  !statusStrip ||
+  !dealInputOrNull ||
+  !screenCtxOrNull ||
+  !ctxOrNull
+) {
+  throw new Error(
+    "index.html lacks #screen, #frame, #viewport-probe, #status-strip or #deal-input, or canvas 2D is unavailable",
+  );
 }
 const dealInput: HTMLInputElement = dealInputOrNull;
 const screenCtx: CanvasRenderingContext2D = screenCtxOrNull;
@@ -103,53 +119,63 @@ const cycleScene = (): void => {
   sceneLabelUntil = performance.now() + SCENE_LABEL_MS;
 };
 
-// The body's box minus the safe-area padding index.html puts on it. Measured
-// from the laid-out body rather than window.innerHeight, which an installed
-// iOS app reports short by the status bar's height (issue #39).
-const availableArea = (): { w: number; h: number } => {
-  const body = document.body;
-  const style = getComputedStyle(body);
-  const px = (value: string): number => Number.parseFloat(value) || 0;
-  return {
-    w: Math.max(1, body.clientWidth - px(style.paddingLeft) - px(style.paddingRight)),
-    h: Math.max(1, body.clientHeight - px(style.paddingTop) - px(style.paddingBottom)),
-  };
-};
+// Browser tests stand in for an iPhone by forcing these (dev builds only).
+type ViewportOverrides = Partial<Pick<ViewportReadings, "insets" | "standalone" | "ios">>;
+let viewportOverrides: ViewportOverrides = {};
+// The last few fits that changed anything, for the layout diagnostics.
+const fitLog: FitLogEntry[] = [];
+const FIT_LOG_SIZE = 6;
+let lastPlace = "";
+let lastSize = "";
 
-let lastFitKey = "";
-
-// Portrait screens get a taller logical board instead of letterboxing.
-const fitToWindow = (): void => {
-  const area = availableArea();
-  const aspectHeight = Math.round((SCREEN_W * area.h) / area.w);
-  const nextH = Math.min(MAX_SCREEN_H, Math.max(SCREEN_H, aspectHeight));
-  if (nextH !== screenH) {
-    screenH = nextH;
+// Places and sizes the board for the screen (see viewport-fit.ts). It runs on
+// every hint that the viewport or the safe-area insets might have changed,
+// and only moves the frame or resizes the canvas when the fit has changed.
+// Returns what it measured and chose, for the layout diagnostics.
+const fitToWindow = (trigger: string): LayoutState => {
+  const readings: ViewportReadings = { ...readViewport(probe), ...viewportOverrides };
+  const stage = computeStage(readings);
+  const fit = fitBoard(stage.box);
+  statusStrip.style.display = stage.stripH > 0 ? "block" : "none";
+  statusStrip.style.height = `${stage.stripH}px`;
+  if (fit.screenH !== screenH) {
+    screenH = fit.screenH;
     sizeBuffer(screenH);
     background = buildBackground(scene, screenH);
     relayout();
   }
-
-  const fit = Math.min(area.w / SCREEN_W, area.h / screenH);
-  // Whole-number scaling keeps pixels square when there's room for it.
-  const scale = fit >= 2 ? Math.floor(fit) : fit;
-  const cssW = Math.floor(SCREEN_W * scale);
-  const cssH = Math.floor(screenH * scale);
   const dpr = window.devicePixelRatio || 1;
+  const { x, y, w, h } = fit.frame;
+  const place = `${x},${y}`;
   // Setting a canvas's size clears it even to the same value, and several
-  // triggers (resize, its follow-up frame, the ResizeObserver) can fit for one
-  // change, so skip refits that change nothing to avoid blank frames.
-  const fitKey = `${cssW}x${cssH}@${dpr}:${screenH}`;
-  if (fitKey === lastFitKey) return;
-  lastFitKey = fitKey;
-  frame.style.width = `${cssW}px`;
-  frame.style.height = `${cssH}px`;
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(cssH * dpr);
-  ctx.imageSmoothingEnabled = false;
-  screenCtx.imageSmoothingEnabled = false;
-  positionDealInput();
+  // triggers can fit for one change, so it is only resized when its size
+  // changes, to avoid blank frames.
+  const size = `${w}x${h}@${dpr}:${screenH}`;
+  if (place !== lastPlace || size !== lastSize) {
+    fitLog.push({ at: performance.now(), trigger, box: stage.box, scale: fit.scale });
+    if (fitLog.length > FIT_LOG_SIZE) fitLog.shift();
+  }
+  if (place !== lastPlace) {
+    lastPlace = place;
+    frame.style.left = `${x}px`;
+    frame.style.top = `${y}px`;
+  }
+  if (size !== lastSize) {
+    lastSize = size;
+    frame.style.width = `${w}px`;
+    frame.style.height = `${h}px`;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.imageSmoothingEnabled = false;
+    screenCtx.imageSmoothingEnabled = false;
+    positionDealInput();
+  }
+  return { readings, stage, fit, fitLog: [...fitLog] };
 };
+
+// The diagnostics re-read this every second, so they fit the board afresh:
+// what they show is always what the board was just fitted from.
+const diagnosticsState = (): LayoutState => fitToWindow("diagnostics");
 
 const presentBuffer = (): void => {
   screenCtx.drawImage(buffer, 0, 0, canvas.width, canvas.height);
@@ -754,6 +780,7 @@ type Button = {
     | "background"
     | "again"
     | "close"
+    | "info"
     | "reset"
     | "resetYes"
     | "resetNo"
@@ -839,30 +866,39 @@ const hitRect = (button: Button): Rect =>
     ? { x: button.rect.x - 1, y: screenH - BAR_H, w: button.rect.w + 2, h: BAR_H }
     : button.rect;
 
-// Two buttons side by side along the bottom of the centred panel.
-const panelButtonPair = (
-  left: Button["id"],
-  leftLabel: string,
-  right: Button["id"],
-  rightLabel: string,
-): Button[] => {
+// Buttons in a row of fixed slots along the bottom of the centred panel; a
+// null slot stays empty, so a button that replaces another lands where it was.
+const panelButtonRow = (slots: ReadonlyArray<readonly [Button["id"], string] | null>): Button[] => {
   const PANEL = panel();
   const w = 36;
   const gap = 6;
-  const x = Math.round((SCREEN_W - w - gap - w) / 2);
+  const x = Math.round((SCREEN_W - slots.length * (w + gap) + gap) / 2);
   const y = PANEL.y + PANEL.h - 18;
-  return [
-    { id: left, label: leftLabel, rect: { x, y, w, h: 11 }, enabled: true },
-    { id: right, label: rightLabel, rect: { x: x + w + gap, y, w, h: 11 }, enabled: true },
-  ];
+  return slots.flatMap((slot, index) =>
+    slot
+      ? [
+          {
+            id: slot[0],
+            label: slot[1],
+            rect: { x: x + index * (w + gap), y, w, h: 11 },
+            enabled: true,
+          },
+        ]
+      : [],
+  );
 };
 // NO takes RESET's slot, so a double-tap on RESET lands on NO instead of
-// wiping the stats unread. (A double-tap on CLOSE is harmless: the panel has
-// already gone.)
+// wiping the stats unread. (A double-tap on CLOSE or INFO is harmless: the
+// panel has gone, or the diagnostics cover it.) INFO opens the layout
+// diagnostics, for checking the layout on a phone (issue #39).
 const statsButtons = (): Button[] =>
   resetConfirming
-    ? panelButtonPair("resetNo", "NO", "resetYes", "YES")
-    : panelButtonPair("reset", "RESET", "close", "CLOSE");
+    ? panelButtonRow([["resetNo", "NO"], null, ["resetYes", "YES"]])
+    : panelButtonRow([
+        ["reset", "RESET"],
+        ["info", "INFO"],
+        ["close", "CLOSE"],
+      ]);
 
 // A smaller panel than the win screen: being stuck isn't the end of the
 // world, and the board stays visible around it.
@@ -905,6 +941,11 @@ const pressButton = (button: Button): void => {
   if (button.id === "new" || button.id === "again" || button.id === "stuckNew") newGame();
   if (button.id === "stats") openStats();
   if (button.id === "close") closeStats();
+  if (button.id === "info") {
+    // Closed first, so dismissing the diagnostics goes straight back to the board.
+    closeStats();
+    openDiagnostics(diagnosticsState, frame);
+  }
   if (button.id === "reset") resetConfirming = true;
   if (button.id === "resetNo") resetConfirming = false;
   if (button.id === "resetYes") resetAllStats();
@@ -990,8 +1031,7 @@ function closeDealDialog(): void {
   dealInput.blur();
   dealInput.style.display = "none";
   // iOS scrolls the page to show a focused input and can leave it scrolled
-  // after the keyboard closes; in the installed app the page is taller than
-  // the viewport, so that would push the board under the status bar.
+  // after the keyboard closes; put the page back level with the screen.
   window.scrollTo(0, 0);
 }
 
@@ -1094,9 +1134,27 @@ canvas.addEventListener("mousedown", (event) => {
   if (dealDialogOpen) event.preventDefault();
 });
 
+// Holding the top bar beside the deal number this long opens the layout
+// diagnostics: a way in for when STATS, in the bottom bar, can't be reached
+// (issue #39).
+const DIAGNOSTICS_HOLD_MS = 800;
+let diagnosticsHold: { pointerId: number; x: number; y: number; timer: number } | null = null;
+
+const cancelDiagnosticsHold = (): void => {
+  if (diagnosticsHold) window.clearTimeout(diagnosticsHold.timer);
+  diagnosticsHold = null;
+};
+
 canvas.addEventListener("pointerdown", (event) => {
-  // Primary button only, and one pointer at a time (a second finger is ignored).
+  // Primary button only, and one drag at a time (a second finger can't start
+  // another).
   if (event.button !== 0 || drag) return;
+  cancelDiagnosticsHold();
+  // A tap outside the layout diagnostics closes them, and only that.
+  if (isDiagnosticsOpen()) {
+    closeDiagnostics();
+    return;
+  }
   const { x, y } = toLogical(event);
   const button = activeButtons().find((candidate) => pointInRect(hitRect(candidate), x, y));
   if (button) {
@@ -1125,6 +1183,21 @@ canvas.addEventListener("pointerdown", (event) => {
   if (pointInRect(dealLabelRect(), x, y)) {
     openDealDialog();
     return;
+  }
+  // The rest of the top bar does nothing on a tap, so a tap there carries on
+  // as before.
+  if (y < HUD_H) {
+    diagnosticsHold = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      timer: window.setTimeout(() => {
+        diagnosticsHold = null;
+        openDiagnostics(diagnosticsState, frame);
+      }, DIAGNOSTICS_HOLD_MS),
+    };
+    // So letting go off the canvas still cancels it.
+    canvas.setPointerCapture(event.pointerId);
   }
   if (session.finishedSeconds !== null) return;
   // Tapping anywhere else just closes the notice, so the player can look.
@@ -1171,6 +1244,13 @@ canvas.addEventListener("pointerdown", (event) => {
 const DRAG_THRESHOLD_PX = 6;
 
 canvas.addEventListener("pointermove", (event) => {
+  const hold = diagnosticsHold;
+  if (
+    hold?.pointerId === event.pointerId &&
+    Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > DRAG_THRESHOLD_PX
+  ) {
+    cancelDiagnosticsHold();
+  }
   if (drag?.pointerId !== event.pointerId) return;
   const { x, y } = toLogical(event);
   drag.pointerX = x;
@@ -1248,20 +1328,32 @@ const endDrag = (cancelled: boolean): void => {
 };
 
 canvas.addEventListener("pointerup", (event) => {
+  if (diagnosticsHold?.pointerId === event.pointerId) cancelDiagnosticsHold();
   if (drag?.pointerId === event.pointerId) endDrag(false);
 });
 canvas.addEventListener("pointercancel", (event) => {
+  if (diagnosticsHold?.pointerId === event.pointerId) cancelDiagnosticsHold();
   if (drag?.pointerId === event.pointerId) endDrag(true);
 });
 // Safety net: if the browser drops the capture without a pointerup, clear the
 // drag so later presses aren't ignored. (After a normal pointerup, drag is
 // already null and this does nothing.)
 canvas.addEventListener("lostpointercapture", (event) => {
+  if (diagnosticsHold?.pointerId === event.pointerId) cancelDiagnosticsHold();
   if (drag?.pointerId === event.pointerId) endDrag(true);
 });
 
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
+  // The layout diagnostics cover the board: Esc closes them and game keys do
+  // nothing, but copying their text still works.
+  if (isDiagnosticsOpen()) {
+    if (key === "escape") {
+      closeDiagnostics();
+      event.preventDefault();
+    }
+    return;
+  }
   // The deal dialog is modal too. Its field handles Enter and Esc; this
   // catches them when focus has wandered off the field.
   if (dealDialogOpen) {
@@ -1748,16 +1840,32 @@ const tick = (now: number): void => {
   requestAnimationFrame(tick);
 };
 
-// Re-fit again a frame later too: on rotation WebKit can update the
-// safe-area insets after the resize event has fired.
-window.addEventListener("resize", () => {
-  fitToWindow();
-  requestAnimationFrame(fitToWindow);
-});
-// The safe-area insets can also settle after launch with no resize event (an
-// installed iOS app); they change the body's padding, so watch its box.
-new ResizeObserver(() => fitToWindow()).observe(document.body, { box: "content-box" });
-fitToWindow();
+// Fit again on every event that says the viewport or the safe-area insets may
+// have changed, and again a frame and half a second after it: WebKit can
+// update the insets after the event that announced the change. An installed
+// iOS app's viewport and insets can also settle after launch, or on coming
+// back from the background, with no event at all (issue #39), hence the watch
+// on the probe's box (its padding is the insets) and the timers. Fits that
+// change nothing don't touch the frame or canvas.
+const refit = (trigger: string): void => {
+  fitToWindow(trigger);
+  requestAnimationFrame(() => fitToWindow(`${trigger} +frame`));
+  window.setTimeout(() => fitToWindow(`${trigger} +500ms`), 500);
+};
+window.addEventListener("resize", () => refit("resize"));
+window.addEventListener("orientationchange", () => refit("orientation"));
+window.visualViewport?.addEventListener("resize", () => refit("visual resize"));
+window.addEventListener("pageshow", () => refit("pageshow"));
+// Two observers: the probe's content box changes with the insets alone, and
+// its border box with the viewport, even when the top inset changes by the
+// same amount (starting below the status bar or drawing under it moves both
+// by the status bar's height, leaving the content box as it was).
+for (const box of ["border-box", "content-box"] as const) {
+  new ResizeObserver(() => fitToWindow(`probe ${box}`)).observe(probe, { box });
+}
+fitToWindow("start");
+for (const delay of [100, 500, 1500, 4000])
+  window.setTimeout(() => fitToWindow(`start +${delay}ms`), delay);
 if (resumed) {
   // Cards appear in place; finish any auto-play the refresh interrupted.
   if (resumeAutoPlay && session.finishedSeconds === null) startAutoPlay(AUTO_START_MS);
@@ -1770,6 +1878,7 @@ if (resumed) {
 window.addEventListener("pagehide", saveGame);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") saveGame();
+  else refit("visible");
 });
 requestAnimationFrame(tick);
 registerServiceWorker();
@@ -1797,5 +1906,14 @@ if (import.meta.env.DEV) {
       return true;
     },
     usefulMoves: () => session.game.usefulMoves(),
+    // Stands in for an iPhone in a desktop browser: forces the safe-area
+    // insets, the installed state and iOS detection, then fits again. {}
+    // goes back to the real readings.
+    simulateViewport: (overrides: ViewportOverrides): void => {
+      viewportOverrides = overrides;
+      fitToWindow("simulated");
+    },
+    layout: (): LayoutState => fitToWindow("dev hook"),
+    openDiagnostics: (): void => openDiagnostics(diagnosticsState, frame),
   };
 }

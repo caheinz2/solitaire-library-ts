@@ -13,58 +13,92 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <!-- The page runs under the status bar and keeps clear of it with the
-         safe-area padding below, so the bar shows the board's backdrop. -->
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- No apple-mobile-web-app-status-bar-style, and never black-translucent
+         (issue #39), which Apple has deprecated. Without it an installed app
+         starts below the status bar, and iOS should paint the bar in the
+         colour of the status strip below instead of blurring the top of the
+         page. iOS keeps the style an icon was added with, so the board still
+         copes with old installs that draw under the status bar
+         (src/viewport-fit.ts). -->
     <meta name="apple-mobile-web-app-title" content="solitaire" />
     <title>lofi solitaire</title>
     <style>
-      /* Keep the board out from under the iPhone status bar, notch and home
-         indicator (issue #39). The extra top space, only when there is an
-         inset, clears the blur iOS draws just below the status bar: 10px
-         still left the top bar's edge in it on an iPhone. */
       :root {
-        --safe-top: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px), 20px));
-        --safe-right: env(safe-area-inset-right, 0px);
-        --safe-bottom: env(safe-area-inset-bottom, 0px);
-        --safe-left: env(safe-area-inset-left, 0px);
-      }
-      /* iOS only (-webkit-touch-callout): cap the bottom inset at the home
-         indicator's height, since an installed iOS 26 app can report an
-         inflated value at launch. Android's nav bar can be taller, so it
-         keeps the real inset. */
-      @supports (-webkit-touch-callout: none) {
-        :root {
-          --safe-bottom: min(env(safe-area-inset-bottom, 0px), 34px);
-        }
+        /* The page colour, also theme-color above and in the manifest. */
+        --page-bg: #14111a;
       }
       html,
       body {
         margin: 0;
         height: 100%;
-        background: #14111a;
+        background: var(--page-bg);
         overflow: hidden;
       }
-      /* In an installed iOS 26 app running under the status bar, 100% (and
-         dvh/svh) come up short by the status bar's height, so the page stops
-         above the bottom of the screen; lvh is the full screen there. Drop
-         this once WebKit fixes it. Browser tabs keep 100%, which follows
-         Safari's toolbars. */
+      /* No rubber-band bounce or pull-to-refresh: a swipe that starts beside
+         the board would otherwise drag the whole page, fixed board included. */
+      html {
+        overscroll-behavior: none;
+      }
+      /* An installed iOS app that draws under the status bar can be laid out
+         one status bar short; making the page as tall as the screen there is
+         the workaround frappe-ui#1289 found in the iOS 26.2 Simulator (WebKit
+         301108 is the same in Safari), and the board copes either way. In an
+         app that starts below the status bar the inset is 0, so this is just
+         100% (100lvh would wrongly include the status bar there, WebKit
+         316008). */
       @media (display-mode: standalone) {
         html {
-          height: 100lvh;
+          min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px)));
         }
       }
       body {
-        box-sizing: border-box;
-        padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
-        display: grid;
-        place-items: center;
         background:
-          radial-gradient(ellipse at 20% 0%, rgba(232, 184, 96, 0.08), transparent 60%), #14111a;
+          radial-gradient(ellipse at 20% 0%, rgba(232, 184, 96, 0.08), transparent 60%),
+          var(--page-bg);
       }
+      /* Measures the viewport that fixed elements are laid out in, and the
+         safe-area insets as its padding (src/viewport-readings.ts). */
+      #viewport-probe {
+        position: fixed;
+        inset: 0;
+        box-sizing: border-box;
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+          env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+        visibility: hidden;
+        pointer-events: none;
+        z-index: -1;
+      }
+      /* In an installed iOS app, a full-width, opaque, fixed strip at the top
+         should make iOS paint the status bar in its colour and drop the blur it
+         draws over the top of the page (on an iPhone: an iPad keeps a hard
+         edge there). WebKit's rules: the element at the top centre, 4px down,
+         at least 90% of the width, over 10px tall, an opaque background
+         colour, no backdrop-filter. The board never sits under it, and keeps
+         clear of the blur anyway (src/viewport-fit.ts, where STATUS_STRIP_H
+         must match the 12px); the script keeps the height in step after the
+         first paint. */
+      #status-strip {
+        display: none;
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 1;
+        height: calc(env(safe-area-inset-top, 0px) + 12px);
+        background-color: var(--page-bg);
+      }
+      @supports (-webkit-touch-callout: none) {
+        @media (display-mode: standalone) {
+          #status-strip {
+            display: block;
+          }
+        }
+      }
+      /* Placed and sized by the script, in the probe's coordinates. */
       #frame {
-        position: relative;
+        position: fixed;
+        left: 0;
+        top: 0;
         box-shadow:
           0 0 0 2px #0d0b12,
           0 10px 40px rgba(0, 0, 0, 0.6);
@@ -113,9 +147,88 @@
           radial-gradient(ellipse at center, transparent 60%, rgba(8, 5, 12, 0.4) 100%);
         mix-blend-mode: multiply;
       }
+      /* Layout diagnostics (STATS, then INFO; src/layout-diagnostics.ts): what
+         the page measures, for comparing with a screenshot from a phone. The
+         text sits mid-screen so the top and bottom edges stay visible. */
+      #diagnostics {
+        position: fixed;
+        z-index: 2;
+        left: max(8px, env(safe-area-inset-left, 0px));
+        right: max(8px, env(safe-area-inset-right, 0px));
+        top: 22%;
+        max-height: 56%;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px;
+        background: rgba(13, 11, 18, 0.92);
+        border: 1px solid #a8824a;
+        color: #e6d9bf;
+        font:
+          11px/1.35 ui-monospace,
+          Menlo,
+          Consolas,
+          monospace;
+      }
+      #diagnostics pre {
+        flex: 1 1 auto;
+        min-height: 0;
+        margin: 0;
+        overflow: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        -webkit-user-select: text;
+        user-select: text;
+        touch-action: pan-y;
+      }
+      #diagnostics .diagnostics-buttons {
+        display: flex;
+        gap: 8px;
+        justify-content: flex-end;
+      }
+      #diagnostics button {
+        font: inherit;
+        color: #e6d9bf;
+        background: #5d4670;
+        border: 0;
+        border-top: 1px solid #7a5f8c;
+        padding: 8px 14px;
+      }
+      .diagnostics-outline {
+        position: fixed;
+        z-index: 2;
+        box-sizing: border-box;
+        border: 1px dashed;
+        pointer-events: none;
+        font:
+          9px/1 ui-monospace,
+          Menlo,
+          Consolas,
+          monospace;
+      }
+      .diagnostics-outline span {
+        position: absolute;
+        padding: 1px 2px;
+        background: rgba(13, 11, 18, 0.8);
+      }
+      .diagnostics-outline .top-left {
+        left: 2px;
+        top: 2px;
+      }
+      .diagnostics-outline .top-right {
+        right: 2px;
+        top: 2px;
+      }
+      .diagnostics-outline .bottom-left {
+        left: 2px;
+        bottom: 2px;
+      }
     </style>
   </head>
   <body>
+    <div id="viewport-probe" aria-hidden="true"></div>
+    <div id="status-strip" aria-hidden="true"></div>
     <div id="frame">
       <canvas id="screen" aria-label="Solitaire board"></canvas
       ><input
