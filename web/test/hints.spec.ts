@@ -47,6 +47,36 @@ describe("hintMoves", () => {
   it("keeps the full list rather than offering nothing", () => {
     expect(hintMoves([upFromTableau], board, new Set(["3-hearts"]))).toEqual([upFromTableau]);
   });
+
+  // Issue #55: 3♥ is not safe to send up while both black 2s are out, so a
+  // hint offers anything else that makes progress first, but still beats
+  // drawing.
+  it("puts sending an unsafe card up after other progress, ahead of drawing", () => {
+    const build: Move = { kind: "tableauToTableau", from: 0, to: 2, count: 2 };
+    expect(hintMoves([upFromTableau, build, draw], board, new Set())).toEqual([
+      build,
+      upFromTableau,
+      draw,
+    ]);
+  });
+
+  it("keeps a safe card's foundation move first", () => {
+    const safeBoard: BoardView = {
+      ...board,
+      foundations: [
+        board.foundations[0],
+        { suit: "clubs", cards: [card("A", "clubs"), card("2", "clubs")] },
+        { suit: "spades", cards: [card("A", "spades"), card("2", "spades")] },
+        { suit: null, cards: [] },
+      ],
+    };
+    const build: Move = { kind: "tableauToTableau", from: 0, to: 2, count: 2 };
+    expect(hintMoves([upFromTableau, build, draw], safeBoard, new Set())).toEqual([
+      upFromTableau,
+      build,
+      draw,
+    ]);
+  });
 });
 
 describe("hintHighlight", () => {

@@ -192,7 +192,7 @@ type Session = {
   finishedSeconds: number | null;
   // Stats count a deal's win once, even if it is undone and won again.
   winRecorded: boolean;
-  // Sending playable cards to the foundations, one every AUTO_STEP_MS.
+  // Sending safe cards to the foundations, one every AUTO_STEP_MS.
   autoPlaying: boolean;
   undoGroups: UndoGroups;
   // Cards the player just pulled down from a foundation. Auto-play leaves
@@ -372,9 +372,10 @@ const cancelDrag = (): void => {
 };
 
 // ---------------------------------------------------------------------------
-// Auto-play: after every player action (and each deal), every card that can
-// go to a foundation slides there one at a time, so each move animates and
-// the card it uncovers flips or the waste fan shifts before the next one.
+// Auto-play: after every player action (and each deal), every card that is
+// safe to send up (see isSafeToAutoPlay) slides there one at a time, so each
+// move animates and the card it uncovers flips or the waste fan shifts before
+// the next one.
 
 // Wait for the player's card to land (or the deal to finish) before starting.
 const AUTO_START_MS = 220;

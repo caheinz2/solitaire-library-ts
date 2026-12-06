@@ -70,12 +70,17 @@ by hostname from another device, list the names in an untracked
 that variable in the environment. Names are comma-separated, and a leading dot
 (`.example.net`) allows subdomains.
 
-- **Tap** a card to play it to the best spot (foundation first, then the best
-  tableau pile)
+- **Tap** a card to play it to the best spot: the foundation first if it is
+  safe to send up (see auto-play below), otherwise the best tableau pile first
+  and the foundation only if no pile takes it. HINT likewise lists sending an
+  unsafe card up after its other useful moves
 - **Drag** a card or a face-up run to place it exactly
 - **Tap the stock** to draw three
-- **Auto-play**: after every move, any card that can go to a foundation slides
-  there by itself, one at a time, which also finishes the game for you
+- **Auto-play**: after every move, cards that are safe to send up slide to the
+  foundations by themselves, one at a time: aces and twos always, and any
+  other card once both opposite-colour cards one rank lower are up (so nothing
+  could still need it). Tap or drag any other card up yourself. Once the stock
+  and waste are empty and every card is face up, this finishes the game for you
 - **UNDO** / `U` / `Ctrl+Z` takes back your last move together with the cards it
   sent up; **NEW** / `N`; draw with `Space` or `D`
 - A card you pull down from a foundation stays put until it is covered or moved
