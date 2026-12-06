@@ -1,4 +1,10 @@
-import type { Card, FoundationIndex, Game, TableauIndex } from "@caheinz2/solitaire-core";
+import type {
+  Card,
+  FoundationIndex,
+  Foundations,
+  Game,
+  TableauIndex,
+} from "@caheinz2/solitaire-core";
 import type { BoardView, CardLocation } from "./layout";
 
 export type GameActions = Pick<
@@ -119,19 +125,44 @@ const RANK_ORDER: ReadonlyArray<Card["rank"]> = [
   "K",
 ];
 
-// Auto-play: send one card that can go to a foundation there, lowest rank
-// first (waste before tableau on ties), passing over cards `skip` rejects.
-// Returns false when nothing can go.
-// Repeating it until false sends every playable card up, which also finishes
+const isRed = (card: Card): boolean => card.suit === "diamonds" || card.suit === "hearts";
+
+const foundationHeight = (foundations: Foundations, suit: Card["suit"]): number =>
+  foundations.find((foundation) => foundation.suit === suit)?.cards.length ?? 0;
+
+// The classic safe rule (AisleRiot's, see issue #55): a card may go up by
+// itself only when nothing still in play could need it as a base, that is
+// when both opposite-colour cards one rank lower are already up. Aces and
+// twos always qualify, since nothing builds on them in the tableau except
+// aces, which never stay there. Anything else is the player's call: a low
+// card can still be needed to park a card on and free what lies under it.
+// Once the stock and waste are empty and every card is face up, the lowest
+// card left always tops its pile and is always safe, so the rule still
+// finishes a won game by itself.
+export const isSafeToAutoPlay = (card: Card, foundations: Foundations): boolean => {
+  const rank = RANK_ORDER.indexOf(card.rank) + 1;
+  if (rank <= 2) return true;
+  const opposite: ReadonlyArray<Card["suit"]> = isRed(card)
+    ? ["clubs", "spades"]
+    : ["diamonds", "hearts"];
+  return opposite.every((suit) => foundationHeight(foundations, suit) >= rank - 1);
+};
+
+// Auto-play: send one safe card (see isSafeToAutoPlay) that can go to a
+// foundation there, lowest rank first (waste before tableau on ties), passing
+// over cards `skip` rejects. Returns false when nothing can go.
+// Repeating it until false sends every safe card up, which also finishes
 // the game once everything is face up.
 export const autoFoundationStep = (
   game: GameActions,
   board: BoardView,
   skip: (card: Card) => boolean = () => false,
 ): boolean => {
+  const passOver = (card: Card): boolean =>
+    skip(card) || !isSafeToAutoPlay(card, board.foundations);
   const candidates: { rank: number; play: () => boolean }[] = [];
   const wasteTop = board.waste.at(-1);
-  if (wasteTop && !skip(wasteTop)) {
+  if (wasteTop && !passOver(wasteTop)) {
     candidates.push({
       rank: RANK_ORDER.indexOf(wasteTop.rank),
       play: () =>
@@ -140,7 +171,7 @@ export const autoFoundationStep = (
   }
   for (const tableauIndex of TABLEAU_INDICES) {
     const top = board.tableau[tableauIndex].at(-1);
-    if (!top?.faceUp || skip(top)) continue;
+    if (!top?.faceUp || passOver(top)) continue;
     candidates.push({
       rank: RANK_ORDER.indexOf(top.rank),
       play: () =>
