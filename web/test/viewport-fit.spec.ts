@@ -368,6 +368,19 @@ describe("fitting the board elsewhere", () => {
     expect(frame.y + frame.h).toBeLessThanOrEqual(402 - 20);
   });
 
+  it("iPhone on its side, shorter than the screen: something is above it, so it keeps the gap", () => {
+    const readings = reading(
+      { name: "iPhone 14", w: 390, h: 844, statusBar: 47, homeIndicator: 34 },
+      { w: 844, h: 370 },
+      { top: 0, right: 47, bottom: 21, left: 47 },
+      { standalone: true },
+    );
+    expect(computeStage(readings)).toMatchObject({
+      mode: "ios-app-below-status-bar",
+      box: { y: APP_BLUR_GAP },
+    });
+  });
+
   it("iPhone on its side reporting no bottom inset: still clear of the home indicator", () => {
     const readings = reading(
       { name: "iPhone 14", w: 390, h: 844, statusBar: 47, homeIndicator: 34 },

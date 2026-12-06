@@ -24,11 +24,11 @@ export const readViewport = (probe: HTMLElement): ViewportReadings => {
   const box = probe.getBoundingClientRect();
   const style = getComputedStyle(probe);
   const root = document.documentElement;
-  // innerWidth/innerHeight follow what's visible: pinch zoom shrinks them, and
-  // so can the on-screen keyboard while the deal number is typed (Chrome on
-  // Android). The board shouldn't shrink with either, so 0 marks them as
-  // unavailable then; closing the keyboard resizes the visual viewport, which
-  // fits the board again.
+  // innerWidth/innerHeight follow what's visible under pinch zoom, and a
+  // browser could shrink them for the on-screen keyboard while the deal number
+  // is typed (Chrome doesn't by default; one that resizes the whole page
+  // shrinks the other readings too, so this can't help there). The board
+  // shouldn't shrink for either, so 0 marks them as unavailable then.
   const zoomed = (window.visualViewport?.scale ?? 1) > 1.01;
   const typing = document.activeElement instanceof HTMLInputElement;
   const visibleOnly = zoomed || typing;

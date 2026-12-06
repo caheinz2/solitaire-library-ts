@@ -148,17 +148,19 @@ const topEdge = (
     return { mode: "browser", top: inset + (readings.ios ? Math.min(inset, TAB_BLUR_GAP) : 0) };
   }
   if (!readings.ios) return { mode: "app", top: inset };
-  // iPhones hide the status bar on their side, so the board only clears the
-  // inset and the strip below it.
-  if (!portrait && screenAspect(readings) >= PHONE_ASPECT) {
-    return { mode: "ios-app-no-status-bar", top: inset + STATUS_STRIP_H };
-  }
-  if (inset > 0) return { mode: "ios-app-under-status-bar", top: inset + APP_BLUR_GAP };
   // An app that starts below the status bar is shorter than the screen by the
   // status bar (every iPhone shows one upright, and iPads always do).
   const screenTall = Math.max(readings.screenW, readings.screenH);
   const screenShort = Math.min(readings.screenW, readings.screenH);
-  if (viewH >= (portrait ? screenTall : screenShort) - 1) {
+  const fullHeight = viewH >= (portrait ? screenTall : screenShort) - 1;
+  // iPhones hide the status bar on their side, so a page as tall as the screen
+  // there only needs to clear the inset and the strip below it. One shorter
+  // than that has something above it, so it keeps the gap.
+  if (!portrait && fullHeight && screenAspect(readings) >= PHONE_ASPECT) {
+    return { mode: "ios-app-no-status-bar", top: inset + STATUS_STRIP_H };
+  }
+  if (inset > 0) return { mode: "ios-app-under-status-bar", top: inset + APP_BLUR_GAP };
+  if (fullHeight) {
     return { mode: "ios-app-under-status-bar-no-inset", top: FALLBACK_STATUS_BAR + APP_BLUR_GAP };
   }
   // The page starts at the status bar's bottom edge; the strip is within the gap.
