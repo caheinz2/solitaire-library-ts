@@ -170,15 +170,31 @@ describe("smartTargets", () => {
       expect(targets.slice(-4).every(isFoundation)).toBe(true);
     });
 
-    it("keeps the foundation first for a safe card", () => {
+    it("keeps the foundation first once the card is safe", () => {
       const board: BoardView = {
         ...emptyBoard,
-        foundations,
-        waste: [card("2", "spades")],
-        tableau: [[card("3", "hearts")], [], [], [], [], [], []],
+        foundations: foundationsUpTo({ hearts: "2", clubs: "2", spades: "2" }),
+        waste: [card("3", "hearts")],
+        tableau: [[], [card("4", "clubs")], [], [], [], [], []],
       };
 
       expect(smartTargets({ kind: "waste" }, board).slice(0, 4).every(isFoundation)).toBe(true);
+    });
+
+    // A king whose queen is up can still be the only base for an
+    // opposite-colour queen that is out, so it takes an empty pile first.
+    // A second tap sends it up (a king at its pile's base goes up first).
+    it("puts an unsafe king in an empty pile before the foundation", () => {
+      const board: BoardView = {
+        ...emptyBoard,
+        foundations: foundationsUpTo({ spades: "Q" }),
+        waste: [card("K", "spades")],
+        tableau: [[card("5", "hearts")], [], [], [], [], [], []],
+      };
+      const targets = smartTargets({ kind: "waste" }, board);
+
+      expect(targets.slice(0, 7).every((target) => target.kind === "tableau")).toBe(true);
+      expect(targets.slice(-4).every(isFoundation)).toBe(true);
     });
 
     it("tries the tableau first when moving the card turns one over", () => {

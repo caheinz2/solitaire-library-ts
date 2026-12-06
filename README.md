@@ -72,7 +72,8 @@ that variable in the environment. Names are comma-separated, and a leading dot
 
 - **Tap** a card to play it to the best spot: the foundation first if it is
   safe to send up (see auto-play below), otherwise the best tableau pile first
-  and the foundation only if no pile takes it. HINT ranks moves the same way
+  and the foundation only if no pile takes it. HINT likewise lists sending an
+  unsafe card up after its other useful moves
 - **Drag** a card or a face-up run to place it exactly
 - **Tap the stock** to draw three
 - **Auto-play**: after every move, cards that are safe to send up slide to the
