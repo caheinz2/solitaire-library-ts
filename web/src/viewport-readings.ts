@@ -6,11 +6,15 @@ import type { ViewportReadings } from "./viewport-fit";
 
 const px = (value: string): number => Number.parseFloat(value) || 0;
 
+/** iOS's own "launched from the home screen" flag; undefined elsewhere. */
+export const navigatorStandalone = (): boolean | undefined =>
+  (navigator as Navigator & { standalone?: boolean }).standalone;
+
 const isStandalone = (): boolean =>
   matchMedia("(display-mode: standalone)").matches ||
   matchMedia("(display-mode: fullscreen)").matches ||
-  // iOS's own flag, for any version that misses the media query.
-  (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  // For any iOS version that misses the media query.
+  navigatorStandalone() === true;
 
 // iOS and iPadOS, where every browser is WebKit: nothing else supports this.
 const isIOS = (): boolean => CSS.supports("-webkit-touch-callout", "none");

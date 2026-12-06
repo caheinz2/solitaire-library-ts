@@ -7,6 +7,7 @@ import { formatDiagnostics } from "./diagnostics-report";
 import type { DiagnosticsSnapshot, LayoutState } from "./diagnostics-report";
 import type { Rect } from "./layout";
 import { isUpdateReady } from "./pwa";
+import { navigatorStandalone } from "./viewport-readings";
 
 // One opening of the overlay.
 type Overlay = {
@@ -118,7 +119,7 @@ const snapshot = (current: Overlay, layout: LayoutState): DiagnosticsSnapshot =>
     // build it loaded, until NEW reloads it (pwa.ts).
     worker: isUpdateReady() ? `${current.worker}, newer build ready: NEW loads it` : current.worker,
     displayMode: displayMode(),
-    navigatorStandalone: (navigator as Navigator & { standalone?: boolean }).standalone,
+    navigatorStandalone: navigatorStandalone(),
     userAgent: navigator.userAgent,
     layout,
     visualViewport: visual

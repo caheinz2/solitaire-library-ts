@@ -1146,7 +1146,8 @@ const cancelDiagnosticsHold = (): void => {
 };
 
 canvas.addEventListener("pointerdown", (event) => {
-  // Primary button only, and one pointer at a time (a second finger is ignored).
+  // Primary button only, and one drag at a time (a second finger can't start
+  // another).
   if (event.button !== 0 || drag) return;
   cancelDiagnosticsHold();
   // A tap outside the layout diagnostics closes them, and only that.

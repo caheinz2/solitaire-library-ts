@@ -92,9 +92,6 @@ export type BoardFit = Readonly<{
     reaches below the top inset: more than 10px, so WebKit takes the status
     bar's colour from it. */
 export const STATUS_STRIP_H = 12;
-/** iOS can report an inflated bottom inset at launch; the home indicator never
-    needs more than this. Android's navigation bar can, so it isn't capped. */
-export const IOS_MAX_BOTTOM_INSET = 34;
 /** The home indicator's inset on every iPhone that has one, upright... */
 export const HOME_INDICATOR_INSET = 34;
 /** ...and the least any reports on its side (20 on the iPhone 17 family, 21
@@ -102,6 +99,10 @@ export const HOME_INDICATOR_INSET = 34;
     reported a bottom inset of 0 there (WebKit 317153), which would put the
     button bar behind the home indicator. */
 export const HOME_INDICATOR_INSET_SIDEWAYS = 20;
+/** iOS can report an inflated bottom inset at launch; the home indicator never
+    needs more than it has upright. Android's navigation bar can, so it isn't
+    capped. */
+export const IOS_MAX_BOTTOM_INSET = HOME_INDICATOR_INSET;
 /** iPhones with a home indicator are more than twice as tall as wide (2.16 or
     more, under Display Zoom too); those with a home button (1.78) and iPads
     (1.52 at most) aren't. */

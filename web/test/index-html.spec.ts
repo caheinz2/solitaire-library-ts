@@ -18,7 +18,8 @@ const rule = (selector: string): string => {
 describe("index.html, for installed iPhone apps", () => {
   it("doesn't ask iOS to draw the page under the status bar", () => {
     // Apple has deprecated black-translucent; without the meta tag the app
-    // starts below the status bar and iOS paints the bar in the strip's colour.
+    // starts below the status bar, and iOS should paint the bar in the strip's
+    // colour.
     expect(html).not.toMatch(/<meta[^>]*apple-mobile-web-app-status-bar-style/);
   });
 
