@@ -141,6 +141,84 @@ describe("smartTargets", () => {
 
     expect(targets.some((target) => target.kind === "tableau")).toBe(false);
   });
+
+  // Issue #55: tapping a card auto-play left down shouldn't throw away a base
+  // the player still needs.
+  describe("with a card that isn't safe to send up", () => {
+    const hearts = {
+      suit: "hearts" as const,
+      cards: [card("A", "hearts"), card("2", "hearts")],
+    };
+    const foundations: BoardView["foundations"] = [
+      hearts,
+      { suit: null, cards: [] },
+      { suit: null, cards: [] },
+      { suit: null, cards: [] },
+    ];
+    const isFoundation = (target: { kind: string }): boolean => target.kind === "foundation";
+
+    it("tries the tableau before the foundation for the waste card", () => {
+      const board: BoardView = {
+        ...emptyBoard,
+        foundations,
+        waste: [card("3", "hearts")],
+        tableau: [[], [card("4", "clubs")], [], [], [], [], []],
+      };
+      const targets = smartTargets({ kind: "waste" }, board);
+
+      expect(targets[0]).toEqual({ kind: "tableau", tableauIndex: 1 });
+      expect(targets.slice(-4).every(isFoundation)).toBe(true);
+    });
+
+    it("keeps the foundation first for a safe card", () => {
+      const board: BoardView = {
+        ...emptyBoard,
+        foundations,
+        waste: [card("2", "spades")],
+        tableau: [[card("3", "hearts")], [], [], [], [], [], []],
+      };
+
+      expect(smartTargets({ kind: "waste" }, board).slice(0, 4).every(isFoundation)).toBe(true);
+    });
+
+    it("tries the tableau first when moving the card turns one over", () => {
+      const board: BoardView = {
+        ...emptyBoard,
+        foundations,
+        tableau: [
+          [card("9", "clubs", false), card("3", "hearts")],
+          [card("4", "spades")],
+          [],
+          [],
+          [],
+          [],
+          [],
+        ],
+      };
+      const targets = smartTargets({ kind: "tableau", tableauIndex: 0, count: 1 }, board);
+
+      expect(targets[0]).toEqual({ kind: "tableau", tableauIndex: 1 });
+    });
+
+    it("sends a card already resting on a build up first", () => {
+      const board: BoardView = {
+        ...emptyBoard,
+        foundations,
+        tableau: [
+          [card("4", "spades"), card("3", "hearts")],
+          [card("4", "clubs")],
+          [],
+          [],
+          [],
+          [],
+          [],
+        ],
+      };
+      const targets = smartTargets({ kind: "tableau", tableauIndex: 0, count: 1 }, board);
+
+      expect(targets.slice(0, 4).every(isFoundation)).toBe(true);
+    });
+  });
 });
 
 describe("tryTargets with a real game", () => {
@@ -394,9 +472,13 @@ describe("autoFoundationStep and the safe rule", () => {
     expect(game.waste.at(-1)).toMatchObject({ rank: "3", suit: "hearts" });
     const column = game.tableau[5];
     expect(column.at(-1)).toMatchObject({ rank: "2", suit: "spades" });
-    // The useful move the old auto-play took away: 3♥ onto 4♣, then 2♠ on it.
+    // The useful move the old auto-play took away: 3♥ onto 4♣, then 2♠ on
+    // it. A tap on 3♥ makes it too, rather than sending 3♥ up by hand.
     expect(game.tableau[4].at(-1)).toMatchObject({ rank: "4", suit: "clubs" });
-    expect(game.moveWasteToTableau(4)).toBe(true);
+    expect(tryTargets(game, { kind: "waste" }, smartTargets({ kind: "waste" }, game))).toEqual({
+      kind: "tableau",
+      tableauIndex: 4,
+    });
     expect(game.moveTableauToTableau(5, 4, 1)).toBe(true);
     expect(game.tableau[5].at(-1)?.faceUp).toBe(true);
   });

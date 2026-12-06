@@ -1,6 +1,7 @@
-import type { Game, Move } from "@caheinz2/solitaire-core";
+import type { Card, Game, Move } from "@caheinz2/solitaire-core";
 import { cardId } from "./layout";
 import type { BoardView } from "./layout";
+import { isSafeToAutoPlay } from "./moves";
 
 // What a hint points at: the cards to pick up and where they go.
 export type HintTarget =
@@ -16,9 +17,20 @@ export type HintHighlight = Readonly<{
   target: HintTarget;
 }>;
 
+// The card a foundation move sends up, or undefined for any other move.
+const cardGoingUp = (move: Move, board: BoardView): Card | undefined => {
+  if (move.kind === "wasteToFoundation") return board.waste.at(-1);
+  if (move.kind === "tableauToFoundation") return board.tableau[move.tableauIndex].at(-1);
+  return undefined;
+};
+
 // The core's useful moves, minus sending a held-back card straight back to
 // the foundation it was just pulled from (auto-play leaves those alone on
 // purpose). If that leaves nothing, the full list stands.
+// The core ranks every foundation move first. A card auto-play left down is
+// unsafe (see isSafeToAutoPlay), so sending it up can throw away a base the
+// player still needs: those moves come after every other move that makes
+// progress, though still ahead of drawing.
 export const hintMoves = (
   moves: ReadonlyArray<Move>,
   board: BoardView,
@@ -29,7 +41,16 @@ export const hintMoves = (
     const top = board.tableau[move.tableauIndex].at(-1);
     return !top || !heldBack.has(cardId(top));
   });
-  return kept.length > 0 ? kept : moves;
+  const list = kept.length > 0 ? kept : moves;
+  const isUnsafeUp = (move: Move): boolean => {
+    const card = cardGoingUp(move, board);
+    return !!card && !isSafeToAutoPlay(card, board.foundations);
+  };
+  return [
+    ...list.filter((move) => move.kind !== "draw" && !isUnsafeUp(move)),
+    ...list.filter(isUnsafeUp),
+    ...list.filter((move) => move.kind === "draw"),
+  ];
 };
 
 export const hintHighlight = (move: Move, board: BoardView): HintHighlight => {
