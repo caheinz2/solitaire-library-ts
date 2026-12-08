@@ -2042,6 +2042,14 @@ if (import.meta.env.DEV) {
       return true;
     },
     usefulMoves: () => session.game.usefulMoves(),
+    // Draws a given position, such as the longest column Klondike can build,
+    // which no quick run of moves reaches (issue #60). It's only a picture:
+    // the game underneath is unchanged, and the next move or deal replaces it.
+    showBoard: (view: BoardView): void => {
+      cancelDrag();
+      board = view;
+      layout = computeLayout(board, shape);
+    },
     // Stands in for an iPhone in a desktop browser: forces the safe-area
     // insets, the installed state and iOS detection, then fits again. {}
     // goes back to the real readings.
