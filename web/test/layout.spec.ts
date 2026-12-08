@@ -328,7 +328,7 @@ describe("computeLayout in the readable style", () => {
     ...LANDSCAPE_SHAPES.filter((shape) => shape.readable),
   ];
 
-  it("fans the waste wide enough to show every big corner index", () => {
+  it("fans the waste wide enough to show every big rank", () => {
     const widest = Math.max(
       ...RANKS.flatMap((rank) => SUITS.map((suit) => bigIndexRight({ rank, suit, faceUp: true }))),
     );
