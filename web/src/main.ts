@@ -1227,8 +1227,8 @@ canvas.addEventListener("mousedown", (event) => {
 });
 
 // Holding the top bar beside the deal number (on a board on its side, the
-// counters under the foundations) this long opens the layout diagnostics: a way in for when STATS, in the bottom bar, can't be reached
-// (issue #39).
+// counters under the foundations) this long opens the layout diagnostics: a
+// way in for when STATS, in the bottom bar, can't be reached (issue #39).
 const DIAGNOSTICS_HOLD_MS = 800;
 let diagnosticsHold: { pointerId: number; x: number; y: number; timer: number } | null = null;
 
