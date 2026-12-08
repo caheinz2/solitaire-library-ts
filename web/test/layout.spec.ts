@@ -2,8 +2,11 @@ import { Game } from "@caheinz2/solitaire-core";
 import type { Card } from "@caheinz2/solitaire-core";
 import {
   CARD_H,
+  BAR_CLEARANCE,
   CARD_W,
   COMPACT_INDEX_BOTTOM,
+  LANDSCAPE_MARGIN,
+  NORMAL_SPACING,
   LANDSCAPE_MAX_H,
   LANDSCAPE_MIN_H,
   MAX_SCREEN_H,
@@ -19,6 +22,7 @@ import {
   landscapeMaxW,
   landscapeMinW,
   portraitShape,
+  uncoveredBy,
   wasteFan,
 } from "../src/layout";
 import type { BoardShape, BoardView, Layout, Rect } from "../src/layout";
@@ -142,7 +146,7 @@ describe("computeLayout", () => {
     expect(step(MAX_SCREEN_H)).toBe(16);
   });
 
-  it("squeezes a very tall pile back to the base spacing on a slightly taller board", () => {
+  it("squeezes a very tall pile's face-down cards to keep its run's spacing", () => {
     const pile: Card[] = [
       ...Array.from({ length: 6 }, (): Card => ({ rank: "2", suit: "clubs", faceUp: false })),
       ...(["K", "Q", "J", "10", "9", "8", "7", "6", "5", "4", "3", "2", "A"] as const).map(
@@ -156,7 +160,9 @@ describe("computeLayout", () => {
       portraitShape(screenH),
     ).cards;
 
-    expect(cards.at(-1)!.y - cards.at(-2)!.y).toBe(11);
+    // Face-down cards give way first (issue #60), so the run keeps its 12.
+    expect(cards[1]!.y - cards[0]!.y).toBe(NORMAL_SPACING.minFaceDown);
+    expect(cards.at(-1)!.y - cards.at(-2)!.y).toBe(12);
     expect(cards.at(-1)!.y + CARD_H).toBeLessThanOrEqual(screenH - 16);
   });
 
@@ -425,13 +431,16 @@ describe("the longest possible column", () => {
     `${shape.landscape ? "landscape" : "portrait"} ${shape.w}x${shape.h}` +
     `${shape.readable ? " readable" : ""}, ${pile.length} cards`;
 
-  it("stays on the board and above the buttons", () => {
+  it("stays on the board and clear of the buttons", () => {
     for (const testCase of cases) {
       const { shape, pile } = testCase;
       const last = columnOf(shape, pile).cards.at(-1)!;
+      const limit = shape.landscape
+        ? shape.h - LANDSCAPE_MARGIN
+        : shape.h - barHeight(shape) - BAR_CLEARANCE;
       expect({ case: label(testCase), bottom: last.y + CARD_H }).toEqual({
         case: label(testCase),
-        bottom: Math.min(last.y + CARD_H, shape.h - barHeight(shape)),
+        bottom: Math.min(last.y + CARD_H, limit),
       });
     }
   });
@@ -450,7 +459,8 @@ describe("the longest possible column", () => {
         const needed = placement.compact
           ? COMPACT_FACE_INDEX_BOTTOM
           : shape.readable
-            ? BIG_INDEX_BOTTOM
+            ? // The double-size last row may lose one of its two pixels.
+              BIG_INDEX_BOTTOM - 1
             : FACE_INDEX_BOTTOM;
         expect({ case: label(testCase), index, step }).toEqual({
           case: label(testCase),
@@ -481,8 +491,38 @@ describe("the longest possible column", () => {
     }
   });
 
-  it("keeps the compact corner within the step it's given", () => {
+  it("asks each style for as much of a card as its corner index needs", () => {
     expect(COMPACT_INDEX_BOTTOM).toBeGreaterThanOrEqual(COMPACT_FACE_INDEX_BOTTOM);
+    expect(NORMAL_SPACING.indexBottom).toBeGreaterThanOrEqual(FACE_INDEX_BOTTOM);
+    expect(READABLE_SPACING.indexBottom).toBeGreaterThanOrEqual(BIG_INDEX_BOTTOM - 1);
+  });
+
+  it("squeezes face-down cards before the run", () => {
+    // Two face-down cards under eleven face-up on the shortest landscape
+    // board: at the face-down cards' full spacing the run would get 9.
+    const pile = [...longestPile.slice(4, 6), ...longestPile.slice(6, 17)];
+    const shape = landscape(landscapeMinW(false), LANDSCAPE_MIN_H);
+    const { cards } = columnOf(shape, pile);
+    expect(cards[1]!.y - cards[0]!.y).toBe(NORMAL_SPACING.minFaceDown);
+    expect(cards[3]!.y - cards[2]!.y).toBe(10);
+  });
+
+  it("keeps the big corners on a medium column that fits", () => {
+    const pile = longestPile.slice(6, 13);
+    for (const h of [SCREEN_H, 370, MAX_SCREEN_H]) {
+      const { cards } = columnOf(portraitShape(h, true), pile);
+      expect(cards.some((card) => card.compact)).toBe(false);
+    }
+  });
+
+  it("shows the whole face of the card a lifted run uncovers", () => {
+    const { cards } = columnOf(landscape(landscapeMinW(true), LANDSCAPE_MIN_H, true), longestPile);
+    const seven = cards.findIndex((card) => card.card.rank === "7");
+    const lifted = cards[seven]!.location;
+    expect(cards[seven - 1]!.compact).toBe(true);
+    expect(uncoveredBy(cards[seven - 1]!, lifted)).toBe(true);
+    expect(uncoveredBy(cards[seven - 2]!, lifted)).toBe(false);
+    expect(uncoveredBy(cards[seven - 1]!, undefined)).toBe(false);
   });
 
   it("leaves a column that isn't squeezed with its full faces", () => {

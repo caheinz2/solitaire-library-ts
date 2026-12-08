@@ -296,8 +296,9 @@ export type SpriteSheet = Readonly<{
   face: (card: Card) => HTMLCanvasElement;
   /** The readable style's face (issue #57). */
   bigFace: (card: Card) => HTMLCanvasElement;
-  /** Faces with the compact corner, for squeezed columns (issue #60). */
+  /** The normal face with the compact corner, for squeezed columns (issue #60). */
   compactFace: (card: Card) => HTMLCanvasElement;
+  /** The readable style's face with the compact corner. */
   bigCompactFace: (card: Card) => HTMLCanvasElement;
   back: HTMLCanvasElement;
   slots: Readonly<Record<"O" | "empty", HTMLCanvasElement>>;

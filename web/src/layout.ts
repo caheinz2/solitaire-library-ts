@@ -19,7 +19,7 @@ export const HUD_H = 11;
 const ROW_GAP = 7;
 export const BAR_H = 16;
 // The tableau stops this far above the bottom bar.
-const BAR_CLEARANCE = 3;
+export const BAR_CLEARANCE = 3;
 
 export const SCREEN_W = MARGIN * 2 + CARD_W * 7 + GAP * 6;
 // Minimum logical height; taller screens (phones) get a taller board.
@@ -76,7 +76,7 @@ type Spacing = Readonly<{
   fan: number;
 }>;
 
-const NORMAL_SPACING: Spacing = {
+export const NORMAL_SPACING: Spacing = {
   faceUp: 11,
   maxFaceUp: 16,
   faceDown: 4,
@@ -91,7 +91,9 @@ export const READABLE_SPACING: Spacing = {
   maxFaceUp: 18,
   faceDown: 3,
   minFaceDown: 2,
-  indexBottom: 16,
+  // Its rank is drawn at double size, so a step one row short of the whole
+  // index (16) still shows every glyph row, the last one a pixel thinner.
+  indexBottom: 15,
   fan: 13,
 };
 
@@ -100,7 +102,7 @@ const spacingOf = (shape: BoardShape): Spacing =>
 
 // A long column on a short board (a phone on its side, or the readable
 // style's big corners anywhere) can't show every card's whole corner index:
-// the longest needs 11 steps of 16 rows in the readable style, more than a
+// the longest needs 11 steps of 15 rows in the readable style, more than a
 // landscape board's height (issue #60). Its covered face-up cards are then
 // drawn with a compact corner, the small rank right under the top edge with
 // its suit beside it, which a step this deep shows in full. That keeps every
@@ -275,14 +277,16 @@ const pileOffsets = (
   const upFitting = (down: number): number =>
     Math.min(preferredUp, Math.floor((available - downCount * down) / Math.max(1, upCount)));
 
-  for (let down = spacing.faceDown; down >= spacing.minFaceDown; down -= 1) {
-    const up = upFitting(down);
-    if (up >= spacing.indexBottom) return { down, up, compact: false };
+  // Face-down cards give up their spacing first, for as long as that keeps
+  // the run at its preferred spacing...
+  for (let down = spacing.faceDown; down > spacing.minFaceDown; down -= 1) {
+    if (upFitting(down) >= preferredUp) return { down, up: preferredUp, compact: false };
   }
-  const down =
-    upFitting(spacing.minFaceDown) >= COMPACT_INDEX_BOTTOM
-      ? spacing.minFaceDown
-      : TIGHTEST_FACE_DOWN;
+  // ...then the run tightens, showing whole corners while it can...
+  const up = upFitting(spacing.minFaceDown);
+  if (up >= spacing.indexBottom) return { down: spacing.minFaceDown, up, compact: false };
+  // ...and compact corners after that.
+  const down = up >= COMPACT_INDEX_BOTTOM ? spacing.minFaceDown : TIGHTEST_FACE_DOWN;
   // Never below the compact corner: the tests keep every column Klondike
   // can build on the board at that spacing.
   return { down, up: Math.max(COMPACT_INDEX_BOTTOM, upFitting(down)), compact: true };
@@ -436,4 +440,19 @@ export const hitTestCard = (layout: Layout, x: number, y: number): CardPlacement
     }
   }
   return undefined;
+};
+
+/** Whether a placement is the card a lifted run (the first card of a drag)
+    uncovers: it then shows its whole face, not its compact corner. */
+export const uncoveredBy = (
+  placement: CardPlacement,
+  lifted: CardLocation | undefined,
+): boolean => {
+  const { location } = placement;
+  return (
+    lifted?.kind === "tableau" &&
+    location.kind === "tableau" &&
+    location.tableauIndex === lifted.tableauIndex &&
+    location.index === lifted.index - 1
+  );
 };
