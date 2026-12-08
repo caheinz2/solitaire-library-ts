@@ -1,4 +1,4 @@
-import { MAX_SCREEN_H, SCREEN_H, SCREEN_W } from "../src/layout";
+import { MAX_SCREEN_H, SCREEN_W } from "../src/layout";
 import {
   APP_BLUR_GAP,
   FALLBACK_STATUS_BAR,
@@ -305,7 +305,7 @@ describe("fitting the board on iPhones", () => {
 describe("fitBoard", () => {
   it("caps a tall, narrow box at the tallest board and centres it", () => {
     const fit = fitBoard({ x: 0, y: 0, w: SCREEN_W, h: 1200 });
-    expect(fit.screenH).toBe(MAX_SCREEN_H);
+    expect(fit.shape).toEqual({ w: SCREEN_W, h: MAX_SCREEN_H, landscape: false, readable: false });
     expect(fit.scale).toBe(1);
     expect(fit.frame).toEqual({ x: 0, y: (1200 - MAX_SCREEN_H) / 2, w: SCREEN_W, h: MAX_SCREEN_H });
   });
@@ -418,7 +418,7 @@ describe("fitting the board elsewhere", () => {
     });
   });
 
-  it("desktop browser: the whole window, whole-number scale, centred", () => {
+  it("desktop browser: the whole window, landscape at a whole-number scale (issue #57)", () => {
     const readings = reading(
       { name: "desktop", w: 1920, h: 1080, statusBar: 0, homeIndicator: 0 },
       { w: 1280, h: 800 },
@@ -428,9 +428,11 @@ describe("fitting the board elsewhere", () => {
     const stage = computeStage(readings);
     const fit = fitBoard(stage.box);
     expect(stage).toEqual({ mode: "browser", box: { x: 0, y: 0, w: 1280, h: 800 }, stripH: 0 });
-    expect(fit.screenH).toBe(SCREEN_H);
-    expect(fit.scale).toBe(3);
-    expect(fit.frame).toEqual({ x: 350, y: 22, w: 579, h: 756 });
+    // Upright it would be 3x; on its side, 4x.
+    expect(fitBoard(stage.box).shape.landscape).toBe(true);
+    expect(fit.scale).toBe(4);
+    expect(fit.shape).toEqual({ w: 320, h: 200, landscape: true, readable: false });
+    expect(fit.frame).toEqual({ x: 0, y: 0, w: 1280, h: 800 });
   });
 
   it("installed Android app: no strip, no blur gap, the real bottom inset", () => {
@@ -505,5 +507,104 @@ describe("fitting the board elsewhere", () => {
       w: 390,
       h: 797 - APP_BLUR_GAP - 34,
     });
+  });
+});
+
+// Issue #57: on its side the board used to be laid out for a tall screen and
+// shrunk to the short height. Now it switches to the landscape arrangement
+// whenever that shows the cards bigger.
+describe("fitting the board on a phone on its side", () => {
+  type Sideways = Readonly<{ name: string; readings: (phone: Phone) => ViewportReadings }>;
+  // Safari on its side keeps a compact tab bar at the top (about 50pt). The
+  // notch or Dynamic Island takes an inset on both sides, as tall as the
+  // status bar upright, and the home indicator 21pt at the bottom.
+  const notch = (phone: Phone): number => (phone.homeIndicator > 0 ? phone.statusBar : 0);
+  const sidewaysInsets = (phone: Phone, top: number): Insets => ({
+    top,
+    right: notch(phone),
+    bottom: phone.homeIndicator > 0 ? 21 : 0,
+    left: notch(phone),
+  });
+  const SIDEWAYS: ReadonlyArray<Sideways> = [
+    {
+      name: "Safari tab",
+      readings: (phone) =>
+        reading(phone, { w: phone.h, h: phone.w - 50 }, sidewaysInsets(phone, 0), {
+          standalone: false,
+        }),
+    },
+    {
+      // iOS 26 reports a 20pt top inset with no status bar showing.
+      name: "installed",
+      readings: (phone) =>
+        reading(phone, { w: phone.h, h: phone.w }, sidewaysInsets(phone, 20), {
+          standalone: true,
+        }),
+    },
+  ];
+  // How big the cards are upright: 2x where the width allows, else the width.
+  const uprightScale = (phone: Phone): number => Math.min(2, phone.w / SCREEN_W);
+
+  describe.each(PHONES)("$name", (phone) => {
+    it.each(SIDEWAYS)("$name: lands inside the box, landscape", ({ readings }) => {
+      for (const readable of [false, true]) {
+        const stage = computeStage(readings(phone));
+        const fit = fitBoard(stage.box, readable);
+        const { box } = stage;
+        expect(fit.shape.landscape).toBe(true);
+        expect(fit.shape.readable).toBe(readable);
+        expect(fit.frame.x).toBeGreaterThanOrEqual(box.x);
+        expect(fit.frame.y).toBeGreaterThanOrEqual(box.y);
+        expect(fit.frame.x + fit.frame.w).toBeLessThanOrEqual(box.x + box.w);
+        expect(fit.frame.y + fit.frame.h).toBeLessThanOrEqual(box.y + box.h);
+      }
+    });
+
+    it.each(SIDEWAYS)("$name: cards at least as big as upright", ({ readings }) => {
+      const fit = fitBoard(computeStage(readings(phone)).box);
+      expect(fit.scale).toBeGreaterThanOrEqual(uprightScale(phone));
+      // Whole-number scaling wherever the board can be 2x or more.
+      if (fit.scale >= 2) expect(Number.isInteger(fit.scale)).toBe(true);
+    });
+
+    it.each(SIDEWAYS)(
+      "$name: the readable board's cards are about as big as upright, at the least",
+      ({ readings }) => {
+        const fit = fitBoard(computeStage(readings(phone)).box, true);
+        // Its side columns are wider, for its bigger text; only the iPhone
+        // SE's narrow screen keeps it a little under 2x.
+        expect(fit.scale).toBeGreaterThanOrEqual(uprightScale(phone) * 0.94);
+      },
+    );
+  });
+
+  it.each([
+    { name: "Pixel 7", w: 412, h: 915, chrome: 80, nav: 48 },
+    { name: "Galaxy S24", w: 360, h: 780, chrome: 80, nav: 48 },
+  ])("$name in Chrome: landscape, at least as big as upright", ({ name, w, h, chrome, nav }) => {
+    const phone: Phone = { name, w, h, statusBar: 24, homeIndicator: 0 };
+    // Chrome's address bar and the status bar at the top; the navigation bar
+    // on one side.
+    const readings = reading(phone, { w: h - nav, h: w - chrome }, insetsOf(0, 0), {
+      standalone: false,
+      ios: false,
+    });
+    for (const readable of [false, true]) {
+      const fit = fitBoard(computeStage(readings).box, readable);
+      expect(fit.shape.landscape).toBe(true);
+      expect(fit.scale).toBeGreaterThanOrEqual(Math.min(2, w / SCREEN_W));
+    }
+  });
+
+  it("keeps the portrait board for a box that's only a little wider than tall", () => {
+    // A square-ish window: upright is as big as on its side, and wins the tie.
+    const fit = fitBoard({ x: 0, y: 0, w: 420, h: 400 });
+    expect(fit.shape.landscape).toBe(false);
+  });
+
+  it("never picks landscape for a box taller than wide", () => {
+    for (const readable of [false, true]) {
+      expect(fitBoard({ x: 0, y: 0, w: 390, h: 700 }, readable).shape.landscape).toBe(false);
+    }
   });
 });

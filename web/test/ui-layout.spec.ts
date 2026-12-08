@@ -1,0 +1,236 @@
+import { Game } from "@caheinz2/solitaire-core";
+import {
+  LANDSCAPE_MAX_H,
+  LANDSCAPE_MIN_H,
+  MAX_SCREEN_H,
+  SCREEN_H,
+  computeLayout,
+  landscapeMaxW,
+  landscapeMinW,
+  portraitShape,
+} from "../src/layout";
+import type { BoardShape, Rect } from "../src/layout";
+import { textWidth } from "../src/pixel-font";
+import {
+  barButtons,
+  dealLabelRect,
+  dealPanel,
+  fittingScale,
+  hudPlan,
+  mainPanel,
+  panelButton,
+  panelButtonRow,
+  panelStyle,
+  stuckPanel,
+  textHeight,
+} from "../src/ui-layout";
+import type { TextSpot } from "../src/ui-layout";
+
+const landscape = (w: number, h: number, readable: boolean): BoardShape => ({
+  w,
+  h,
+  landscape: true,
+  readable,
+});
+
+// Every kind of board at its smallest, a typical phone size and its biggest.
+const SHAPES: ReadonlyArray<BoardShape> = [false, true].flatMap((readable) => [
+  portraitShape(SCREEN_H, readable),
+  portraitShape(356, readable),
+  portraitShape(MAX_SCREEN_H, readable),
+  landscape(landscapeMinW(readable), LANDSCAPE_MIN_H, readable),
+  landscape(landscapeMinW(readable) + 17, 165, readable),
+  landscape(landscapeMaxW(readable), LANDSCAPE_MAX_H, readable),
+]);
+
+const inside = (inner: Rect, outer: Rect): boolean =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.w <= outer.x + outer.w &&
+  inner.y + inner.h <= outer.y + outer.h;
+
+const overlaps = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+const boardRect = (shape: BoardShape): Rect => ({ x: 0, y: 0, w: shape.w, h: shape.h });
+
+// The counters at their usual widest: a nine-digit deal, a long game.
+const HUD_TEXT = {
+  deal: "#123456789",
+  moves: "MOVES 345",
+  score: "SCORE 1234",
+  time: "12:34",
+} as const;
+
+const textRect = (spot: TextSpot, text: string, scale: number): Rect => {
+  const w = textWidth(text, scale);
+  return { x: spot.align === "left" ? spot.x : spot.x - w, y: spot.y, w, h: textHeight(scale) };
+};
+
+const hudRects = (shape: BoardShape): Rect[] => {
+  const plan = hudPlan(shape);
+  return (Object.keys(HUD_TEXT) as (keyof typeof HUD_TEXT)[]).map((key) =>
+    textRect(plan[key], HUD_TEXT[key], fittingScale(HUD_TEXT[key], plan.maxTextW, plan.scale)),
+  );
+};
+
+const describeShape = (shape: BoardShape): string =>
+  `${shape.landscape ? "landscape" : "portrait"} ${shape.readable ? "readable " : ""}${shape.w}x${shape.h}`;
+
+describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
+  "$name",
+  ({ shape }) => {
+    const board = boardRect(shape);
+    const piles = (() => {
+      const layout = computeLayout({ ...boardOfDeal(), waste: [] }, shape);
+      // The top row, and the first card's worth of each column.
+      return [layout.stock, layout.waste, ...layout.foundations, ...layout.tableau];
+    })();
+
+    it("keeps the counters on the board, apart, and at full size", () => {
+      const plan = hudPlan(shape);
+      const rects = hudRects(shape);
+      expect(inside(plan.backdrop, board)).toBe(true);
+      for (const rect of rects) expect(inside(rect, plan.backdrop)).toBe(true);
+      rects.forEach((a, i) =>
+        rects.slice(i + 1).forEach((b) => expect(overlaps(a, b)).toBe(false)),
+      );
+      for (const text of Object.values(HUD_TEXT)) {
+        expect(fittingScale(text, plan.maxTextW, plan.scale)).toBe(plan.scale);
+      }
+    });
+
+    it("keeps the counters and buttons off the piles", () => {
+      const plan = hudPlan(shape);
+      const buttons = barButtons(shape);
+      for (const pile of piles) {
+        expect(overlaps(plan.backdrop, pile)).toBe(false);
+        for (const button of buttons) expect(overlaps(button.hit, pile)).toBe(false);
+      }
+    });
+
+    it("puts five buttons on the board, apart, each inside its tap area", () => {
+      const buttons = barButtons(shape);
+      expect(buttons.map((button) => button.id)).toEqual([
+        "undo",
+        "new",
+        "stats",
+        "hint",
+        "background",
+      ]);
+      for (const button of buttons) {
+        expect(inside(button.rect, board)).toBe(true);
+        expect(inside(button.hit, board)).toBe(true);
+        expect(inside(button.rect, button.hit)).toBe(true);
+      }
+      buttons.forEach((a, i) =>
+        buttons.slice(i + 1).forEach((b) => expect(overlaps(a.hit, b.hit)).toBe(false)),
+      );
+    });
+
+    it("fits each label inside its button", () => {
+      const scale = shape.readable ? 2 : 1;
+      for (const button of barButtons(shape)) {
+        if (button.id === "background") continue;
+        const label = button.id.toUpperCase();
+        expect(textWidth(label, scale)).toBeLessThanOrEqual(button.rect.w - 2);
+      }
+    });
+
+    it("keeps the deal number's tap area on the board, round the number", () => {
+      const plan = hudPlan(shape);
+      const w = textWidth(HUD_TEXT.deal, plan.scale);
+      const rect = dealLabelRect(shape, plan, w);
+      expect(inside(rect, board)).toBe(true);
+      expect(inside(textRect(plan.deal, HUD_TEXT.deal, plan.scale), rect)).toBe(true);
+    });
+
+    it("keeps every panel, its lines and its buttons on the board", () => {
+      const style = panelStyle(shape);
+      for (const lines of [2, 3, 4, 5]) {
+        const panel = mainPanel(shape, lines);
+        expect(inside(panel, board)).toBe(true);
+        const lastLineBottom =
+          panel.y + style.linesTop + (lines - 1) * style.lineH + textHeight(style.scale);
+        const row = panelButtonRow(shape, panel, 3);
+        // Normal panels are a fixed height for their three lines.
+        if (shape.readable || lines <= 3) {
+          for (const rect of row) expect(rect.y).toBeGreaterThan(lastLineBottom);
+        }
+        for (const rect of [...row, panelButton(shape, panel, "DEAL AGAIN")]) {
+          expect(inside(rect, panel)).toBe(true);
+        }
+      }
+      const stuck = stuckPanel(shape);
+      expect(inside(stuck.panel, board)).toBe(true);
+      expect(inside(stuck.undo, stuck.panel)).toBe(true);
+      expect(inside(stuck.newDeal, stuck.panel)).toBe(true);
+      expect(overlaps(stuck.undo, stuck.newDeal)).toBe(false);
+      const deal = dealPanel(shape, 9);
+      expect(inside(deal.panel, board)).toBe(true);
+      for (const rect of [deal.field, deal.start, deal.cancel]) {
+        expect(inside(rect, deal.panel)).toBe(true);
+      }
+      expect(deal.start.y).toBeGreaterThan(deal.field.y + deal.field.h);
+    });
+
+    it("fits the panels' widest lines", () => {
+      const style = panelStyle(shape);
+      const panel = mainPanel(shape, 5);
+      const widest = shape.readable
+        ? ["MOVES 345  TIME 12:34", "PLAYED 999  WON 999", "CLEAR ALL STATS?"]
+        : ["WIN RATE 100%  BEST TIME 12:34", "WINS 999/999  BEST TIME 12:34"];
+      for (const line of widest) {
+        expect(textWidth(line, style.scale)).toBeLessThanOrEqual(panel.w - 4);
+      }
+      const stuck = stuckPanel(shape);
+      expect(textWidth("UNDO OR TRY A NEW DEAL", style.scale)).toBeLessThanOrEqual(
+        stuck.panel.w - 4,
+      );
+    });
+  },
+);
+
+function boardOfDeal() {
+  const game = Game.create({ rng: () => 0.3 });
+  return {
+    stock: game.stock,
+    waste: game.waste,
+    foundations: game.foundations,
+    tableau: game.tableau,
+  };
+}
+
+describe("the normal portrait board's text and buttons", () => {
+  // Pinned to the places they had before issue #57.
+  it("keeps the counters where they were", () => {
+    const plan = hudPlan(portraitShape(356));
+    expect(plan.backdrop).toEqual({ x: 0, y: 0, w: 193, h: 11 });
+    expect([plan.deal, plan.moves, plan.score]).toEqual([
+      { x: 4, y: 3, align: "left" },
+      { x: 66, y: 3, align: "left" },
+      { x: 112, y: 3, align: "left" },
+    ]);
+    expect(plan.time).toEqual({ x: 189, y: 3, align: "right" });
+    expect(plan.sceneLabel.toast).toBe(false);
+  });
+
+  it("keeps the buttons where they were", () => {
+    const rects = barButtons(portraitShape(356)).map((button) => button.rect);
+    expect(rects).toEqual([
+      { x: 7, y: 343, w: 25, h: 10 },
+      { x: 36, y: 343, w: 21, h: 10 },
+      { x: 61, y: 343, w: 27, h: 10 },
+      { x: 92, y: 343, w: 25, h: 10 },
+      { x: 171, y: 343, w: 15, h: 10 },
+    ]);
+  });
+});
+
+describe("fittingScale", () => {
+  it("keeps the preferred scale when the text fits, and drops to 1 when not", () => {
+    expect(fittingScale("SCORE 10", 100, 2)).toBe(2);
+    expect(fittingScale("SCORE 23333", 80, 2)).toBe(1);
+    expect(fittingScale("SCORE 10", 10, 1)).toBe(1);
+  });
+});

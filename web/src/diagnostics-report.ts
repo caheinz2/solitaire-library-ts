@@ -3,7 +3,7 @@
 // screenshot from a phone we can't run here (issue #39). Pure, so a test can
 // pin that every reading is shown.
 
-import type { Rect } from "./layout";
+import type { BoardShape, Rect } from "./layout";
 import type { BoardFit, Stage, ViewportReadings } from "./viewport-fit";
 
 export type FitLogEntry = Readonly<{
@@ -63,6 +63,8 @@ export type DiagnosticsSnapshot = Readonly<{
 const num = (value: number): string => (Number.isInteger(value) ? String(value) : value.toFixed(2));
 const size = (w: number, h: number): string => `${num(w)} x ${num(h)}`;
 const box = (rect: Rect): string => `${size(rect.w, rect.h)} at ${num(rect.x)},${num(rect.y)}`;
+const shapeText = (shape: BoardShape): string =>
+  `${shape.w}x${shape.h} ${shape.landscape ? "landscape" : "portrait"}${shape.readable ? " readable" : ""}`;
 const sameRect = (a: Rect, b: Rect): boolean =>
   Math.abs(a.x - b.x) < 0.5 &&
   Math.abs(a.y - b.y) < 0.5 &&
@@ -88,7 +90,7 @@ export const formatDiagnostics = (snapshot: DiagnosticsSnapshot): string => {
     `units    100vh ${num(units.vh)}, svh ${num(units.svh)}, lvh ${num(units.lvh)}, dvh ${num(units.dvh)}`,
     `mode     ${stage.mode}`,
     `box      ${box(stage.box)}${stage.stripH > 0 ? `, strip ${num(stage.stripH)}` : ""}`,
-    `board    ${box(fit.frame)}, scale ${num(fit.scale)}, ${fit.screenH} rows`,
+    `board    ${box(fit.frame)}, scale ${num(fit.scale)}, ${shapeText(fit.shape)}`,
     `drawn    ${box(snapshot.frameDrawn)}`,
     `strip    ${strip.display}, ${num(strip.height)} tall; top centre hits ${snapshot.topHit}`,
     `opened   ${sameRect(opened.before, opened.after) ? "board was already in place" : `board was at ${box(opened.before)}: a fit had been missed`}`,

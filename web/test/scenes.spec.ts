@@ -11,6 +11,7 @@ import {
   nextMinute,
   nextScene,
   parseScene,
+  sceneIsReadable,
   skyAt,
   skyline,
   starfield,
@@ -33,6 +34,13 @@ describe("scene choice", () => {
     expect(parseScene("monkeys")).toBe("monkeys");
     expect(parseScene(null)).toBe(DEFAULT_SCENE);
     expect(parseScene("disco")).toBe(DEFAULT_SCENE);
+    expect(parseScene("bigcards")).toBe("bigcards");
+  });
+
+  it("puts BIG CARDS last in the cycle, the only scene with the readable board", () => {
+    expect(SCENE_IDS.at(-1)).toBe("bigcards");
+    expect(SCENE_IDS.filter(sceneIsReadable)).toEqual(["bigcards"]);
+    expect(nextScene("bigcards")).toBe(DEFAULT_SCENE);
   });
 });
 

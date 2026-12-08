@@ -2,32 +2,48 @@ import type { Card, Move } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
 import { MAX_FIELD_DIGITS, parseDealNumber, sanitizeDealInput } from "./deal-number";
 import {
-  BAR_H,
   BUFFER_SCALE,
   CARD_H,
   CARD_W,
-  HUD_H,
   SCREEN_H,
-  SCREEN_W,
   cardId,
   computeLayout,
   hitTestCard,
   overlapArea,
   pointInRect,
+  portraitShape,
 } from "./layout";
-import type { BoardView, CardPlacement, Layout, Rect } from "./layout";
+import type { BoardShape, BoardView, CardPlacement, Layout, Rect } from "./layout";
 import { hintHighlight, hintMoves, nextHintIndex, playMove } from "./hints";
 import type { HintHighlight, HintTarget } from "./hints";
 import { autoFoundationStep, smartTargets, sourceForLocation, tryTargets } from "./moves";
 import type { MoveSource, MoveTarget } from "./moves";
 import { PALETTE } from "./palette";
 import { isUpdateReady, registerServiceWorker } from "./pwa";
-import { SCENE_LABELS, nextScene, parseScene } from "./scenes";
+import { SCENE_LABELS, nextScene, parseScene, sceneIsReadable } from "./scenes";
 import type { SceneId } from "./scenes";
 import { GLYPH_ADVANCE, drawText, textWidth } from "./pixel-font";
 import { RecordingGame } from "./recording-game";
 import { randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
+import {
+  BAR_BUTTON_LABELS,
+  PICTURE_ICON_H,
+  PICTURE_ICON_W,
+  barButtons,
+  dealLabelRect as placeDealLabel,
+  dealPanel as placeDealPanel,
+  dealUnderlineDy,
+  fittingScale,
+  hudPlan,
+  mainPanel,
+  panelButton,
+  panelButtonRow,
+  panelStyle,
+  stuckPanel as placeStuckPanel,
+  textHeight,
+} from "./ui-layout";
+import type { BarButtonId, TextSpot } from "./ui-layout";
 import { UndoGroups } from "./undo-groups";
 import type { GameStore, SavedGame } from "./storage/game-store";
 import { createBrowserStore } from "./storage/local-store";
@@ -82,16 +98,14 @@ const ctx: CanvasRenderingContext2D = ctxOrNull;
 // The buffer has BUFFER_SCALE pixels per board pixel so text can be drawn in
 // half pixels; the transform lets everything else keep drawing in board
 // pixels. Resizing a canvas resets its transform, so this redoes it.
-const sizeBuffer = (height: number): void => {
-  buffer.width = SCREEN_W * BUFFER_SCALE;
+const sizeBuffer = (width: number, height: number): void => {
+  buffer.width = width * BUFFER_SCALE;
   buffer.height = height * BUFFER_SCALE;
   ctx.setTransform(BUFFER_SCALE, 0, 0, BUFFER_SCALE, 0, 0);
   ctx.imageSmoothingEnabled = false;
 };
-sizeBuffer(SCREEN_H);
 
 const sprites = createSpriteSheet();
-let screenH = SCREEN_H;
 
 // Which background is showing (issue #21 experiment); remembered per browser.
 const SCENE_KEY = "lofi-solitaire-background";
@@ -103,7 +117,10 @@ const loadScene = (): SceneId => {
   }
 };
 let scene = loadScene();
-let background = buildBackground(scene, screenH);
+// The board's logical size and arrangement (layout.ts), set by each fit.
+let shape: BoardShape = portraitShape(SCREEN_H, sceneIsReadable(scene));
+sizeBuffer(shape.w, shape.h);
+let background = buildBackground(scene, shape.w, shape.h);
 // Until when the HUD names the background just picked.
 let sceneLabelUntil = 0;
 const SCENE_LABEL_MS = 1600;
@@ -115,8 +132,10 @@ const cycleScene = (): void => {
   } catch {
     // Storage can be unavailable (private mode); the choice just won't stick.
   }
-  background = buildBackground(scene, screenH);
+  background = buildBackground(scene, shape.w, shape.h);
   sceneLabelUntil = performance.now() + SCENE_LABEL_MS;
+  // BIG CARDS has its own layout, so the board is fitted again.
+  fitToWindow("background");
 };
 
 // Browser tests stand in for an iPhone by forcing these (dev builds only).
@@ -135,13 +154,22 @@ let lastSize = "";
 const fitToWindow = (trigger: string): LayoutState => {
   const readings: ViewportReadings = { ...readViewport(probe), ...viewportOverrides };
   const stage = computeStage(readings);
-  const fit = fitBoard(stage.box);
+  const fit = fitBoard(stage.box, sceneIsReadable(scene));
   statusStrip.style.display = stage.stripH > 0 ? "block" : "none";
   statusStrip.style.height = `${stage.stripH}px`;
-  if (fit.screenH !== screenH) {
-    screenH = fit.screenH;
-    sizeBuffer(screenH);
-    background = buildBackground(scene, screenH);
+  const next = fit.shape;
+  if (
+    next.w !== shape.w ||
+    next.h !== shape.h ||
+    next.landscape !== shape.landscape ||
+    next.readable !== shape.readable
+  ) {
+    const resized = next.w !== shape.w || next.h !== shape.h;
+    shape = next;
+    if (resized) {
+      sizeBuffer(shape.w, shape.h);
+      background = buildBackground(scene, shape.w, shape.h);
+    }
     relayout();
   }
   const dpr = window.devicePixelRatio || 1;
@@ -150,7 +178,7 @@ const fitToWindow = (trigger: string): LayoutState => {
   // Setting a canvas's size clears it even to the same value, and several
   // triggers can fit for one change, so it is only resized when its size
   // changes, to avoid blank frames.
-  const size = `${w}x${h}@${dpr}:${screenH}`;
+  const size = `${w}x${h}@${dpr}:${shape.w}x${shape.h}:${shape.landscape}:${shape.readable}`;
   if (place !== lastPlace || size !== lastSize) {
     fitLog.push({ at: performance.now(), trigger, box: stage.box, scale: fit.scale });
     if (fitLog.length > FIT_LOG_SIZE) fitLog.shift();
@@ -230,7 +258,7 @@ if (wantsResume && !resumed) void store.clearGame();
 const resumeAutoPlay = resumed !== null && savedGame?.autoPlaying === true;
 let session: Session = resumed ?? createSession(linkedSeed ?? randomSeed());
 let board: BoardView = readBoard();
-let layout: Layout = computeLayout(board, screenH);
+let layout: Layout = computeLayout(board, shape);
 
 function createSession(seed: number): Session {
   history.replaceState(null, "", `#${seed}`);
@@ -299,7 +327,7 @@ function seedFromHash(): number | null {
 }
 
 function relayout(): void {
-  layout = computeLayout(board, screenH);
+  layout = computeLayout(board, shape);
 }
 
 function readBoard(): BoardView {
@@ -340,7 +368,7 @@ const afterMove = (delta: number): void => {
   session.moves = Math.max(0, session.moves + delta);
   wasteSteps = [];
   board = readBoard();
-  layout = computeLayout(board, screenH);
+  layout = computeLayout(board, shape);
   hint = null;
   const wasStuck = session.stuck;
   session.stuck = session.game.isStuck;
@@ -479,7 +507,7 @@ const newGame = (seed = randomSeed()): void => {
   wasteSteps = [];
   session = createSession(seed);
   board = readBoard();
-  layout = computeLayout(board, screenH);
+  layout = computeLayout(board, shape);
   hint = null;
   stuckDismissed = false;
   stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
@@ -564,7 +592,7 @@ let wasteSteps: WasteStep[] = [];
 
 const wastePositions = (waste: BoardView["waste"]): WasteStep["positions"] => {
   const positions: WasteStep["positions"] = new Map();
-  for (const placement of computeLayout({ ...board, waste }, screenH).cards) {
+  for (const placement of computeLayout({ ...board, waste }, shape).cards) {
     if (placement.location.kind === "waste") {
       positions.set(placement.id, { x: placement.x, y: placement.y });
     }
@@ -748,8 +776,8 @@ const CONFETTI_COLORS = [PALETTE.gold, PALETTE.red, PALETTE.backLight, PALETTE.c
 function startConfetti(): void {
   for (let index = 0; index < 90; index += 1) {
     confetti.push({
-      x: Math.random() * SCREEN_W,
-      y: -Math.random() * screenH * 0.8,
+      x: Math.random() * shape.w,
+      y: -Math.random() * shape.h * 0.8,
       vx: (Math.random() - 0.5) * 0.01,
       vy: 0.015 + Math.random() * 0.02,
       life: Math.random() * Math.PI * 2,
@@ -763,7 +791,7 @@ const updateParticles = (dt: number): void => {
     bit.life += dt * 0.006;
     bit.x += (bit.vx + Math.sin(bit.life) * 0.008) * dt;
     bit.y += bit.vy * dt;
-    if (bit.y > screenH + 2) {
+    if (bit.y > shape.h + 2) {
       bit.y = -2;
     }
   }
@@ -791,6 +819,8 @@ type Button = {
     | "stuckNew";
   label: string;
   rect: Rect;
+  // Where a tap counts, if more than the drawn button.
+  hit?: Rect;
   enabled: boolean;
 };
 
@@ -808,85 +838,88 @@ const closeStats = (): void => {
   resetConfirming = false;
 };
 
-const barY = (): number => screenH - BAR_H + 3;
-
-const bottomButtons = (): Button[] => [
-  {
-    id: "undo",
-    label: "UNDO",
-    rect: { x: 7, y: barY(), w: 25, h: 10 },
-    enabled: session.undoGroups.canUndo,
-  },
-  { id: "new", label: "NEW", rect: { x: 36, y: barY(), w: 21, h: 10 }, enabled: true },
-  { id: "stats", label: "STATS", rect: { x: 61, y: barY(), w: 27, h: 10 }, enabled: true },
-  {
-    id: "hint",
-    label: "HINT",
-    rect: { x: 92, y: barY(), w: 25, h: 10 },
-    enabled: session.finishedSeconds === null,
-  },
-  // Picture icon (no label) at the far right: switches the background.
-  {
-    id: "background",
-    label: "",
-    rect: { x: SCREEN_W - 7 - 15, y: barY(), w: 15, h: 10 },
-    enabled: true,
-  },
-];
-
-// Panels keep a fixed width, sized for their text, centred on the board.
-const centredX = (w: number): number => Math.round((SCREEN_W - w) / 2);
-const PANEL_W = 139;
-const panel = (): Rect => ({
-  x: centredX(PANEL_W),
-  y: Math.round(screenH / 2 - 50),
-  w: PANEL_W,
-  h: 81,
-});
-const againButton = (): Button => {
-  const PANEL = panel();
-  return {
-    id: "again",
-    label: "DEAL AGAIN",
-    rect: { x: Math.round(SCREEN_W / 2 - 25), y: PANEL.y + PANEL.h - 18, w: 50, h: 11 },
-    enabled: true,
-  };
+const barEnabled = (id: BarButtonId): boolean => {
+  if (id === "undo") return session.undoGroups.canUndo;
+  if (id === "hint") return session.finishedSeconds === null;
+  return true;
 };
 
-// Bar buttons are only 10px tall (about 18 CSS px on a phone), so taps count
-// anywhere in the bar's full height above or below them.
-const BAR_BUTTONS: ReadonlySet<Button["id"]> = new Set([
-  "undo",
-  "new",
-  "stats",
-  "hint",
-  "background",
-]);
-const hitRect = (button: Button): Rect =>
-  BAR_BUTTONS.has(button.id)
-    ? { x: button.rect.x - 1, y: screenH - BAR_H, w: button.rect.w + 2, h: BAR_H }
-    : button.rect;
+// UNDO, NEW, STATS, HINT and the picture icon that switches the background:
+// along the bottom bar upright, stacked under the waste on a board on its
+// side (ui-layout.ts).
+const bottomButtons = (): Button[] =>
+  barButtons(shape).map(({ id, rect, hit }) => ({
+    id,
+    label: BAR_BUTTON_LABELS[id],
+    rect,
+    hit,
+    enabled: barEnabled(id),
+  }));
+
+// The win and stats panels' lines. The readable style's text is twice the
+// size, so it gives each figure a line of its own.
+const winLines = (): string[] => {
+  const seconds = session.finishedSeconds ?? 0;
+  return shape.readable
+    ? [
+        `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
+        `SCORE ${currentScore()}`,
+        `BEST SCORE ${bestScore()}`,
+        `WINS ${stats.won}/${stats.played}`,
+        `BEST TIME ${bestTime()}`,
+      ]
+    : [
+        `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
+        `SCORE ${currentScore()}  BEST ${bestScore()}`,
+        `WINS ${stats.won}/${stats.played}  BEST TIME ${bestTime()}`,
+      ];
+};
+
+const statsLines = (): string[] => {
+  if (resetConfirming) {
+    return shape.readable
+      ? ["CLEAR ALL STATS?", "THIS CAN'T", "BE UNDONE"]
+      : ["CLEAR ALL STATS?", "THIS CAN'T BE UNDONE"];
+  }
+  const rate = winRate(stats);
+  const rateText = rate === null ? "--" : `${rate}%`;
+  return shape.readable
+    ? [
+        `PLAYED ${stats.played}  WON ${stats.won}`,
+        `WIN RATE ${rateText}`,
+        `BEST TIME ${bestTime()}`,
+        `BEST SCORE ${bestScore()}`,
+      ]
+    : [
+        `PLAYED ${stats.played}  WON ${stats.won}`,
+        `WIN RATE ${rateText}  BEST TIME ${bestTime()}`,
+        `BEST SCORE ${bestScore()}`,
+      ];
+};
+
+const winPanel = (): Rect => mainPanel(shape, winLines().length);
+const statsPanel = (): Rect => mainPanel(shape, statsLines().length);
+
+const againButton = (): Button => ({
+  id: "again",
+  label: "DEAL AGAIN",
+  rect: panelButton(shape, winPanel(), "DEAL AGAIN"),
+  enabled: true,
+});
+
+const hitRect = (button: Button): Rect => button.hit ?? button.rect;
 
 // Buttons in a row of fixed slots along the bottom of the centred panel; a
 // null slot stays empty, so a button that replaces another lands where it was.
-const panelButtonRow = (slots: ReadonlyArray<readonly [Button["id"], string] | null>): Button[] => {
-  const PANEL = panel();
-  const w = 36;
-  const gap = 6;
-  const x = Math.round((SCREEN_W - slots.length * (w + gap) + gap) / 2);
-  const y = PANEL.y + PANEL.h - 18;
-  return slots.flatMap((slot, index) =>
-    slot
-      ? [
-          {
-            id: slot[0],
-            label: slot[1],
-            rect: { x: x + index * (w + gap), y, w, h: 11 },
-            enabled: true,
-          },
-        ]
-      : [],
-  );
+const panelButtons = (
+  panel: Rect,
+  slots: ReadonlyArray<readonly [Button["id"], string] | null>,
+): Button[] => {
+  const rects = panelButtonRow(shape, panel, slots.length);
+  return slots.flatMap((slot, index) => {
+    const rect = rects[index];
+    return slot && rect ? [{ id: slot[0], label: slot[1], rect, enabled: true }] : [];
+  });
 };
 // NO takes RESET's slot, so a double-tap on RESET lands on NO instead of
 // wiping the stats unread. (A double-tap on CLOSE or INFO is harmless: the
@@ -894,34 +927,23 @@ const panelButtonRow = (slots: ReadonlyArray<readonly [Button["id"], string] | n
 // diagnostics, for checking the layout on a phone (issue #39).
 const statsButtons = (): Button[] =>
   resetConfirming
-    ? panelButtonRow([["resetNo", "NO"], null, ["resetYes", "YES"]])
-    : panelButtonRow([
+    ? panelButtons(statsPanel(), [["resetNo", "NO"], null, ["resetYes", "YES"]])
+    : panelButtons(statsPanel(), [
         ["reset", "RESET"],
         ["info", "INFO"],
         ["close", "CLOSE"],
       ]);
 
-// A smaller panel than the win screen: being stuck isn't the end of the
-// world, and the board stays visible around it.
-const STUCK_PANEL_W = 151;
-const stuckPanel = (): Rect => ({
-  x: centredX(STUCK_PANEL_W),
-  y: Math.round(screenH / 2 - 34),
-  w: STUCK_PANEL_W,
-  h: 52,
-});
 const stuckButtons = (): Button[] => {
-  const PANEL = stuckPanel();
-  const y = PANEL.y + PANEL.h - 16;
-  const center = Math.round(SCREEN_W / 2);
+  const placed = placeStuckPanel(shape);
   return [
     {
       id: "stuckUndo",
       label: "UNDO",
-      rect: { x: center - 29, y, w: 25, h: 10 },
+      rect: placed.undo,
       enabled: session.undoGroups.canUndo,
     },
-    { id: "stuckNew", label: "NEW", rect: { x: center + 4, y, w: 25, h: 10 }, enabled: true },
+    { id: "stuckNew", label: "NEW", rect: placed.newDeal, enabled: true },
   ];
 };
 
@@ -961,45 +983,28 @@ const pressButton = (button: Button): void => {
 let dealDialogOpen = false;
 let dealFieldShakeUntil = 0;
 
-// The tappable "#n" deal label, padded out to the full height of the top bar
-// so it is a reasonable target on a phone.
-const dealLabelRect = (): Rect => ({
-  x: 0,
-  y: 0,
-  w: 4 + textWidth(`#${session.seed}`) + 4,
-  h: HUD_H,
-});
+// The tappable "#n" deal label, padded out so it is a reasonable target on
+// a phone.
+const dealLabelRect = (): Rect =>
+  placeDealLabel(
+    shape,
+    hudPlan(shape),
+    textWidth(`#${session.seed}`, hudScale(`#${session.seed}`)),
+  );
 
-// Near the top rather than centred: on iPhones the numeric keypad slides over
-// the bottom of the page without resizing it, and would hide the buttons.
-const dealPanel = (): Rect => ({ ...panel(), y: HUD_H + 26, h: 72 });
-
-const dealField = (): Rect => {
-  const PANEL = dealPanel();
-  const w = textWidth("9".repeat(MAX_FIELD_DIGITS)) + 12;
-  return { x: Math.round((SCREEN_W - w) / 2), y: PANEL.y + 28, w, h: 13 };
-};
+const dealPanel = (): Rect => placeDealPanel(shape, MAX_FIELD_DIGITS).panel;
+const dealField = (): Rect => placeDealPanel(shape, MAX_FIELD_DIGITS).field;
 
 const dealDialogButtons = (): Button[] => {
-  const PANEL = dealPanel();
-  const y = PANEL.y + PANEL.h - 18;
-  const startW = 31;
-  const cancelW = 35;
-  const gap = 6;
-  const left = Math.round((SCREEN_W - startW - gap - cancelW) / 2);
+  const placed = placeDealPanel(shape, MAX_FIELD_DIGITS);
   return [
     {
       id: "start",
       label: "START",
-      rect: { x: left, y, w: startW, h: 11 },
+      rect: placed.start,
       enabled: parseDealNumber(dealInput.value) !== null,
     },
-    {
-      id: "cancel",
-      label: "CANCEL",
-      rect: { x: left + startW + gap, y, w: cancelW, h: 11 },
-      enabled: true,
-    },
+    { id: "cancel", label: "CANCEL", rect: placed.cancel, enabled: true },
   ];
 };
 
@@ -1007,10 +1012,10 @@ const dealDialogButtons = (): Button[] => {
 // focuses it (and brings the keypad back if the phone dismissed it).
 function positionDealInput(): void {
   const field = dealField();
-  dealInput.style.left = `${(field.x / SCREEN_W) * 100}%`;
-  dealInput.style.top = `${(field.y / screenH) * 100}%`;
-  dealInput.style.width = `${(field.w / SCREEN_W) * 100}%`;
-  dealInput.style.height = `${(field.h / screenH) * 100}%`;
+  dealInput.style.left = `${(field.x / shape.w) * 100}%`;
+  dealInput.style.top = `${(field.y / shape.h) * 100}%`;
+  dealInput.style.width = `${(field.w / shape.w) * 100}%`;
+  dealInput.style.height = `${(field.h / shape.h) * 100}%`;
 }
 
 // Must run inside the tap's event handler: phones only open the keyboard for
@@ -1112,8 +1117,8 @@ let drag: Drag | null = null;
 const toLogical = (event: PointerEvent): { x: number; y: number } => {
   const rect = canvas.getBoundingClientRect();
   return {
-    x: ((event.clientX - rect.left) / rect.width) * SCREEN_W,
-    y: ((event.clientY - rect.top) / rect.height) * screenH,
+    x: ((event.clientX - rect.left) / rect.width) * shape.w,
+    y: ((event.clientY - rect.top) / rect.height) * shape.h,
   };
 };
 
@@ -1187,7 +1192,7 @@ canvas.addEventListener("pointerdown", (event) => {
   }
   // The rest of the top bar does nothing on a tap, so a tap there carries on
   // as before.
-  if (y < HUD_H) {
+  if (pointInRect(hudPlan(shape).backdrop, x, y)) {
     diagnosticsHold = {
       pointerId: event.pointerId,
       x: event.clientX,
@@ -1538,7 +1543,8 @@ const drawCard = (placement: CardPlacement, now: number, floating: boolean): voi
     ctx.fillStyle = PALETTE.cardShade;
     ctx.fillRect(left - 1, y + 1, 1, CARD_H - 2);
   }
-  ctx.drawImage(faceUp ? sprites.face(placement.card) : sprites.back, left, y, width, CARD_H);
+  const face = shape.readable ? sprites.bigFace : sprites.face;
+  ctx.drawImage(faceUp ? face(placement.card) : sprites.back, left, y, width, CARD_H);
 };
 
 const drawSlots = (): void => {
@@ -1547,38 +1553,75 @@ const drawSlots = (): void => {
   ctx.drawImage(sprites.slots.empty, layout.waste.x, layout.waste.y);
   // The A and K labels are drawn here rather than baked into the sprites,
   // because sprites are board resolution and text needs the buffer's.
+  const scale = shape.readable ? 2 : 1;
   const labelSlot = (rect: Rect, label: string): void => {
     ctx.drawImage(sprites.slots.empty, rect.x, rect.y);
-    drawText(ctx, label, rect.x + 11, rect.y + 15, PALETTE.slotDim);
+    const x = scale === 1 ? rect.x + 11 : rect.x + Math.round((CARD_W - textWidth(label, 2)) / 2);
+    drawText(ctx, label, x, rect.y + (scale === 1 ? 15 : 13), PALETTE.slotDim, scale);
   };
   layout.foundations.forEach((rect) => labelSlot(rect, "A"));
   layout.tableau.forEach((rect) => labelSlot(rect, "K"));
 };
 
+const HUD_SHADE = "rgba(12, 9, 18, 0.55)";
+
+// The counters keep their size unless a rare long value wouldn't fit.
+const hudScale = (text: string): number => {
+  const plan = hudPlan(shape);
+  return fittingScale(text, plan.maxTextW, plan.scale);
+};
+
+const drawHudText = (text: string, spot: TextSpot, color: string): void => {
+  const scale = hudScale(text);
+  const x = spot.align === "left" ? spot.x : spot.x - textWidth(text, scale);
+  // Text that dropped to the smaller size stays on its line's middle.
+  const y = spot.y + (textHeight(hudPlan(shape).scale) - textHeight(scale)) / 2;
+  drawText(ctx, text, x, Math.round(y), color, scale);
+};
+
 const drawHud = (now: number): void => {
-  ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
-  ctx.fillRect(0, 0, SCREEN_W, HUD_H);
+  const plan = hudPlan(shape);
+  ctx.fillStyle = HUD_SHADE;
+  const { backdrop } = plan;
+  ctx.fillRect(backdrop.x, backdrop.y, backdrop.w, backdrop.h);
   const deal = `#${session.seed}`;
-  drawText(ctx, deal, 4, 3, PALETTE.textDim);
+  drawHudText(deal, plan.deal, PALETTE.textDim);
   // A dotted underline under the number hints that it can be tapped to edit.
   ctx.fillStyle = PALETTE.slot;
+  const dealScale = hudScale(deal);
   // The number starts one glyph advance after the #. (The # is a wide glyph,
   // so its measured width would put the dots on a half pixel.)
-  const numberX = 4 + GLYPH_ADVANCE;
-  for (let x = numberX; x < 4 + textWidth(deal); x += 2) ctx.fillRect(x, 9, 1, 1);
-  if (now < sceneLabelUntil) {
+  const numberX = plan.deal.x + GLYPH_ADVANCE * dealScale;
+  const underlineY = plan.deal.y + dealUnderlineDy(dealScale);
+  const dotW = dealScale === 1 ? 1 : 2;
+  for (let x = numberX; x < plan.deal.x + textWidth(deal, dealScale); x += dotW * 2) {
+    ctx.fillRect(x, underlineY, dotW, dealScale === 1 ? 1 : 1);
+  }
+  const showLabel = now < sceneLabelUntil;
+  if (showLabel && !plan.sceneLabel.toast) {
     // Just after a background switch, its name briefly replaces the counters.
     const label = SCENE_LABELS[scene];
-    drawText(ctx, label, Math.round((SCREEN_W - textWidth(label)) / 2), 3, PALETTE.gold);
+    drawText(ctx, label, Math.round((shape.w - textWidth(label)) / 2), 3, PALETTE.gold);
   } else {
-    // Fixed left edges, so the labels don't shuffle as the numbers grow.
-    // They leave room for a nine-digit deal number on the left and a
-    // three-digit-minute timer on the right.
-    drawText(ctx, `MOVES ${session.moves}`, 66, 3, PALETTE.text);
-    drawText(ctx, `SCORE ${currentScore()}`, 112, 3, PALETTE.text);
+    drawHudText(`MOVES ${session.moves}`, plan.moves, PALETTE.text);
+    drawHudText(`SCORE ${currentScore()}`, plan.score, PALETTE.text);
   }
-  const time = formatTime(elapsedSeconds());
-  drawText(ctx, time, SCREEN_W - 4 - textWidth(time), 3, PALETTE.text);
+  drawHudText(formatTime(elapsedSeconds()), plan.time, PALETTE.text);
+};
+
+// Elsewhere the background's name shows as a toast at the top of the board,
+// over the cards, so it's drawn after them.
+const drawSceneToast = (now: number): void => {
+  const plan = hudPlan(shape);
+  if (now >= sceneLabelUntil || !plan.sceneLabel.toast) return;
+  const label = SCENE_LABELS[scene];
+  const scale = plan.scale;
+  const w = textWidth(label, scale);
+  const x = Math.round((shape.w - w) / 2);
+  const { y } = plan.sceneLabel;
+  ctx.fillStyle = PALETTE.outline;
+  ctx.fillRect(x - 4, y - 3, w + 8, textHeight(scale) + 6);
+  drawText(ctx, label, x, y, PALETTE.gold, scale);
 };
 
 // A tiny framed landscape (sun over hills), the usual "picture" symbol.
@@ -1604,15 +1647,16 @@ const PICTURE_PIXELS = PICTURE_ICON.flatMap((row, y) =>
   }),
 );
 
-const drawPictureIcon = (left: number, top: number): void => {
+const drawPictureIcon = (left: number, top: number, scale: number): void => {
   for (const { x, y, color } of PICTURE_PIXELS) {
     ctx.fillStyle = color;
-    ctx.fillRect(left + x, top + y, 1, 1);
+    ctx.fillRect(left + x * scale, top + y * scale, scale, scale);
   }
 };
 
 const drawButton = (button: Button): void => {
   const { rect } = button;
+  const scale = shape.readable ? 2 : 1;
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(rect.x, rect.y + 1, rect.w, rect.h);
   ctx.fillStyle = button.enabled ? PALETTE.back : PALETTE.slotDim;
@@ -1621,28 +1665,41 @@ const drawButton = (button: Button): void => {
   ctx.fillRect(rect.x, rect.y, rect.w, 1);
   const color = button.enabled ? PALETTE.text : PALETTE.textDim;
   if (button.id === "background") {
-    drawPictureIcon(rect.x + Math.round((rect.w - 9) / 2), rect.y + Math.round((rect.h - 7) / 2));
+    drawPictureIcon(
+      rect.x + Math.round((rect.w - PICTURE_ICON_W * scale) / 2),
+      rect.y + Math.round((rect.h - PICTURE_ICON_H * scale) / 2),
+      scale,
+    );
     return;
   }
   drawText(
     ctx,
     button.label,
-    rect.x + Math.round((rect.w - textWidth(button.label)) / 2),
-    rect.y + Math.round((rect.h - 5) / 2),
+    rect.x + Math.round((rect.w - textWidth(button.label, scale)) / 2),
+    rect.y + Math.round((rect.h - (scale === 1 ? 5 : 9)) / 2),
     color,
+    scale,
   );
 };
 
 const drawBottomBar = (): void => {
-  ctx.fillStyle = "rgba(12, 9, 18, 0.55)";
-  ctx.fillRect(0, screenH - BAR_H, SCREEN_W, BAR_H);
+  if (!shape.landscape) {
+    const top = barButtons(shape)[0]?.hit.y ?? shape.h;
+    ctx.fillStyle = HUD_SHADE;
+    ctx.fillRect(0, top, shape.w, shape.h - top);
+  }
   bottomButtons().forEach(drawButton);
 };
 
+const centredTextX = (text: string, scale: number): number =>
+  Math.round((shape.w - textWidth(text, scale)) / 2);
+
 const drawStuckNotice = (): void => {
-  const PANEL = stuckPanel();
+  const placed = placeStuckPanel(shape);
+  const PANEL = placed.panel;
+  const scale = panelStyle(shape).scale;
   ctx.fillStyle = "rgba(12, 9, 18, 0.3)";
-  ctx.fillRect(0, 0, SCREEN_W, screenH);
+  ctx.fillRect(0, 0, shape.w, shape.h);
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(PANEL.x - 1, PANEL.y - 1, PANEL.w + 2, PANEL.h + 3);
   ctx.fillStyle = PALETTE.feltDark;
@@ -1651,9 +1708,10 @@ const drawStuckNotice = (): void => {
   ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, 1);
 
   const title = "NO MOVES LEFT";
-  drawText(ctx, title, Math.round((SCREEN_W - textWidth(title)) / 2), PANEL.y + 9, PALETTE.gold);
+  drawText(ctx, title, centredTextX(title, scale), placed.titleY, PALETTE.gold, scale);
   const line = "UNDO OR TRY A NEW DEAL";
-  drawText(ctx, line, Math.round((SCREEN_W - textWidth(line)) / 2), PANEL.y + 19, PALETTE.textDim);
+  const lineScale = fittingScale(line, PANEL.w - 4, scale);
+  drawText(ctx, line, centredTextX(line, lineScale), placed.lineY, PALETTE.textDim, lineScale);
   stuckButtons().forEach(drawButton);
 };
 
@@ -1663,10 +1721,11 @@ const drawPanel = (
   bob: number,
   lines: string[],
   buttons: Button[],
-  PANEL: Rect = panel(),
+  PANEL: Rect,
 ): void => {
+  const style = panelStyle(shape);
   ctx.fillStyle = "rgba(12, 9, 18, 0.5)";
-  ctx.fillRect(0, 0, SCREEN_W, screenH);
+  ctx.fillRect(0, 0, shape.w, shape.h);
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(PANEL.x - 1, PANEL.y - 1, PANEL.w + 2, PANEL.h + 3);
   ctx.fillStyle = PALETTE.feltDark;
@@ -1674,22 +1733,19 @@ const drawPanel = (
   ctx.fillStyle = PALETTE.gold;
   ctx.fillRect(PANEL.x, PANEL.y, PANEL.w, 1);
 
+  const titleY = PANEL.y + (shape.readable ? 8 : 10) + bob;
   drawText(
     ctx,
     title,
-    Math.round((SCREEN_W - textWidth(title, 2)) / 2),
-    PANEL.y + 10 + bob,
+    centredTextX(title, style.titleScale),
+    titleY,
     PALETTE.gold,
-    2,
+    style.titleScale,
   );
   lines.forEach((line, index) => {
-    drawText(
-      ctx,
-      line,
-      Math.round((SCREEN_W - textWidth(line)) / 2),
-      PANEL.y + 30 + index * 9,
-      PALETTE.text,
-    );
+    const scale = fittingScale(line, PANEL.w - 4, style.scale);
+    const y = PANEL.y + style.linesTop + index * style.lineH;
+    drawText(ctx, line, centredTextX(line, scale), y, PALETTE.text, scale);
   });
   buttons.forEach(drawButton);
 };
@@ -1699,40 +1755,18 @@ const bestTime = (): string =>
 const bestScore = (): string => (stats.bestScore === null ? "--" : String(stats.bestScore));
 
 const drawWinPanel = (now: number): void => {
-  const seconds = session.finishedSeconds ?? 0;
-  drawPanel(
-    "YOU WIN!",
-    Math.round(Math.sin(now / 300)),
-    [
-      `MOVES ${session.moves}  TIME ${formatTime(seconds)}`,
-      `SCORE ${currentScore()}  BEST ${bestScore()}`,
-      `WINS ${stats.won}/${stats.played}  BEST TIME ${bestTime()}`,
-    ],
-    [againButton()],
-  );
+  drawPanel("YOU WIN!", Math.round(Math.sin(now / 300)), winLines(), [againButton()], winPanel());
 };
 
 const drawStatsPanel = (): void => {
-  if (resetConfirming) {
-    drawPanel("RESET?", 0, ["CLEAR ALL STATS?", "THIS CAN'T BE UNDONE"], statsButtons());
-    return;
-  }
-  const rate = winRate(stats);
-  drawPanel(
-    "STATS",
-    0,
-    [
-      `PLAYED ${stats.played}  WON ${stats.won}`,
-      `WIN RATE ${rate === null ? "--" : `${rate}%`}  BEST TIME ${bestTime()}`,
-      `BEST SCORE ${bestScore()}`,
-    ],
-    statsButtons(),
-  );
+  drawPanel(resetConfirming ? "RESET?" : "STATS", 0, statsLines(), statsButtons(), statsPanel());
 };
 
 const drawDealDialog = (now: number): void => {
-  drawPanel("NEW DEAL", 0, [], dealDialogButtons(), dealPanel());
-  const field = dealField();
+  const placed = placeDealPanel(shape, MAX_FIELD_DIGITS);
+  drawPanel("NEW DEAL", 0, [], dealDialogButtons(), placed.panel);
+  const scale = panelStyle(shape).scale;
+  const field = placed.field;
   const shaking = now < dealFieldShakeUntil;
   const x = field.x + (shaking ? Math.round(Math.sin((dealFieldShakeUntil - now) / 22) * 2) : 0);
   const valid = parseDealNumber(dealInput.value) !== null;
@@ -1744,20 +1778,22 @@ const drawDealDialog = (now: number): void => {
   ctx.fillRect(x, field.y + field.h - 1, field.w, 1);
 
   const text = dealInput.value;
-  const width = textWidth(text);
+  const width = textWidth(text, scale);
   const textX = x + Math.round((field.w - width) / 2);
-  const textY = field.y + 4;
+  const textY = field.y + placed.textDy;
+  // The selection and caret reach a pixel above and below the digits.
+  const markH = Math.ceil(textHeight(scale)) + 2;
   // Mirror the hidden input's selection, since typing replaces it.
   const selStart = dealInput.selectionStart ?? text.length;
   const selEnd = dealInput.selectionEnd ?? text.length;
   const hasSelection = selEnd > selStart;
   if (hasSelection) {
-    const from = textX + (selStart > 0 ? textWidth(text.slice(0, selStart)) + 1 : 0);
-    const to = textX + textWidth(text.slice(0, selEnd));
+    const from = textX + (selStart > 0 ? textWidth(text.slice(0, selStart), scale) + scale : 0);
+    const to = textX + textWidth(text.slice(0, selEnd), scale);
     ctx.fillStyle = PALETTE.back;
-    ctx.fillRect(from - 1, textY - 1, to - from + 2, 7);
+    ctx.fillRect(from - 1, textY - 1, to - from + 2, markH);
   }
-  drawText(ctx, text, textX, textY, valid ? PALETTE.text : PALETTE.textDim);
+  drawText(ctx, text, textX, textY, valid ? PALETTE.text : PALETTE.textDim, scale);
   // A blinking caret, where the input's own (invisible) caret is.
   const focused = document.activeElement === dealInput;
   if (focused && !hasSelection && Math.floor(now / 500) % 2 === 0) {
@@ -1765,8 +1801,8 @@ const drawDealDialog = (now: number): void => {
     ctx.fillStyle = PALETTE.gold;
     // Between glyphs it takes the spacing column; at either end it keeps a
     // pixel clear of the digits.
-    const nudge = before.length === 0 ? -1 : before.length === text.length ? 1 : 0;
-    ctx.fillRect(textX + textWidth(before) + nudge, textY - 1, 1, 7);
+    const nudge = (before.length === 0 ? -1 : before.length === text.length ? 1 : 0) * scale;
+    ctx.fillRect(textX + textWidth(before, scale) + nudge, textY - 1, scale, markH);
   }
 };
 
@@ -1784,7 +1820,7 @@ const render = (now: number): void => {
   // or if the system clock is set back past the minute it was drawn for.
   const expiresAt = background.expiresAt;
   if (expiresAt !== null && (Date.now() >= expiresAt || Date.now() < expiresAt - 60000)) {
-    background = buildBackground(scene, screenH);
+    background = buildBackground(scene, shape.w, shape.h);
   }
   ctx.drawImage(background.base, 0, 0);
   background.overlay?.(ctx, now);
@@ -1810,6 +1846,7 @@ const render = (now: number): void => {
   floating.sort((a, b) => Number(isDragged(a.id)) - Number(isDragged(b.id)));
   floating.forEach((placement) => drawCard(placement, now, true));
   if (frameHint) drawHintOutlines(frameHint);
+  drawSceneToast(now);
 
   drawBottomBar();
   if (dealDialogOpen) {

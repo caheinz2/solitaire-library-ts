@@ -16,7 +16,11 @@ const layout: LayoutState = {
     ios: true,
   },
   stage: { mode: "ios-app-below-status-bar", box: { x: 4, y: 44, w: 384, h: 719 }, stripH: 13 },
-  fit: { screenH: 356, scale: 2, frame: { x: 3, y: 47, w: 386, h: 712 } },
+  fit: {
+    shape: { w: 193, h: 356, landscape: false, readable: false },
+    scale: 2,
+    frame: { x: 3, y: 47, w: 386, h: 712 },
+  },
   fitLog: [{ at: 12.4, trigger: "start", box: { x: 4, y: 44, w: 384, h: 719 }, scale: 2 }],
 };
 
@@ -63,7 +67,7 @@ describe("formatDiagnostics", () => {
   it("shows where the board went and why", () => {
     expect(text).toContain("mode     ios-app-below-status-bar");
     expect(text).toContain("box      384 x 719 at 4,44, strip 13");
-    expect(text).toContain("board    386 x 712 at 3,47, scale 2, 356 rows");
+    expect(text).toContain("board    386 x 712 at 3,47, scale 2, 193x356 portrait");
     expect(text).toContain("drawn    386 x 712 at 3,47");
     expect(text).toContain("strip    block, 13 tall; top centre hits #status-strip");
     expect(text).toContain("opened   board was already in place");

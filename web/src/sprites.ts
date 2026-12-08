@@ -112,6 +112,25 @@ export const cornerIndexRight = (card: Card): number =>
 const suitColor = (suit: Suit): string =>
   suit === "hearts" || suit === "diamonds" ? PALETTE.red : PALETTE.black;
 
+// The readable faces (issue #57): a double-size rank, with the suit beside it
+// at double size too, so a tableau column (which shows each card's top strip)
+// shows both. A small suit under the rank does the same for the waste fan,
+// which shows each card's left strip. White faces and deeper inks give more
+// contrast than the cream faces.
+const BIG_INDEX_SCALE = 2;
+const BIG_INDEX_TOP = 2;
+const BIG_FACE = "#fffaf0";
+const BIG_RED = "#c0102a";
+const BIG_BLACK = "#0e0b12";
+
+/** How far down a readable card's index reaches: a column must show this
+    much of each card for its rank to be read in full. */
+export const BIG_INDEX_BOTTOM = BIG_INDEX_TOP + 7 * BIG_INDEX_SCALE;
+/** How far across a readable card's left strip (rank, and the small suit
+    under it) reaches, for the waste fan. */
+export const bigIndexRight = (card: Card): number =>
+  INDEX_LEFT + (RANK_GLYPHS[card.rank][0]?.length ?? 5) * BIG_INDEX_SCALE;
+
 const drawBitmap = (
   ctx: CanvasRenderingContext2D,
   bitmap: Bitmap,
@@ -186,6 +205,33 @@ const buildFace = (card: Card): HTMLCanvasElement => {
   return canvas;
 };
 
+const buildBigFace = (card: Card): HTMLCanvasElement => {
+  const [canvas, ctx] = createCanvas(CARD_W, CARD_H);
+  const red = card.suit === "hearts" || card.suit === "diamonds";
+  const ink = { "1": red ? BIG_RED : BIG_BLACK };
+  drawCardBody(ctx, BIG_FACE, PALETTE.cardShade);
+
+  drawBitmap(ctx, RANK_GLYPHS[card.rank], INDEX_LEFT, BIG_INDEX_TOP, ink, BIG_INDEX_SCALE);
+  drawBitmap(ctx, SMALL_SUITS[card.suit], 13, BIG_INDEX_TOP + 2, ink, BIG_INDEX_SCALE);
+  drawBitmap(ctx, SMALL_SUITS[card.suit], INDEX_LEFT + 2, BIG_INDEX_BOTTOM + 2, ink);
+
+  const court = COURT[card.rank];
+  if (court) {
+    drawBitmap(ctx, court, 12, 20, {
+      s: ink["1"],
+      g: PALETTE.gold,
+      f: PALETTE.skin,
+      d: PALETTE.outline,
+      h: PALETTE.hair,
+      w: PALETTE.white,
+      j: PALETTE.jewel,
+    });
+  } else {
+    drawBitmap(ctx, BIG_SUITS[card.suit], 9, 19, ink, 2);
+  }
+  return canvas;
+};
+
 const buildBack = (): HTMLCanvasElement => {
   const [canvas, ctx] = createCanvas(CARD_W, CARD_H);
   drawCardBody(ctx, PALETTE.back, PALETTE.back);
@@ -236,22 +282,30 @@ const buildSlot = (label: "O" | ""): HTMLCanvasElement => {
 
 export type SpriteSheet = Readonly<{
   face: (card: Card) => HTMLCanvasElement;
+  /** The readable style's face (issue #57). */
+  bigFace: (card: Card) => HTMLCanvasElement;
   back: HTMLCanvasElement;
   slots: Readonly<Record<"O" | "empty", HTMLCanvasElement>>;
 }>;
 
+// Faces are drawn the first time they're needed, then kept.
+const cached = (build: (card: Card) => HTMLCanvasElement): ((card: Card) => HTMLCanvasElement) => {
+  const sprites = new Map<string, HTMLCanvasElement>();
+  return (card) => {
+    const key = `${card.rank}-${card.suit}`;
+    let sprite = sprites.get(key);
+    if (!sprite) {
+      sprite = build(card);
+      sprites.set(key, sprite);
+    }
+    return sprite;
+  };
+};
+
 export const createSpriteSheet = (): SpriteSheet => {
-  const faces = new Map<string, HTMLCanvasElement>();
   return {
-    face: (card) => {
-      const key = `${card.rank}-${card.suit}`;
-      let sprite = faces.get(key);
-      if (!sprite) {
-        sprite = buildFace(card);
-        faces.set(key, sprite);
-      }
-      return sprite;
-    },
+    face: cached(buildFace),
+    bigFace: cached(buildBigFace),
     back: buildBack(),
     slots: {
       O: buildSlot("O"),
