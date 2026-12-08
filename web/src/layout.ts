@@ -19,7 +19,7 @@ export const HUD_H = 11;
 const ROW_GAP = 7;
 export const BAR_H = 16;
 // The tableau stops this far above the bottom bar.
-const BAR_CLEARANCE = 3;
+export const BAR_CLEARANCE = 3;
 
 export const SCREEN_W = MARGIN * 2 + CARD_W * 7 + GAP * 6;
 // Minimum logical height; taller screens (phones) get a taller board.
@@ -69,18 +69,20 @@ type Spacing = Readonly<{
   maxFaceUp: number;
   faceDown: number;
   minFaceDown: number;
-  // The least face-up spacing a portrait column is squeezed to. The drop's
-  // cap leaves room for the longest column at the normal style's spacing.
-  squeezedFaceUp: number;
+  // How much of a face-up card a column must show for its whole corner
+  // index (sprites.ts draws it). A column squeezed tighter draws its covered
+  // cards with the compact corner instead.
+  indexBottom: number;
   fan: number;
 }>;
 
-const NORMAL_SPACING: Spacing = {
+export const NORMAL_SPACING: Spacing = {
   faceUp: 11,
   maxFaceUp: 16,
   faceDown: 4,
   minFaceDown: 2,
-  squeezedFaceUp: 10,
+  // The 7-row rank from row 2.
+  indexBottom: 9,
   fan: WASTE_FAN,
 };
 // The big index is 14 rows tall from row 2, so 16 shows it whole.
@@ -89,21 +91,26 @@ export const READABLE_SPACING: Spacing = {
   maxFaceUp: 18,
   faceDown: 3,
   minFaceDown: 2,
-  // Its columns need so much room that the longest can't always fit even at
-  // the normal style's spacing; they squeeze as on a landscape board.
-  squeezedFaceUp: 6,
+  // Its rank is drawn at double size, so a step one row short of the whole
+  // index (16) still shows every glyph row, the last one a pixel thinner.
+  indexBottom: 15,
   fan: 13,
 };
 
 const spacingOf = (shape: BoardShape): Spacing =>
   shape.readable ? READABLE_SPACING : NORMAL_SPACING;
 
-// A landscape board is short, so its longest columns squeeze until they fit,
-// hiding part of each corner index: rare, as such columns are, and better
-// than running off the board. (The readable style does the same upright.)
-const LANDSCAPE_SQUEEZED_FACE_UP = 6;
-const squeezedFaceUp = (shape: BoardShape): number =>
-  shape.landscape ? LANDSCAPE_SQUEEZED_FACE_UP : spacingOf(shape).squeezedFaceUp;
+// A long column on a short board (a phone on its side, or the readable
+// style's big corners anywhere) can't show every card's whole corner index:
+// the longest needs 11 steps of 15 rows in the readable style, more than a
+// landscape board's height (issue #60). Its covered face-up cards are then
+// drawn with a compact corner, the small rank right under the top edge with
+// its suit beside it, which a step this deep shows in full. That keeps every
+// card the same size, readable and with a strip to grab.
+export const COMPACT_INDEX_BOTTOM = 8;
+// Face-down cards give up their spacing before the run does; this far only
+// when the run would otherwise lose its compact corners.
+const TIGHTEST_FACE_DOWN = 1;
 
 /** The waste fan's step for a board shape. */
 export const wasteFan = (shape: BoardShape): number => spacingOf(shape).fan;
@@ -191,6 +198,8 @@ export type CardPlacement = Readonly<{
   x: number;
   y: number;
   location: CardLocation;
+  /** Covered in a squeezed column, so drawn with the compact corner. */
+  compact: boolean;
 }>;
 
 export type Layout = Readonly<{
@@ -244,34 +253,43 @@ const preferredFaceUpOffset = (shape: BoardShape): number => {
   );
 };
 
-// Shrinks vertical offsets for very tall piles so they stay on screen.
+type PileOffsets = Readonly<{
+  down: number;
+  up: number;
+  // The covered face-up cards show only their compact corner.
+  compact: boolean;
+}>;
+
+// Shrinks vertical offsets for very tall piles so they stay on screen:
+// face-down cards first, then the face-up run, which keeps each card's whole
+// corner index as long as it can and its compact corner after that.
 const pileOffsets = (
   pile: ReadonlyArray<Card>,
   shape: BoardShape,
   tableauY: number,
   bottom: number,
-): { down: number; up: number } => {
+): PileOffsets => {
   const spacing = spacingOf(shape);
   const preferredUp = preferredFaceUpOffset(shape);
   const downCount = pile.filter((card) => !card.faceUp).length;
   const upCount = Math.max(0, pile.length - downCount - 1);
   const available = bottom - tableauY - CARD_H;
-  const needed = downCount * spacing.faceDown + upCount * preferredUp;
+  const upFitting = (down: number): number =>
+    Math.min(preferredUp, Math.floor((available - downCount * down) / Math.max(1, upCount)));
 
-  if (needed <= available || needed === 0) {
-    return { down: spacing.faceDown, up: preferredUp };
+  // Face-down cards give up their spacing first, for as long as that keeps
+  // the run at its preferred spacing...
+  for (let down = spacing.faceDown; down > spacing.minFaceDown; down -= 1) {
+    if (upFitting(down) >= preferredUp) return { down, up: preferredUp, compact: false };
   }
-
-  const down = Math.max(
-    spacing.minFaceDown,
-    Math.min(spacing.faceDown, Math.floor((available * 0.25) / Math.max(1, downCount))),
-  );
-  const up = Math.max(
-    squeezedFaceUp(shape),
-    Math.floor((available - downCount * down) / Math.max(1, upCount)),
-  );
-
-  return { down, up: Math.min(preferredUp, up) };
+  // ...then the run tightens, showing whole corners while it can...
+  const up = upFitting(spacing.minFaceDown);
+  if (up >= spacing.indexBottom) return { down: spacing.minFaceDown, up, compact: false };
+  // ...and compact corners after that.
+  const down = up >= COMPACT_INDEX_BOTTOM ? spacing.minFaceDown : TIGHTEST_FACE_DOWN;
+  // Never below the compact corner: the tests keep every column Klondike
+  // can build on the board at that spacing.
+  return { down, up: Math.max(COMPACT_INDEX_BOTTOM, upFitting(down)), compact: true };
 };
 
 type PileSpots = Readonly<{
@@ -332,6 +350,7 @@ export const computeLayout = (board: BoardView, shape: BoardShape = portraitShap
       x: spots.stock.x - lift,
       y: spots.stock.y - lift,
       location: { kind: "stock", index },
+      compact: false,
     });
   });
 
@@ -344,6 +363,7 @@ export const computeLayout = (board: BoardView, shape: BoardShape = portraitShap
       x: spots.waste.x + Math.max(0, index - fanStart) * fan,
       y: spots.waste.y,
       location: { kind: "waste", index },
+      compact: false,
     });
   });
 
@@ -356,6 +376,7 @@ export const computeLayout = (board: BoardView, shape: BoardShape = portraitShap
         x,
         y,
         location: { kind: "foundation", foundationIndex, index },
+        compact: false,
       });
     });
     return cardRect(x, y);
@@ -375,6 +396,7 @@ export const computeLayout = (board: BoardView, shape: BoardShape = portraitShap
         x,
         y,
         location: { kind: "tableau", tableauIndex, index },
+        compact: offsets.compact && card.faceUp && index < pile.length - 1,
       });
       y += card.faceUp ? offsets.up : offsets.down;
     });
@@ -418,4 +440,19 @@ export const hitTestCard = (layout: Layout, x: number, y: number): CardPlacement
     }
   }
   return undefined;
+};
+
+/** Whether a placement is the card a lifted run (the first card of a drag)
+    uncovers: it then shows its whole face, not its compact corner. */
+export const uncoveredBy = (
+  placement: CardPlacement,
+  lifted: CardLocation | undefined,
+): boolean => {
+  const { location } = placement;
+  return (
+    lifted?.kind === "tableau" &&
+    location.kind === "tableau" &&
+    location.tableauIndex === lifted.tableauIndex &&
+    location.index === lifted.index - 1
+  );
 };

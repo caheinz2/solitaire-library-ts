@@ -100,6 +100,7 @@ const MOON: Bitmap = [
 ];
 
 const INDEX_LEFT = 2;
+const FACE_INDEX_TOP = 2;
 
 // How far from a card's left edge its corner index (rank, gap, suit)
 // reaches, so the waste fan can be checked against it in tests.
@@ -185,9 +186,9 @@ const buildFace = (card: Card): HTMLCanvasElement => {
   // Corner index: rank then suit, readable in both stack directions
   // (the top strip shows in a tableau column, the left strip in the fan).
   const rankGlyph = RANK_GLYPHS[card.rank];
-  drawBitmap(ctx, rankGlyph, INDEX_LEFT, 2, { "1": color });
+  drawBitmap(ctx, rankGlyph, INDEX_LEFT, FACE_INDEX_TOP, { "1": color });
   const suitX = INDEX_LEFT + (rankGlyph[0]?.length ?? 5) + 1;
-  drawBitmap(ctx, SMALL_SUITS[card.suit], suitX, 3, { "1": color });
+  drawBitmap(ctx, SMALL_SUITS[card.suit], suitX, FACE_INDEX_TOP + 1, { "1": color });
 
   const court = COURT[card.rank];
   if (court) {
@@ -217,6 +218,29 @@ const buildBigFace = (card: Card): HTMLCanvasElement => {
 
   drawBitmap(ctx, RANK_GLYPHS[card.rank], INDEX_LEFT, BIG_INDEX_TOP, ink, BIG_INDEX_SCALE);
   drawBitmap(ctx, SMALL_SUITS[card.suit], BIG_SUIT_LEFT, BIG_INDEX_TOP + 2, ink, BIG_INDEX_SCALE);
+  return canvas;
+};
+
+// The compact corner (issue #60): the small rank right under the top edge,
+// with its suit beside it, for covered cards in a column squeezed too tight
+// to show the whole corner index. The rest of the card is never seen, so it
+// stays plain.
+const COMPACT_INDEX_TOP = 1;
+/** How far down the compact corner reaches. */
+export const COMPACT_FACE_INDEX_BOTTOM = COMPACT_INDEX_TOP + RANK_GLYPHS.A.length;
+/** How far down the normal face's corner index reaches. */
+export const FACE_INDEX_BOTTOM = FACE_INDEX_TOP + RANK_GLYPHS.A.length;
+
+const buildCompactFace = (card: Card, readable: boolean): HTMLCanvasElement => {
+  const [canvas, ctx] = createCanvas(CARD_W, CARD_H);
+  const red = card.suit === "hearts" || card.suit === "diamonds";
+  // The readable style keeps its white faces and deeper inks.
+  const ink = readable ? (red ? BIG_RED : BIG_BLACK) : suitColor(card.suit);
+  drawCardBody(ctx, readable ? BIG_FACE : PALETTE.cardFace, PALETTE.cardShade);
+  const rankGlyph = RANK_GLYPHS[card.rank];
+  drawBitmap(ctx, rankGlyph, INDEX_LEFT, COMPACT_INDEX_TOP, { "1": ink });
+  const suitX = INDEX_LEFT + (rankGlyph[0]?.length ?? 5) + 1;
+  drawBitmap(ctx, SMALL_SUITS[card.suit], suitX, COMPACT_INDEX_TOP + 1, { "1": ink });
   return canvas;
 };
 
@@ -272,6 +296,10 @@ export type SpriteSheet = Readonly<{
   face: (card: Card) => HTMLCanvasElement;
   /** The readable style's face (issue #57). */
   bigFace: (card: Card) => HTMLCanvasElement;
+  /** The normal face with the compact corner, for squeezed columns (issue #60). */
+  compactFace: (card: Card) => HTMLCanvasElement;
+  /** The readable style's face with the compact corner. */
+  bigCompactFace: (card: Card) => HTMLCanvasElement;
   back: HTMLCanvasElement;
   slots: Readonly<Record<"O" | "empty", HTMLCanvasElement>>;
 }>;
@@ -294,6 +322,8 @@ export const createSpriteSheet = (): SpriteSheet => {
   return {
     face: cached(buildFace),
     bigFace: cached(buildBigFace),
+    compactFace: cached((card) => buildCompactFace(card, false)),
+    bigCompactFace: cached((card) => buildCompactFace(card, true)),
     back: buildBack(),
     slots: {
       O: buildSlot("O"),

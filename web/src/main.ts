@@ -12,6 +12,7 @@ import {
   overlapArea,
   pointInRect,
   portraitShape,
+  uncoveredBy,
 } from "./layout";
 import type { BoardShape, BoardView, CardPlacement, Layout, Rect } from "./layout";
 import { hintHighlight, hintMoves, nextHintIndex, playMove } from "./hints";
@@ -1604,6 +1605,11 @@ const drawHintOutlines = (shown: FrameHint): void => {
   ctx.globalAlpha = 1;
 };
 
+// A run lifted off a squeezed column uncovers the card under it, which then
+// shows its whole face rather than its compact corner (issue #60).
+const exposedByDrag = (placement: CardPlacement): boolean =>
+  uncoveredBy(placement, drag?.active ? drag.placements[0]?.location : undefined);
+
 const drawCard = (placement: CardPlacement, now: number, floating: boolean): void => {
   const motion = motions.get(placement.id);
   if (!motion) return;
@@ -1632,7 +1638,14 @@ const drawCard = (placement: CardPlacement, now: number, floating: boolean): voi
     ctx.fillStyle = PALETTE.cardShade;
     ctx.fillRect(left - 1, y + 1, 1, CARD_H - 2);
   }
-  const face = shape.readable ? sprites.bigFace : sprites.face;
+  const face =
+    placement.compact && !exposedByDrag(placement)
+      ? shape.readable
+        ? sprites.bigCompactFace
+        : sprites.compactFace
+      : shape.readable
+        ? sprites.bigFace
+        : sprites.face;
   ctx.drawImage(faceUp ? face(placement.card) : sprites.back, left, y, width, CARD_H);
 };
 
@@ -2042,6 +2055,16 @@ if (import.meta.env.DEV) {
       return true;
     },
     usefulMoves: () => session.game.usefulMoves(),
+    // Draws a given position, such as the longest column Klondike can build,
+    // which no quick run of moves reaches (issue #60). It's only a picture:
+    // the game underneath is unchanged, and the next move or deal replaces it.
+    // Taps and drags on it act on that game, so they may do nothing or
+    // something unrelated.
+    showBoard: (view: BoardView): void => {
+      cancelDrag();
+      board = view;
+      layout = computeLayout(board, shape);
+    },
     // Stands in for an iPhone in a desktop browser: forces the safe-area
     // insets, the installed state and iOS detection, then fits again. {}
     // goes back to the real readings.
