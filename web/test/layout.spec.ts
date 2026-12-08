@@ -21,7 +21,13 @@ import {
   wasteFan,
 } from "../src/layout";
 import type { BoardShape, BoardView, Layout, Rect } from "../src/layout";
-import { BIG_INDEX_BOTTOM, bigIndexRight, cornerIndexRight } from "../src/sprites";
+import {
+  BIG_INDEX_BOTTOM,
+  BIG_SUIT_LEFT,
+  bigIndexRight,
+  bigSuitRight,
+  cornerIndexRight,
+} from "../src/sprites";
 
 const boardOf = (game: Game): BoardView => ({
   stock: game.stock,
@@ -328,11 +334,22 @@ describe("computeLayout in the readable style", () => {
     ...LANDSCAPE_SHAPES.filter((shape) => shape.readable),
   ];
 
-  it("fans the waste wide enough to show every big corner index", () => {
+  it("fans the waste wide enough to show every big rank", () => {
     const widest = Math.max(
       ...RANKS.flatMap((rank) => SUITS.map((suit) => bigIndexRight({ rank, suit, faceUp: true }))),
     );
     expect(widest).toBeLessThan(READABLE_SPACING.fan);
+  });
+
+  it("keeps every big suit clear of its rank and inside the card", () => {
+    for (const rank of RANKS) {
+      for (const suit of SUITS) {
+        const card = { rank, suit, faceUp: true };
+        expect(bigIndexRight(card)).toBeLessThan(BIG_SUIT_LEFT);
+        // The card's last two columns are its shade and outline.
+        expect(bigSuitRight(card)).toBeLessThanOrEqual(CARD_W - 2);
+      }
+    }
   });
 
   it("spaces face-up cards far enough apart to show every big corner index", () => {

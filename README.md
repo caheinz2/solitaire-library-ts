@@ -93,8 +93,8 @@ that variable in the environment. Names are comma-separated, and a leading dot
   and a win bonus of 700,000 ÷ seconds (for wins of 30 s or more). Undo takes
   the points back too
 - The **picture button** cycles the backgrounds. The last one, **BIG CARDS**, is
-  the easy-to-read board: big, high-contrast card corners, double-size text and a
-  plain background
+  the easy-to-read board: plain high-contrast cards showing just a big rank and
+  suit, double-size text and a plain background
 - **On its side** the board switches to a landscape layout (foundations on the
   left, stock and waste on the right, the tableau using the full height), so the
   cards are at least as big as upright. In an Android browser a tap there goes
