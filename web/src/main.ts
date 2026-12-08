@@ -64,6 +64,7 @@ import {
   shouldExitFullscreen,
   shouldShowInstallTip,
 } from "./fullscreen";
+import type { FullscreenState } from "./fullscreen";
 import { computeStage, fitBoard } from "./viewport-fit";
 import type { ViewportReadings } from "./viewport-fit";
 import { readViewport } from "./viewport-readings";
@@ -138,10 +139,12 @@ const cycleScene = (): void => {
   } catch {
     // Storage can be unavailable (private mode); the choice just won't stick.
   }
-  background = buildBackground(scene, shape.w, shape.h);
   sceneLabelUntil = performance.now() + SCENE_LABEL_MS;
-  // BIG CARDS has its own layout, so the board is fitted again.
+  // BIG CARDS has its own layout, so the board is fitted again. That builds
+  // the new background itself if the board's size changes.
+  const { w, h } = shape;
   fitToWindow("background");
+  if (shape.w === w && shape.h === h) background = buildBackground(scene, shape.w, shape.h);
 };
 
 // Browser tests stand in for an iPhone by forcing these (dev builds only).
@@ -172,7 +175,7 @@ const installTipShown = (): boolean => {
   }
 };
 
-const fullscreenState = () => ({
+const fullscreenState = (): FullscreenState => ({
   enabled: document.fullscreenEnabled,
   active: document.fullscreenElement !== null,
   standalone: lastStandalone,
@@ -202,6 +205,7 @@ const afterFit = (): void => {
   }
   if (
     shouldShowInstallTip({
+      fullscreenEnabled: document.fullscreenEnabled,
       ios: lastIos,
       standalone: lastStandalone,
       landscape: shape.landscape,
@@ -1222,8 +1226,8 @@ canvas.addEventListener("mousedown", (event) => {
   if (dealDialogOpen) event.preventDefault();
 });
 
-// Holding the top bar beside the deal number this long opens the layout
-// diagnostics: a way in for when STATS, in the bottom bar, can't be reached
+// Holding the top bar beside the deal number (on a board on its side, the
+// counters under the foundations) this long opens the layout diagnostics: a way in for when STATS, in the bottom bar, can't be reached
 // (issue #39).
 const DIAGNOSTICS_HOLD_MS = 800;
 let diagnosticsHold: { pointerId: number; x: number; y: number; timer: number } | null = null;
@@ -1237,7 +1241,6 @@ canvas.addEventListener("pointerdown", (event) => {
   // Primary button only, and one drag at a time (a second finger can't start
   // another).
   if (event.button !== 0 || drag) return;
-  maybeEnterFullscreen();
   cancelDiagnosticsHold();
   // A tap outside the layout diagnostics closes them, and only that.
   if (isDiagnosticsOpen()) {
@@ -1419,6 +1422,9 @@ const endDrag = (cancelled: boolean): void => {
 canvas.addEventListener("pointerup", (event) => {
   if (diagnosticsHold?.pointerId === event.pointerId) cancelDiagnosticsHold();
   if (drag?.pointerId === event.pointerId) endDrag(false);
+  // Here rather than on pointerdown: a touch only counts as a user gesture
+  // when it ends, and the resize then can't land in the middle of a drag.
+  if (event.button === 0) maybeEnterFullscreen();
 });
 canvas.addEventListener("pointercancel", (event) => {
   if (diagnosticsHold?.pointerId === event.pointerId) cancelDiagnosticsHold();
@@ -1678,7 +1684,7 @@ const drawHud = (now: number): void => {
   const underlineY = plan.deal.y + dealUnderlineDy(dealScale);
   const dotW = dealScale === 1 ? 1 : 2;
   for (let x = numberX; x < plan.deal.x + textWidth(deal, dealScale); x += dotW * 2) {
-    ctx.fillRect(x, underlineY, dotW, dealScale === 1 ? 1 : 1);
+    ctx.fillRect(x, underlineY, dotW, 1);
   }
   const showLabel = now < sceneLabelUntil;
   if (showLabel && !plan.sceneLabel.toast) {
@@ -2049,7 +2055,7 @@ if (import.meta.env.DEV) {
     // browser tests can tap them for real.
     controls: (): { id: string; x: number; y: number }[] => {
       const rect = canvas.getBoundingClientRect();
-      const toClient = (r: Rect, id: string) => ({
+      const toClient = (r: Rect, id: string): { id: string; x: number; y: number } => ({
         id,
         x: rect.left + ((r.x + r.w / 2) / shape.w) * rect.width,
         y: rect.top + ((r.y + r.h / 2) / shape.h) * rect.height,

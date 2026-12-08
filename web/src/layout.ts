@@ -139,6 +139,7 @@ export const landscapeMinW = (readable: boolean): number => {
   return LANDSCAPE_MARGIN * 2 + left + right + LANDSCAPE_GAP * 2 + TABLEAU_W;
 };
 export const LANDSCAPE_MIN_H = 146;
+const LANDSCAPE_GROWTH_FROM = 160;
 /** Past these, a bigger screen gets a bigger scale or a margin round the board. */
 export const landscapeMaxW = (readable: boolean): number => landscapeMinW(readable) + 80;
 export const LANDSCAPE_MAX_H = 220;
@@ -234,7 +235,9 @@ export const cardDrop = (shape: BoardShape): number => {
 // its own shortest height.
 const preferredFaceUpOffset = (shape: BoardShape): number => {
   const spacing = spacingOf(shape);
-  const base = shape.landscape ? LANDSCAPE_MIN_H + 14 : SCREEN_H;
+  // A landscape board starts growing past 160, about a phone's height on
+  // its side, so phones keep the base spacing and only taller boards spread.
+  const base = shape.landscape ? LANDSCAPE_GROWTH_FROM : SCREEN_H;
   return Math.min(
     spacing.maxFaceUp,
     spacing.faceUp + Math.max(0, Math.floor((shape.h - base) / FACE_UP_GROWTH_PER)),

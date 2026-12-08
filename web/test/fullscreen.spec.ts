@@ -47,6 +47,7 @@ describe("shouldExitFullscreen", () => {
 
 describe("shouldShowInstallTip", () => {
   const safariTab: InstallTipState = {
+    fullscreenEnabled: false,
     ios: true,
     standalone: false,
     landscape: true,
@@ -64,5 +65,7 @@ describe("shouldShowInstallTip", () => {
     expect(shouldShowInstallTip({ ...safariTab, standalone: true })).toBe(false);
     expect(shouldShowInstallTip({ ...safariTab, ios: false })).toBe(false);
     expect(shouldShowInstallTip({ ...safariTab, touch: false })).toBe(false);
+    // iPad Safari can go full screen itself: a tap there does instead.
+    expect(shouldShowInstallTip({ ...safariTab, fullscreenEnabled: true })).toBe(false);
   });
 });

@@ -41,6 +41,8 @@ export const shouldExitFullscreen = (
 ): boolean => state.active && enteredByBoard && !state.landscape;
 
 export type InstallTipState = Readonly<{
+  /** document.fullscreenEnabled: iPadOS Safari offers full screen itself. */
+  fullscreenEnabled: boolean;
   ios: boolean;
   standalone: boolean;
   landscape: boolean;
@@ -51,8 +53,14 @@ export type InstallTipState = Readonly<{
 
 /** Whether to suggest adding the game to the home screen: in a Safari tab on
     an iPhone or iPad on its side, where the browser's bars take the most
-    room and there's no other way to full screen, and only once. */
+    room and there's no other way to full screen (an iPad's Safari has one),
+    and only once. */
 export const shouldShowInstallTip = (state: InstallTipState): boolean =>
-  state.ios && !state.standalone && state.landscape && state.touch && !state.shown;
+  !state.fullscreenEnabled &&
+  state.ios &&
+  !state.standalone &&
+  state.landscape &&
+  state.touch &&
+  !state.shown;
 
 export const INSTALL_TIP = "ADD TO HOME SCREEN FOR FULL SCREEN";

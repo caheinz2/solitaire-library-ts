@@ -101,7 +101,7 @@ export const hudPlan = (shape: BoardShape): HudPlan => {
 export const dealLabelRect = (shape: BoardShape, plan: HudPlan, textW: number): Rect => {
   if (!shape.landscape && !shape.readable) return { x: 0, y: 0, w: 4 + textW + 4, h: HUD_H };
   const h = textHeight(plan.scale);
-  const padY = shape.readable ? 3 : 2;
+  const padY = 3;
   return {
     x: plan.deal.x - 2,
     y: plan.deal.y - padY,

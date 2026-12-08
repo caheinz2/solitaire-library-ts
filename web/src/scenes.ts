@@ -28,7 +28,17 @@ export const SCENE_LABELS: Readonly<Record<SceneId, string>> = {
 // A scene can ask for the easy-to-read board (issue #57): big, high-contrast
 // corner indexes, double-size text and the layout they need. Only BIG CARDS
 // does; picking any other scene goes back to the normal board.
-export const sceneIsReadable = (scene: SceneId): boolean => scene === "bigcards";
+// Every scene states it, so a new one has to choose.
+const SCENE_READABLE: Readonly<Record<SceneId, boolean>> = {
+  felt: false,
+  city: false,
+  clock: false,
+  campfire: false,
+  monkeys: false,
+  stars: false,
+  bigcards: true,
+};
+export const sceneIsReadable = (scene: SceneId): boolean => SCENE_READABLE[scene];
 
 export const DEFAULT_SCENE: SceneId = "felt";
 
