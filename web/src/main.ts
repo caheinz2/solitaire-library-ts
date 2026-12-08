@@ -58,6 +58,12 @@ import {
 } from "./stats";
 import type { Stats } from "./stats";
 import { displayScore, finalScore } from "./scoring";
+import {
+  INSTALL_TIP,
+  shouldEnterFullscreen,
+  shouldExitFullscreen,
+  shouldShowInstallTip,
+} from "./fullscreen";
 import { computeStage, fitBoard } from "./viewport-fit";
 import type { ViewportReadings } from "./viewport-fit";
 import { readViewport } from "./viewport-readings";
@@ -147,6 +153,79 @@ const FIT_LOG_SIZE = 6;
 let lastPlace = "";
 let lastSize = "";
 
+// Full screen on a phone on its side (fullscreen.ts, issue #57).
+const touchScreen = window.matchMedia("(pointer: coarse)").matches;
+let fullscreenByBoard = false;
+let fullscreenDeclined = false;
+let lastStandalone = false;
+let lastIos = false;
+const INSTALL_TIP_KEY = "lofi-solitaire-install-tip";
+const INSTALL_TIP_MS = 6000;
+let installTipUntil = 0;
+
+const installTipShown = (): boolean => {
+  try {
+    return localStorage.getItem(INSTALL_TIP_KEY) !== null;
+  } catch {
+    // Without storage it would show on every visit; better never.
+    return true;
+  }
+};
+
+const fullscreenState = () => ({
+  enabled: document.fullscreenEnabled,
+  active: document.fullscreenElement !== null,
+  standalone: lastStandalone,
+  landscape: shape.landscape,
+  touch: touchScreen,
+  declined: fullscreenDeclined,
+});
+
+// Must run inside a tap's event handler: browsers only allow full screen
+// from a user gesture.
+const maybeEnterFullscreen = (): void => {
+  if (!shouldEnterFullscreen(fullscreenState())) return;
+  fullscreenByBoard = true;
+  document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {
+    fullscreenByBoard = false;
+  });
+};
+
+// After each fit: leave full screen when the phone turns upright, and
+// suggest the home screen once in an iPhone Safari tab on its side.
+const afterFit = (): void => {
+  if (!shape.landscape) fullscreenDeclined = false;
+  if (shouldExitFullscreen(fullscreenState(), fullscreenByBoard)) {
+    document.exitFullscreen().catch(() => {
+      // Already gone.
+    });
+  }
+  if (
+    shouldShowInstallTip({
+      ios: lastIos,
+      standalone: lastStandalone,
+      landscape: shape.landscape,
+      touch: touchScreen,
+      shown: installTipShown(),
+    })
+  ) {
+    installTipUntil = performance.now() + INSTALL_TIP_MS;
+    try {
+      localStorage.setItem(INSTALL_TIP_KEY, "1");
+    } catch {
+      // Unreachable: installTipShown() said storage works.
+    }
+  }
+};
+
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement === null && fullscreenByBoard) {
+    fullscreenByBoard = false;
+    // Left while still on its side: by the player, so don't push it back.
+    if (shape.landscape) fullscreenDeclined = true;
+  }
+});
+
 // Places and sizes the board for the screen (see viewport-fit.ts). It runs on
 // every hint that the viewport or the safe-area insets might have changed,
 // and only moves the frame or resizes the canvas when the fit has changed.
@@ -155,6 +234,8 @@ const fitToWindow = (trigger: string): LayoutState => {
   const readings: ViewportReadings = { ...readViewport(probe), ...viewportOverrides };
   const stage = computeStage(readings);
   const fit = fitBoard(stage.box, sceneIsReadable(scene));
+  lastStandalone = readings.standalone;
+  lastIos = readings.ios;
   statusStrip.style.display = stage.stripH > 0 ? "block" : "none";
   statusStrip.style.height = `${stage.stripH}px`;
   const next = fit.shape;
@@ -198,6 +279,7 @@ const fitToWindow = (trigger: string): LayoutState => {
     screenCtx.imageSmoothingEnabled = false;
     positionDealInput();
   }
+  afterFit();
   return { readings, stage, fit, fitLog: [...fitLog] };
 };
 
@@ -1155,6 +1237,7 @@ canvas.addEventListener("pointerdown", (event) => {
   // Primary button only, and one drag at a time (a second finger can't start
   // another).
   if (event.button !== 0 || drag) return;
+  maybeEnterFullscreen();
   cancelDiagnosticsHold();
   // A tap outside the layout diagnostics closes them, and only that.
   if (isDiagnosticsOpen()) {
@@ -1611,17 +1694,26 @@ const drawHud = (now: number): void => {
 
 // Elsewhere the background's name shows as a toast at the top of the board,
 // over the cards, so it's drawn after them.
-const drawSceneToast = (now: number): void => {
-  const plan = hudPlan(shape);
-  if (now >= sceneLabelUntil || !plan.sceneLabel.toast) return;
-  const label = SCENE_LABELS[scene];
-  const scale = plan.scale;
-  const w = textWidth(label, scale);
+const drawToast = (text: string, y: number, color: string, maxW = shape.w - 12): void => {
+  const scale = fittingScale(text, maxW, hudPlan(shape).scale);
+  const w = textWidth(text, scale);
   const x = Math.round((shape.w - w) / 2);
-  const { y } = plan.sceneLabel;
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(x - 4, y - 3, w + 8, textHeight(scale) + 6);
-  drawText(ctx, label, x, y, PALETTE.gold, scale);
+  drawText(ctx, text, x, y, color, scale);
+};
+
+const drawToasts = (now: number): void => {
+  const plan = hudPlan(shape);
+  if (now < sceneLabelUntil && plan.sceneLabel.toast) {
+    drawToast(SCENE_LABELS[scene], plan.sceneLabel.y, PALETTE.gold);
+  }
+  // At the foot of the board, clear of the counters and the buttons' column.
+  if (now < installTipUntil) {
+    // No wider than the tableau, so it stays clear of the side columns.
+    const maxW = shape.landscape ? CARD_W * 7 : shape.w - 12;
+    drawToast(INSTALL_TIP, shape.h - textHeight(plan.scale) - 6, PALETTE.text, maxW);
+  }
 };
 
 // A tiny framed landscape (sun over hills), the usual "picture" symbol.
@@ -1846,7 +1938,6 @@ const render = (now: number): void => {
   floating.sort((a, b) => Number(isDragged(a.id)) - Number(isDragged(b.id)));
   floating.forEach((placement) => drawCard(placement, now, true));
   if (frameHint) drawHintOutlines(frameHint);
-  drawSceneToast(now);
 
   drawBottomBar();
   if (dealDialogOpen) {
@@ -1858,6 +1949,7 @@ const render = (now: number): void => {
   } else if (stuckNoticeShown(now)) {
     drawStuckNotice();
   }
+  drawToasts(now);
 };
 
 // ---------------------------------------------------------------------------
@@ -1952,6 +2044,21 @@ if (import.meta.env.DEV) {
       fitToWindow("simulated");
     },
     layout: (): LayoutState => fitToWindow("dev hook"),
+    shape: (): BoardShape => shape,
+    // Where each active button and the deal number are, in client pixels, so
+    // browser tests can tap them for real.
+    controls: (): { id: string; x: number; y: number }[] => {
+      const rect = canvas.getBoundingClientRect();
+      const toClient = (r: Rect, id: string) => ({
+        id,
+        x: rect.left + ((r.x + r.w / 2) / shape.w) * rect.width,
+        y: rect.top + ((r.y + r.h / 2) / shape.h) * rect.height,
+      });
+      return [
+        ...activeButtons().map((button) => toClient(button.rect, button.id)),
+        toClient(dealLabelRect(), "deal"),
+      ];
+    },
     openDiagnostics: (): void => openDiagnostics(diagnosticsState, frame),
   };
 }

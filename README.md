@@ -92,6 +92,14 @@ that variable in the environment. Names are comma-separated, and a leading dot
   −15, recycling the stock −20 from the fourth pass on, −2 every 10 seconds,
   and a win bonus of 700,000 ÷ seconds (for wins of 30 s or more). Undo takes
   the points back too
+- The **picture button** cycles the backgrounds. The last one, **BIG CARDS**, is
+  the easy-to-read board: big, high-contrast card corners, double-size text and a
+  plain background
+- **On its side** the board switches to a landscape layout (foundations on the
+  left, stock and waste on the right, the tableau using the full height), so the
+  cards are at least as big as upright. In an Android browser a tap there goes
+  full screen; on an iPhone, _Add to Home Screen_ gives the same without
+  Safari's bars
 - Each deal has a number in the URL hash (`#4821`) so you can replay it
 - The game in progress (with its undo history) and your stats are saved in the
   browser, so a refresh picks up where you left off; **STATS** shows games
