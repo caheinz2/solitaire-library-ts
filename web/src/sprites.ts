@@ -126,6 +126,11 @@ const BIG_BLACK = "#0e0b12";
 /** How far down a readable card's index reaches: a column must show this
     much of each card for its rank to be read in full. */
 export const BIG_INDEX_BOTTOM = BIG_INDEX_TOP + 7 * BIG_INDEX_SCALE;
+/** Where a readable card's suit starts, just right of the widest rank. */
+export const BIG_SUIT_LEFT = 13;
+/** How far across a readable card's suit reaches. */
+export const bigSuitRight = (card: Card): number =>
+  BIG_SUIT_LEFT + (SMALL_SUITS[card.suit][0]?.length ?? 5) * BIG_INDEX_SCALE;
 /** How far across a readable card's rank reaches, for the waste fan. */
 export const bigIndexRight = (card: Card): number =>
   INDEX_LEFT + (RANK_GLYPHS[card.rank][0]?.length ?? 5) * BIG_INDEX_SCALE;
@@ -211,7 +216,7 @@ const buildBigFace = (card: Card): HTMLCanvasElement => {
   drawCardBody(ctx, BIG_FACE, PALETTE.cardShade);
 
   drawBitmap(ctx, RANK_GLYPHS[card.rank], INDEX_LEFT, BIG_INDEX_TOP, ink, BIG_INDEX_SCALE);
-  drawBitmap(ctx, SMALL_SUITS[card.suit], 13, BIG_INDEX_TOP + 2, ink, BIG_INDEX_SCALE);
+  drawBitmap(ctx, SMALL_SUITS[card.suit], BIG_SUIT_LEFT, BIG_INDEX_TOP + 2, ink, BIG_INDEX_SCALE);
   return canvas;
 };
 
