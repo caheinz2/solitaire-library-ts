@@ -4,7 +4,15 @@
 
 import { mulberry32 } from "./rng";
 
-export const SCENE_IDS = ["felt", "city", "clock", "campfire", "monkeys", "stars"] as const;
+export const SCENE_IDS = [
+  "felt",
+  "city",
+  "clock",
+  "campfire",
+  "monkeys",
+  "stars",
+  "bigcards",
+] as const;
 export type SceneId = (typeof SCENE_IDS)[number];
 
 export const SCENE_LABELS: Readonly<Record<SceneId, string>> = {
@@ -14,7 +22,23 @@ export const SCENE_LABELS: Readonly<Record<SceneId, string>> = {
   campfire: "CAMPFIRE",
   monkeys: "MONKEY BUSINESS",
   stars: "STARRY SKY",
+  bigcards: "BIG CARDS",
 };
+
+// A scene can ask for the easy-to-read board (issue #57): big, high-contrast
+// corner indexes, double-size text and the layout they need. Only BIG CARDS
+// does; picking any other scene goes back to the normal board.
+// Every scene states it, so a new one has to choose.
+const SCENE_READABLE: Readonly<Record<SceneId, boolean>> = {
+  felt: false,
+  city: false,
+  clock: false,
+  campfire: false,
+  monkeys: false,
+  stars: false,
+  bigcards: true,
+};
+export const sceneIsReadable = (scene: SceneId): boolean => SCENE_READABLE[scene];
 
 export const DEFAULT_SCENE: SceneId = "felt";
 

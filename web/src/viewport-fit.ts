@@ -18,8 +18,16 @@
 // modes the board keeps the same gap below the status bar, so it lands at the
 // same spot on the screen whichever mode iOS picks.
 
-import { MAX_SCREEN_H, SCREEN_H, SCREEN_W } from "./layout";
-import type { Rect } from "./layout";
+import {
+  LANDSCAPE_MAX_H,
+  LANDSCAPE_MIN_H,
+  MAX_SCREEN_H,
+  SCREEN_H,
+  SCREEN_W,
+  landscapeMaxW,
+  landscapeMinW,
+} from "./layout";
+import type { BoardShape, Rect } from "./layout";
 
 export type Insets = Readonly<{ top: number; right: number; bottom: number; left: number }>;
 
@@ -80,8 +88,9 @@ export type Stage = Readonly<{
 }>;
 
 export type BoardFit = Readonly<{
-  /** The board's logical height: taller screens get a taller board. */
-  screenH: number;
+  /** The board's logical size and arrangement: taller screens get a taller
+      board, and screens on their side a landscape one. */
+  shape: BoardShape;
   /** CSS px per board pixel. */
   scale: number;
   /** The frame, centred in the stage's box, in the same coordinates. */
@@ -204,17 +213,14 @@ export const computeStage = (readings: ViewportReadings): Stage => {
   };
 };
 
-// Portrait screens get a taller logical board instead of letterboxing.
-export const fitBoard = (box: Rect): BoardFit => {
-  const aspectHeight = Math.round((SCREEN_W * box.h) / box.w);
-  const screenH = Math.min(MAX_SCREEN_H, Math.max(SCREEN_H, aspectHeight));
-  const fit = Math.min(box.w / SCREEN_W, box.h / screenH);
-  // Whole-number scaling keeps pixels square when there's room for it.
-  const scale = fit >= 2 ? Math.floor(fit) : fit;
-  const w = Math.floor(SCREEN_W * scale);
-  const h = Math.floor(screenH * scale);
+// Whole-number scaling keeps pixels square when there's room for it.
+const crispScale = (fit: number): number => (fit >= 2 ? Math.floor(fit) : fit);
+
+const placeFrame = (box: Rect, shape: BoardShape, scale: number): BoardFit => {
+  const w = Math.floor(shape.w * scale);
+  const h = Math.floor(shape.h * scale);
   return {
-    screenH,
+    shape,
     scale,
     frame: {
       x: box.x + Math.floor((box.w - w) / 2),
@@ -223,4 +229,39 @@ export const fitBoard = (box: Rect): BoardFit => {
       h,
     },
   };
+};
+
+// Portrait screens get a taller logical board instead of letterboxing.
+const fitPortrait = (box: Rect, readable: boolean): BoardFit => {
+  const aspectHeight = Math.round((SCREEN_W * box.h) / box.w);
+  const h = Math.min(MAX_SCREEN_H, Math.max(SCREEN_H, aspectHeight));
+  const scale = crispScale(Math.min(box.w / SCREEN_W, box.h / h));
+  return placeFrame(box, { w: SCREEN_W, h, landscape: false, readable }, scale);
+};
+
+// The landscape board takes the biggest scale its shortest, narrowest form
+// allows, then grows to fill the box at that scale (issue #57).
+const fitLandscape = (box: Rect, readable: boolean): BoardFit => {
+  const minW = landscapeMinW(readable);
+  const scale = crispScale(Math.min(box.w / minW, box.h / LANDSCAPE_MIN_H));
+  const clamp = (value: number, min: number, max: number): number =>
+    Math.min(max, Math.max(min, Math.floor(value)));
+  const shape: BoardShape = {
+    w: clamp(box.w / scale, minW, landscapeMaxW(readable)),
+    h: clamp(box.h / scale, LANDSCAPE_MIN_H, LANDSCAPE_MAX_H),
+    landscape: true,
+    readable,
+  };
+  return placeFrame(box, shape, scale);
+};
+
+/** Fits the board in the box: upright, or arranged for a screen on its side
+    when that shows the cards bigger (issue #57). Every card is the same size
+    in board pixels, so the bigger scale means bigger cards; the portrait
+    board keeps a tie. */
+export const fitBoard = (box: Rect, readable = false): BoardFit => {
+  const portrait = fitPortrait(box, readable);
+  if (box.w <= box.h) return portrait;
+  const landscape = fitLandscape(box, readable);
+  return landscape.scale > portrait.scale ? landscape : portrait;
 };

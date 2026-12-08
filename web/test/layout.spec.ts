@@ -3,17 +3,25 @@ import type { Card } from "@caheinz2/solitaire-core";
 import {
   CARD_H,
   CARD_W,
+  LANDSCAPE_MAX_H,
+  LANDSCAPE_MIN_H,
   MAX_SCREEN_H,
+  READABLE_SPACING,
   SCREEN_H,
   SCREEN_W,
   WASTE_FAN,
+  barHeight,
   cardDrop,
   computeLayout,
   hitTestCard,
   overlapArea,
+  landscapeMaxW,
+  landscapeMinW,
+  portraitShape,
+  wasteFan,
 } from "../src/layout";
-import type { BoardView } from "../src/layout";
-import { cornerIndexRight } from "../src/sprites";
+import type { BoardShape, BoardView, Layout, Rect } from "../src/layout";
+import { BIG_INDEX_BOTTOM, bigIndexRight, cornerIndexRight } from "../src/sprites";
 
 const boardOf = (game: Game): BoardView => ({
   stock: game.stock,
@@ -115,7 +123,7 @@ describe("computeLayout", () => {
     const step = (screenH: number): number => {
       const cards = computeLayout(
         { ...emptyBoard, tableau: [pile, [], [], [], [], [], []] },
-        screenH,
+        portraitShape(screenH),
       ).cards;
       return cards[1]!.y - cards[0]!.y;
     };
@@ -136,7 +144,7 @@ describe("computeLayout", () => {
     const screenH = 277;
     const cards = computeLayout(
       { ...emptyBoard, tableau: [pile, [], [], [], [], [], []] },
-      screenH,
+      portraitShape(screenH),
     ).cards;
 
     expect(cards.at(-1)!.y - cards.at(-2)!.y).toBe(11);
@@ -144,17 +152,17 @@ describe("computeLayout", () => {
   });
 
   it("keeps the cards right under the top bar on a landscape board", () => {
-    const layout = computeLayout(emptyBoard, SCREEN_H);
+    const layout = computeLayout(emptyBoard, portraitShape(SCREEN_H));
 
-    expect(cardDrop(SCREEN_H)).toBe(0);
+    expect(cardDrop(portraitShape(SCREEN_H))).toBe(0);
     // Pinned to the landscape layout from before the drop existed.
     expect(layout.stock.y).toBe(15);
   });
 
   it("moves the cards down a tall board, nearer the thumb", () => {
     // A 390pt-wide iPhone's board, about 370 logical pixels tall.
-    const tall = computeLayout(emptyBoard, 370);
-    const short = computeLayout(emptyBoard, SCREEN_H);
+    const tall = computeLayout(emptyBoard, portraitShape(370));
+    const short = computeLayout(emptyBoard, portraitShape(SCREEN_H));
     const drop = tall.stock.y - short.stock.y;
 
     expect(drop).toBeGreaterThan(0);
@@ -177,11 +185,11 @@ describe("computeLayout", () => {
     for (let screenH = SCREEN_H; screenH <= MAX_SCREEN_H; screenH += 1) {
       const cards = computeLayout(
         { ...emptyBoard, tableau: [pile, [], [], [], [], [], []] },
-        screenH,
+        portraitShape(screenH),
       ).cards;
       const lastCard = cards.at(-1)!;
       expect(lastCard.y + CARD_H).toBeLessThanOrEqual(screenH - 16);
-      if (cardDrop(screenH) > 0) {
+      if (cardDrop(portraitShape(screenH)) > 0) {
         // Above the bottom bar (16) and the 3px clearance the drop's cap
         // allows for. (Undropped short boards can squeeze into the clearance.)
         expect(lastCard.y + CARD_H).toBeLessThanOrEqual(screenH - 19);
@@ -214,5 +222,163 @@ describe("overlapArea", () => {
 
     expect(overlapArea(a, { x: 10, y: 0, w: 5, h: 5 })).toBe(0);
     expect(overlapArea(a, { x: 5, y: 5, w: 10, h: 10 })).toBe(25);
+  });
+});
+
+// Issue #57: the landscape arrangement and the readable style.
+
+const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"] as const;
+const SUITS = ["clubs", "diamonds", "hearts", "spades"] as const;
+
+// Six face-down cards under a full King-to-Ace run.
+const longestPile: Card[] = [
+  ...Array.from({ length: 6 }, (): Card => ({ rank: "2", suit: "clubs", faceUp: false })),
+  ...(["K", "Q", "J", "10", "9", "8", "7", "6", "5", "4", "3", "2", "A"] as const).map(
+    (rank, index): Card => ({ rank, suit: index % 2 ? "hearts" : "spades", faceUp: true }),
+  ),
+];
+
+const landscape = (w: number, h: number, readable = false): BoardShape => ({
+  w,
+  h,
+  landscape: true,
+  readable,
+});
+
+const LANDSCAPE_SHAPES: ReadonlyArray<BoardShape> = [false, true].flatMap((readable) => [
+  landscape(landscapeMinW(readable), LANDSCAPE_MIN_H, readable),
+  landscape(landscapeMaxW(readable), LANDSCAPE_MAX_H, readable),
+  landscape(landscapeMinW(readable) + 17, 165, readable),
+]);
+
+const overlaps = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+const fullWaste: Card[] = (["2", "3", "4"] as const).map((rank) => ({
+  rank,
+  suit: "clubs",
+  faceUp: true,
+}));
+
+const pileRects = (layout: Layout): Rect[] => [
+  layout.stock,
+  layout.waste,
+  ...layout.foundations,
+  ...layout.tableau,
+];
+
+describe("computeLayout on a landscape board", () => {
+  it.each(LANDSCAPE_SHAPES)(
+    "$w x $h (readable: $readable): piles stay apart and on the board",
+    (shape) => {
+      const layout = computeLayout({ ...emptyBoard, waste: fullWaste }, shape);
+      const rects = pileRects(layout);
+      for (const rect of rects) {
+        expect(rect.x).toBeGreaterThanOrEqual(0);
+        expect(rect.y).toBeGreaterThanOrEqual(0);
+        expect(rect.x + rect.w).toBeLessThanOrEqual(shape.w);
+        expect(rect.y + rect.h).toBeLessThanOrEqual(shape.h);
+      }
+      rects.forEach((a, i) =>
+        rects.slice(i + 1).forEach((b) => expect(overlaps(a, b)).toBe(false)),
+      );
+    },
+  );
+
+  it.each(LANDSCAPE_SHAPES)(
+    "$w x $h (readable: $readable): foundations left of the tableau, stock and waste right of it",
+    (shape) => {
+      const layout = computeLayout(emptyBoard, shape);
+      const tableauLeft = layout.tableau[0]!.x;
+      const tableauRight = layout.tableau[6]!.x + CARD_W;
+      for (const rect of layout.foundations) expect(rect.x + rect.w).toBeLessThan(tableauLeft);
+      expect(layout.stock.x).toBeGreaterThan(tableauRight);
+      expect(layout.waste.x).toBeGreaterThan(tableauRight);
+      // The tableau starts at the top: there's no row above it.
+      expect(layout.tableau[0]!.y).toBe(layout.foundations[0]!.y);
+    },
+  );
+
+  it.each(LANDSCAPE_SHAPES)(
+    "$w x $h (readable: $readable): the longest possible column stays on the board",
+    (shape) => {
+      const cards = computeLayout(
+        { ...emptyBoard, tableau: [longestPile, [], [], [], [], [], []] },
+        shape,
+      ).cards;
+      expect(cards.at(-1)!.y + CARD_H).toBeLessThanOrEqual(shape.h);
+    },
+  );
+
+  it("spaces a fresh deal as the portrait board does", () => {
+    const game = Game.create({ rng: () => 0.3 });
+    const cards = computeLayout(boardOf(game), landscape(landscapeMinW(false), 165)).cards;
+    const column = cards.filter(
+      (placement) => placement.location.kind === "tableau" && placement.location.tableauIndex === 6,
+    );
+    expect(column[1]!.y - column[0]!.y).toBe(4);
+  });
+});
+
+describe("computeLayout in the readable style", () => {
+  const readableShapes: ReadonlyArray<BoardShape> = [
+    portraitShape(SCREEN_H, true),
+    portraitShape(370, true),
+    portraitShape(MAX_SCREEN_H, true),
+    ...LANDSCAPE_SHAPES.filter((shape) => shape.readable),
+  ];
+
+  it("fans the waste wide enough to show every big corner index", () => {
+    const widest = Math.max(
+      ...RANKS.flatMap((rank) => SUITS.map((suit) => bigIndexRight({ rank, suit, faceUp: true }))),
+    );
+    expect(widest).toBeLessThan(READABLE_SPACING.fan);
+  });
+
+  it("spaces face-up cards far enough apart to show every big corner index", () => {
+    expect(READABLE_SPACING.faceUp).toBeGreaterThanOrEqual(BIG_INDEX_BOTTOM);
+    const pile: Card[] = (["K", "Q", "J", "10"] as const).map((rank) => ({
+      rank,
+      suit: "spades",
+      faceUp: true,
+    }));
+    for (const shape of readableShapes) {
+      const cards = computeLayout(
+        { ...emptyBoard, tableau: [pile, [], [], [], [], [], []] },
+        shape,
+      ).cards;
+      expect(cards[1]!.y - cards[0]!.y).toBeGreaterThanOrEqual(BIG_INDEX_BOTTOM);
+    }
+  });
+
+  it("keeps a full waste fan clear of the first foundation upright", () => {
+    const layout = computeLayout({ ...emptyBoard, waste: fullWaste }, portraitShape(370, true));
+    expect(layout.waste.x + layout.waste.w).toBeLessThan(layout.foundations[0]!.x);
+    expect(layout.waste.w).toBe(CARD_W + wasteFan(portraitShape(370, true)) * 2);
+  });
+
+  it.each(readableShapes)(
+    "$w x $h (landscape: $landscape): the longest possible column stays above the buttons",
+    (shape) => {
+      const cards = computeLayout(
+        { ...emptyBoard, tableau: [longestPile, [], [], [], [], [], []] },
+        shape,
+      ).cards;
+      expect(cards.at(-1)!.y + CARD_H).toBeLessThanOrEqual(shape.h - barHeight(shape));
+    },
+  );
+
+  it("leaves the normal portrait board as it was", () => {
+    const game = Game.create({ rng: () => 0.3 });
+    const normal = computeLayout(boardOf(game), portraitShape(370));
+    const readable = computeLayout(boardOf(game), portraitShape(370, true));
+    expect(readable.cards).not.toEqual(normal.cards);
+    // Pinned to the board from before issue #57.
+    expect(normal.stock).toEqual({
+      x: 3,
+      y: 15 + cardDrop(portraitShape(370)),
+      w: CARD_W,
+      h: CARD_H,
+    });
   });
 });

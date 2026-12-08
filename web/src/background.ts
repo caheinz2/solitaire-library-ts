@@ -1,4 +1,4 @@
-import { BAR_H, SCREEN_W } from "./layout";
+import { BAR_H } from "./layout";
 import { PALETTE } from "./palette";
 import {
   cometAt,
@@ -112,9 +112,12 @@ const crescent = (ctx: CanvasRenderingContext2D, cx: number, cy: number, color: 
   }
 };
 
-const newCanvas = (height: number): [HTMLCanvasElement, CanvasRenderingContext2D | null] => {
+const newCanvas = (
+  width: number,
+  height: number,
+): [HTMLCanvasElement, CanvasRenderingContext2D | null] => {
   const canvas = document.createElement("canvas");
-  canvas.width = SCREEN_W;
+  canvas.width = width;
   canvas.height = height;
   return [canvas, canvas.getContext("2d")];
 };
@@ -122,14 +125,14 @@ const newCanvas = (height: number): [HTMLCanvasElement, CanvasRenderingContext2D
 // ---------------------------------------------------------------------------
 // Felt: ordered-dither felt lit by a soft lamp from the upper left.
 
-const buildFelt = (height: number): Background => {
-  const [base, ctx] = newCanvas(height);
+const buildFelt = (width: number, height: number): Background => {
+  const [base, ctx] = newCanvas(width, height);
   if (ctx) {
     const tones = [PALETTE.void, PALETTE.feltDark, PALETTE.felt, PALETTE.feltLight].map(hexToRgb);
-    const lampX = SCREEN_W * 0.18;
+    const lampX = width * 0.18;
     const lampY = -height * 0.1;
-    const reach = Math.hypot(SCREEN_W, height) * 0.95;
-    ditherField(ctx, SCREEN_W, height, tones, (x, y) => {
+    const reach = Math.hypot(width, height) * 0.95;
+    ditherField(ctx, width, height, tones, (x, y) => {
       const distance = Math.hypot(x - lampX, (y - lampY) * 1.1) / reach;
       return Math.max(0, 1 - distance) * (tones.length - 1.05) + 0.6;
     });
@@ -165,16 +168,16 @@ const drawBuildings = (
   }
 };
 
-const buildCity = (height: number): Background => {
-  const [base, ctx] = newCanvas(height);
-  const far = skyline(SCREEN_W, Math.round(height * 0.2), Math.round(height * 0.4), 21, 0.1);
-  const near = skyline(SCREEN_W, Math.round(height * 0.08), Math.round(height * 0.26), 42, 0.28);
+const buildCity = (width: number, height: number): Background => {
+  const [base, ctx] = newCanvas(width, height);
+  const far = skyline(width, Math.round(height * 0.2), Math.round(height * 0.4), 21, 0.1);
+  const near = skyline(width, Math.round(height * 0.08), Math.round(height * 0.26), 42, 0.28);
   if (ctx) {
-    ditherField(ctx, SCREEN_W, height, CITY_SKY, (_, y) => (y / height) ** 1.4 * 4.6);
-    for (const star of starfield(SCREEN_W, height * 0.5, 28, 7)) {
+    ditherField(ctx, width, height, CITY_SKY, (_, y) => (y / height) ** 1.4 * 4.6);
+    for (const star of starfield(width, height * 0.5, 28, 7)) {
       pixel(ctx, star.x, star.y, star.brightness > 0 ? "#6c6888" : "#3a3656");
     }
-    const moonX = SCREEN_W * 0.8;
+    const moonX = width * 0.8;
     // Low enough to clear the foundation row, so the cards don't hide it.
     const moonY = height * 0.45;
     disc(ctx, moonX, moonY, 7, "#e6d9bf");
@@ -249,12 +252,12 @@ const CLOUDS = [
   { y: 0.62, w: 42, speed: 0.0021, offset: 70 },
 ] as const;
 
-const buildClock = (height: number, nowMs: number): Background => {
-  const [base, ctx] = newCanvas(height);
+const buildClock = (width: number, height: number, nowMs: number): Background => {
+  const [base, ctx] = newCanvas(width, height);
   const sky = skyAt(hourOf(new Date(nowMs)));
   const horizonY = Math.round(height * 0.82);
   // Each star has its own fade-in point, so dusk fills the sky gradually.
-  const stars = starfield(SCREEN_W, horizonY * 0.9, 90, 11)
+  const stars = starfield(width, horizonY * 0.9, 90, 11)
     .filter((star) => hash01(star.x * 1000 + star.y) < sky.stars)
     .map((star) => {
       const tint = star.brightness === 2 ? 0.85 : star.brightness === 1 ? 0.55 : 0.3;
@@ -266,7 +269,7 @@ const buildClock = (height: number, nowMs: number): Background => {
   const body =
     sky.height > 0
       ? {
-          x: SCREEN_W * (0.1 + sky.arc * 0.8),
+          x: width * (0.1 + sky.arc * 0.8),
           y: horizonY - sky.height * (horizonY - height * 0.32),
         }
       : null;
@@ -275,7 +278,7 @@ const buildClock = (height: number, nowMs: number): Background => {
   let twinklers: { x: number; y: number; twinkle: number; dip: string }[] = [];
   if (ctx) {
     const tones = ramp(sky.top, sky.horizon, 6);
-    const skyPixels = ditherField(ctx, SCREEN_W, height, tones, (_, y) => (y / horizonY) * 5);
+    const skyPixels = ditherField(ctx, width, height, tones, (_, y) => (y / horizonY) * 5);
     twinklers = stars
       .filter((star) => star.brightness > 0)
       .filter((star) => !body || Math.hypot(star.x - body.x, star.y - body.y) > 11)
@@ -304,7 +307,7 @@ const buildClock = (height: number, nowMs: number): Background => {
     ];
     for (const [baseY, frequency, amplitude, darkness] of hills) {
       ctx.fillStyle = rgbToCss(mixRgb(sky.horizon, [10, 8, 16], darkness));
-      for (let x = 0; x < SCREEN_W; x += 1) {
+      for (let x = 0; x < width; x += 1) {
         const ridge = Math.round(
           baseY + Math.sin(x * frequency + baseY) * amplitude + Math.sin(x * frequency * 2.7) * 2,
         );
@@ -325,7 +328,7 @@ const buildClock = (height: number, nowMs: number): Background => {
     }
     if (daylight > 0.3) {
       for (const drift of CLOUDS) {
-        const x = driftX(now, drift.speed, drift.offset, SCREEN_W, drift.w);
+        const x = driftX(now, drift.speed, drift.offset, width, drift.w);
         cloud(target, x, Math.round(horizonY * drift.y), drift.w, cloudLight, cloudShade);
       }
     }
@@ -346,12 +349,12 @@ type Campfire = Background & Readonly<{ ctx: CanvasRenderingContext2D | null }>;
 
 // The campfire clearing, shared by the campfire and monkey business scenes.
 // Returns the drawing context too, so a scene can add to the base.
-const campfireLayers = (height: number, fireX: number, fireY: number): Campfire => {
-  const [base, ctx] = newCanvas(height);
-  const embers = emberTraits(EMBER_COUNT, SCREEN_W, fireY);
+const campfireLayers = (width: number, height: number, fireX: number, fireY: number): Campfire => {
+  const [base, ctx] = newCanvas(width, height);
+  const embers = emberTraits(EMBER_COUNT, width, fireY);
   if (ctx) {
     const reach = height * 0.95;
-    ditherField(ctx, SCREEN_W, height, CAMPFIRE_TONES, (x, y) => {
+    ditherField(ctx, width, height, CAMPFIRE_TONES, (x, y) => {
       const distance = Math.hypot((x - fireX) * 0.8, y - fireY) / reach;
       return Math.max(0, 1 - distance) ** 1.6 * (CAMPFIRE_TONES.length - 0.6);
     });
@@ -361,8 +364,8 @@ const campfireLayers = (height: number, fireX: number, fireY: number): Campfire 
     const pines: ReadonlyArray<readonly [number, number]> = [
       [6, 60],
       [22, 40],
-      [SCREEN_W - 8, 66],
-      [SCREEN_W - 26, 44],
+      [width - 8, 66],
+      [width - 26, 44],
     ];
     for (const [cx, size] of pines) {
       const tip = height - size - 10;
@@ -402,11 +405,12 @@ const campfireLayers = (height: number, fireX: number, fireY: number): Campfire 
   return { base, ctx, overlay, expiresAt: null };
 };
 
-const buildCampfire = (height: number): Background => {
+const buildCampfire = (width: number, height: number): Background => {
   // Just above the bottom bar, so the bar doesn't hide the flames.
   const { base, overlay, expiresAt } = campfireLayers(
+    width,
     height,
-    Math.round(SCREEN_W / 2),
+    Math.round(width / 2),
     height - BAR_H - 2,
   );
   return { base, overlay, expiresAt };
@@ -455,10 +459,10 @@ const heartShape = (ctx: CanvasRenderingContext2D, x: number, y: number, color: 
   ctx.fillRect(x, y + 3, 1, 1);
 };
 
-const buildMonkeys = (height: number): Background => {
-  const scene = clearing(SCREEN_W, height);
+const buildMonkeys = (width: number, height: number): Background => {
+  const scene = clearing(width, height);
   const { fireX, fireY } = scene;
-  const fire = campfireLayers(height, fireX, fireY);
+  const fire = campfireLayers(width, height, fireX, fireY);
   const { ctx } = fire;
   const at = (id: PrimateId): Spot => {
     const spot = scene.spots.find((candidate) => candidate.id === id);
@@ -530,16 +534,16 @@ const COMET_TAIL = 26;
 // Icy white to deep blue, so comets read as cold streaks, never as embers.
 const COMET_COLORS = ["#ffffff", "#d6ecff", "#9cc4ec", "#5f86c0", "#34508a"] as const;
 
-const buildStars = (height: number): Background => {
-  const [base, ctx] = newCanvas(height);
-  const stars = starfield(SCREEN_W, height, 170, 99);
+const buildStars = (width: number, height: number): Background => {
+  const [base, ctx] = newCanvas(width, height);
+  const stars = starfield(width, height, 170, 99);
   const bright = stars.filter((star) => star.brightness === 2);
   if (ctx) {
     // The band runs corner to corner; distance from that line lifts the tone.
-    const slope = height / SCREEN_W;
+    const slope = height / width;
     const norm = Math.hypot(1, slope);
-    ditherField(ctx, SCREEN_W, height, NIGHT_TONES, (x, y) => {
-      const band = Math.abs(y - (height - x * slope)) / norm / (SCREEN_W * 0.3);
+    ditherField(ctx, width, height, NIGHT_TONES, (x, y) => {
+      const band = Math.abs(y - (height - x * slope)) / norm / (width * 0.3);
       return 0.4 + Math.max(0, 1 - band) * 2.6 + (y / height) * 0.6;
     });
     for (const star of stars) {
@@ -563,7 +567,7 @@ const buildStars = (height: number): Background => {
         }
       }
     }
-    const comet = cometAt(now, SCREEN_W, height);
+    const comet = cometAt(now, width, height);
     if (comet) {
       // Fade in and out at the ends of the streak.
       const strength = Math.min(1, comet.progress * 6, (1 - comet.progress) * 4);
@@ -589,23 +593,39 @@ const buildStars = (height: number): Background => {
   return { base, overlay, expiresAt: null };
 };
 
+// ---------------------------------------------------------------------------
+// Big cards (issue #57): one flat, dark colour, so nothing competes with the
+// cards. The cards' faces are the brightest thing on screen by far.
+
+const buildPlain = (width: number, height: number): Background => {
+  const [base, ctx] = newCanvas(width, height);
+  if (ctx) {
+    ctx.fillStyle = PALETTE.feltDark;
+    ctx.fillRect(0, 0, width, height);
+  }
+  return { base, overlay: null, expiresAt: null };
+};
+
 export const buildBackground = (
   scene: SceneId,
+  width: number,
   height: number,
   nowMs: number = Date.now(),
 ): Background => {
   switch (scene) {
     case "felt":
-      return buildFelt(height);
+      return buildFelt(width, height);
     case "city":
-      return buildCity(height);
+      return buildCity(width, height);
     case "clock":
-      return buildClock(height, nowMs);
+      return buildClock(width, height, nowMs);
     case "campfire":
-      return buildCampfire(height);
+      return buildCampfire(width, height);
     case "monkeys":
-      return buildMonkeys(height);
+      return buildMonkeys(width, height);
     case "stars":
-      return buildStars(height);
+      return buildStars(width, height);
+    case "bigcards":
+      return buildPlain(width, height);
   }
 };

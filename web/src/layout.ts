@@ -16,7 +16,6 @@ export const CARD_H = 35;
 const GAP = 2;
 const MARGIN = 3;
 export const HUD_H = 11;
-const BASE_TOP_Y = HUD_H + 4;
 const ROW_GAP = 7;
 export const BAR_H = 16;
 // The tableau stops this far above the bottom bar.
@@ -29,15 +28,8 @@ export const MAX_SCREEN_H = 480;
 // The render buffer has this many pixels per board pixel, so text can be
 // drawn in half pixels (pixel-font.ts) while the board art stays chunky.
 export const BUFFER_SCALE = 2;
-const FACE_UP_OFFSET = 11;
-// Taller boards spread face-up runs further apart, so the columns use the
-// height and each card is a bigger tap target.
-const MAX_FACE_UP_OFFSET = 16;
 // One more pixel of face-up spacing per this many pixels of extra height.
 const FACE_UP_GROWTH_PER = 25;
-const FACE_DOWN_OFFSET = 4;
-const MIN_FACE_UP_OFFSET = 10;
-const MIN_FACE_DOWN_OFFSET = 2;
 // The longest column Klondike can build: six face-down cards under a full
 // King-to-Ace run.
 const LONGEST_FACE_DOWN = 6;
@@ -50,6 +42,126 @@ const CARD_DROP_SHARE = 0.6;
 // Just wider than a corner index (rank + suit), so the fan of three stays
 // clear of the first foundation at the tight column spacing.
 export const WASTE_FAN = 14;
+
+/** What the board is drawn as (issue #57): its logical size, whether the
+    piles are arranged for a screen on its side, and whether the scene asked
+    for the easy-to-read style (bigger corners and text). Every position on
+    the board is worked out from this. */
+export type BoardShape = Readonly<{
+  w: number;
+  h: number;
+  landscape: boolean;
+  readable: boolean;
+}>;
+
+/** The board as it has always been: 193 wide, taller on taller screens. */
+export const portraitShape = (h: number = SCREEN_H, readable = false): BoardShape => ({
+  w: SCREEN_W,
+  h,
+  landscape: false,
+  readable,
+});
+
+// How far apart cards in a column and the waste fan sit. The readable style
+// shows a corner index twice the size, so it needs more of each card to show.
+type Spacing = Readonly<{
+  faceUp: number;
+  maxFaceUp: number;
+  faceDown: number;
+  minFaceDown: number;
+  // The least face-up spacing a portrait column is squeezed to. The drop's
+  // cap leaves room for the longest column at the normal style's spacing.
+  squeezedFaceUp: number;
+  fan: number;
+}>;
+
+const NORMAL_SPACING: Spacing = {
+  faceUp: 11,
+  maxFaceUp: 16,
+  faceDown: 4,
+  minFaceDown: 2,
+  squeezedFaceUp: 10,
+  fan: WASTE_FAN,
+};
+// The big index is 14 rows tall from row 2, so 16 shows it whole.
+export const READABLE_SPACING: Spacing = {
+  faceUp: 18,
+  maxFaceUp: 18,
+  faceDown: 3,
+  minFaceDown: 2,
+  // Its columns need so much room that the longest can't always fit even at
+  // the normal style's spacing; they squeeze as on a landscape board.
+  squeezedFaceUp: 6,
+  fan: 13,
+};
+
+const spacingOf = (shape: BoardShape): Spacing =>
+  shape.readable ? READABLE_SPACING : NORMAL_SPACING;
+
+// A landscape board is short, so its longest columns squeeze until they fit,
+// hiding part of each corner index: rare, as such columns are, and better
+// than running off the board. (The readable style does the same upright.)
+const LANDSCAPE_SQUEEZED_FACE_UP = 6;
+const squeezedFaceUp = (shape: BoardShape): number =>
+  shape.landscape ? LANDSCAPE_SQUEEZED_FACE_UP : spacingOf(shape).squeezedFaceUp;
+
+/** The waste fan's step for a board shape. */
+export const wasteFan = (shape: BoardShape): number => spacingOf(shape).fan;
+
+// The top bar and the bottom bar of a portrait board; the readable style's
+// carry text twice the size, the top bar in two rows.
+export const READABLE_HUD_H = 27;
+export const READABLE_BAR_H = 23;
+export const hudHeight = (shape: BoardShape): number =>
+  shape.landscape ? 0 : shape.readable ? READABLE_HUD_H : HUD_H;
+export const barHeight = (shape: BoardShape): number =>
+  shape.landscape ? 0 : shape.readable ? READABLE_BAR_H : BAR_H;
+
+// ---------------------------------------------------------------------------
+// Landscape (issue #57): the tableau takes the full height in the middle,
+// the foundations (with the score and clock under them) stand in a column on
+// the left and the stock and waste (with the buttons under them) on the
+// right, so a phone on its side shows cards at least as big as upright.
+
+export const LANDSCAPE_MARGIN = 3;
+const LANDSCAPE_GAP = 5;
+const TABLEAU_W = CARD_W * 7 + GAP * 6;
+// The left column holds the foundations two by two; the right one the stock
+// above the waste fan. The readable style's columns are wider, for its
+// bigger text, and there the stock sits beside the waste.
+const sideWidths = (readable: boolean): { left: number; right: number } =>
+  readable ? { left: 80, right: 80 } : { left: CARD_W * 2 + GAP, right: CARD_W + WASTE_FAN * 2 };
+
+/** The narrowest and shortest a landscape board can be: the right column's
+    stock, waste and five stacked buttons set the height. */
+export const landscapeMinW = (readable: boolean): number => {
+  const { left, right } = sideWidths(readable);
+  return LANDSCAPE_MARGIN * 2 + left + right + LANDSCAPE_GAP * 2 + TABLEAU_W;
+};
+export const LANDSCAPE_MIN_H = 146;
+const LANDSCAPE_GROWTH_FROM = 160;
+/** Past these, a bigger screen gets a bigger scale or a margin round the board. */
+export const landscapeMaxW = (readable: boolean): number => landscapeMinW(readable) + 80;
+export const LANDSCAPE_MAX_H = 220;
+
+export type LandscapeColumns = Readonly<{
+  left: Rect;
+  right: Rect;
+  tableauX: number;
+}>;
+
+// The side columns keep to the board's edges, nearer the thumbs, and the
+// tableau sits in the middle of what is left.
+export const landscapeColumns = (shape: BoardShape): LandscapeColumns => {
+  const { left, right } = sideWidths(shape.readable);
+  const spare = Math.max(0, shape.w - landscapeMinW(shape.readable));
+  const h = shape.h - LANDSCAPE_MARGIN * 2;
+  return {
+    left: { x: LANDSCAPE_MARGIN, y: LANDSCAPE_MARGIN, w: left, h },
+    right: { x: shape.w - LANDSCAPE_MARGIN - right, y: LANDSCAPE_MARGIN, w: right, h },
+    tableauX: LANDSCAPE_MARGIN + left + LANDSCAPE_GAP + Math.floor(spare / 2),
+  };
+};
 
 const FOUNDATION_INDICES: ReadonlyArray<FoundationIndex> = [0, 1, 2, 3];
 const TABLEAU_INDICES: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
@@ -91,8 +203,6 @@ export type Layout = Readonly<{
 
 export const cardId = (card: Card): string => `${card.rank}-${card.suit}`;
 
-const columnX = (column: number): number => MARGIN + column * (CARD_W + GAP);
-
 const cardRect = (x: number, y: number): Rect => ({
   x,
   y,
@@ -100,70 +210,127 @@ const cardRect = (x: number, y: number): Rect => ({
   h: CARD_H,
 });
 
+const BASE_GAP_BELOW_HUD = 4;
+
+// Where a portrait board's top row and tableau start, before any drop.
+const portraitTopY = (shape: BoardShape): number => hudHeight(shape) + BASE_GAP_BELOW_HUD;
+
 // How far a tall board moves the cards down from the top bar. Capped so the
 // longest possible column still fits at the base face-up spacing. Long runs
 // can lose some of a tall board's extra spacing to the drop; reach comes
-// first (issue #39).
-export const cardDrop = (screenH: number): number => {
-  const preferred = Math.floor(Math.max(0, screenH - SCREEN_H) * CARD_DROP_SHARE);
+// first (issue #39). A landscape board has no top row to drop.
+export const cardDrop = (shape: BoardShape): number => {
+  if (shape.landscape) return 0;
+  const spacing = spacingOf(shape);
+  const preferred = Math.floor(Math.max(0, shape.h - SCREEN_H) * CARD_DROP_SHARE);
   const longest =
-    LONGEST_FACE_DOWN * FACE_DOWN_OFFSET + (LONGEST_FACE_UP - 1) * FACE_UP_OFFSET + CARD_H;
-  const roomBelow = screenH - BAR_H - BAR_CLEARANCE - (BASE_TOP_Y + CARD_H + ROW_GAP) - longest;
+    LONGEST_FACE_DOWN * spacing.faceDown + (LONGEST_FACE_UP - 1) * spacing.faceUp + CARD_H;
+  const roomBelow =
+    shape.h - barHeight(shape) - BAR_CLEARANCE - (portraitTopY(shape) + CARD_H + ROW_GAP) - longest;
   return Math.max(0, Math.min(preferred, roomBelow));
 };
 
-const rowsY = (screenH: number): { top: number; tableau: number } => {
-  const top = BASE_TOP_Y + cardDrop(screenH);
-  return { top, tableau: top + CARD_H + ROW_GAP };
-};
-
-const preferredFaceUpOffset = (screenH: number): number =>
-  Math.min(
-    MAX_FACE_UP_OFFSET,
-    FACE_UP_OFFSET + Math.max(0, Math.floor((screenH - SCREEN_H) / FACE_UP_GROWTH_PER)),
+// Taller boards spread face-up runs further apart, so the columns use the
+// height and each card is a bigger tap target. A landscape board grows from
+// its own shortest height.
+const preferredFaceUpOffset = (shape: BoardShape): number => {
+  const spacing = spacingOf(shape);
+  // A landscape board starts growing past 160, about a phone's height on
+  // its side, so phones keep the base spacing and only taller boards spread.
+  const base = shape.landscape ? LANDSCAPE_GROWTH_FROM : SCREEN_H;
+  return Math.min(
+    spacing.maxFaceUp,
+    spacing.faceUp + Math.max(0, Math.floor((shape.h - base) / FACE_UP_GROWTH_PER)),
   );
+};
 
 // Shrinks vertical offsets for very tall piles so they stay on screen.
 const pileOffsets = (
   pile: ReadonlyArray<Card>,
-  screenH: number,
+  shape: BoardShape,
   tableauY: number,
+  bottom: number,
 ): { down: number; up: number } => {
-  const preferredUp = preferredFaceUpOffset(screenH);
+  const spacing = spacingOf(shape);
+  const preferredUp = preferredFaceUpOffset(shape);
   const downCount = pile.filter((card) => !card.faceUp).length;
   const upCount = Math.max(0, pile.length - downCount - 1);
-  const available = screenH - BAR_H - BAR_CLEARANCE - tableauY - CARD_H;
-  const needed = downCount * FACE_DOWN_OFFSET + upCount * preferredUp;
+  const available = bottom - tableauY - CARD_H;
+  const needed = downCount * spacing.faceDown + upCount * preferredUp;
 
   if (needed <= available || needed === 0) {
-    return { down: FACE_DOWN_OFFSET, up: preferredUp };
+    return { down: spacing.faceDown, up: preferredUp };
   }
 
   const down = Math.max(
-    MIN_FACE_DOWN_OFFSET,
-    Math.min(FACE_DOWN_OFFSET, Math.floor((available * 0.25) / Math.max(1, downCount))),
+    spacing.minFaceDown,
+    Math.min(spacing.faceDown, Math.floor((available * 0.25) / Math.max(1, downCount))),
   );
   const up = Math.max(
-    MIN_FACE_UP_OFFSET,
+    squeezedFaceUp(shape),
     Math.floor((available - downCount * down) / Math.max(1, upCount)),
   );
 
   return { down, up: Math.min(preferredUp, up) };
 };
 
-export const computeLayout = (board: BoardView, screenH: number = SCREEN_H): Layout => {
+type PileSpots = Readonly<{
+  stock: { x: number; y: number };
+  waste: { x: number; y: number };
+  foundations: ReadonlyArray<{ x: number; y: number }>;
+  tableauX: (column: number) => number;
+  tableauY: number;
+  // Where the columns must stop.
+  bottom: number;
+}>;
+
+const portraitSpots = (shape: BoardShape): PileSpots => {
+  const columnX = (column: number): number => MARGIN + column * (CARD_W + GAP);
+  const top = portraitTopY(shape) + cardDrop(shape);
+  return {
+    stock: { x: columnX(0), y: top },
+    waste: { x: columnX(1), y: top },
+    foundations: FOUNDATION_INDICES.map((index) => ({ x: columnX(3 + index), y: top })),
+    tableauX: columnX,
+    tableauY: top + CARD_H + ROW_GAP,
+    bottom: shape.h - barHeight(shape) - BAR_CLEARANCE,
+  };
+};
+
+const landscapeSpots = (shape: BoardShape): PileSpots => {
+  const { left, right, tableauX } = landscapeColumns(shape);
+  const top = LANDSCAPE_MARGIN;
+  // Normal: stock above waste. Readable: side by side, the waste on the
+  // right so its fan stays inside the column.
+  const stock = { x: right.x, y: top };
+  const waste = shape.readable
+    ? { x: right.x + CARD_W + GAP, y: top }
+    : { x: right.x, y: top + CARD_H + GAP + 1 };
+  return {
+    stock,
+    waste,
+    foundations: FOUNDATION_INDICES.map((index) => ({
+      x: left.x + (index % 2) * (CARD_W + GAP),
+      y: top + Math.floor(index / 2) * (CARD_H + GAP + 1),
+    })),
+    tableauX: (column) => tableauX + column * (CARD_W + GAP),
+    tableauY: top,
+    bottom: shape.h - LANDSCAPE_MARGIN,
+  };
+};
+
+export const computeLayout = (board: BoardView, shape: BoardShape = portraitShape()): Layout => {
   const cards: CardPlacement[] = [];
-  const { top: topY, tableau: tableauY } = rowsY(screenH);
-  const stockX = columnX(0);
-  const wasteX = columnX(1);
+  const spots = shape.landscape ? landscapeSpots(shape) : portraitSpots(shape);
+  const fan = wasteFan(shape);
 
   board.stock.forEach((card, index) => {
     const lift = Math.floor(index / 8);
     cards.push({
       id: cardId(card),
       card,
-      x: stockX - lift,
-      y: topY - lift,
+      x: spots.stock.x - lift,
+      y: spots.stock.y - lift,
       location: { kind: "stock", index },
     });
   });
@@ -174,30 +341,31 @@ export const computeLayout = (board: BoardView, screenH: number = SCREEN_H): Lay
     cards.push({
       id: cardId(card),
       card,
-      x: wasteX + Math.max(0, index - fanStart) * WASTE_FAN,
-      y: topY,
+      x: spots.waste.x + Math.max(0, index - fanStart) * fan,
+      y: spots.waste.y,
       location: { kind: "waste", index },
     });
   });
 
   const foundations = FOUNDATION_INDICES.map((foundationIndex) => {
-    const x = columnX(3 + foundationIndex);
+    const { x, y } = spots.foundations[foundationIndex] ?? spots.stock;
     board.foundations[foundationIndex].cards.forEach((card, index) => {
       cards.push({
         id: cardId(card),
         card,
         x,
-        y: topY,
+        y,
         location: { kind: "foundation", foundationIndex, index },
       });
     });
-    return cardRect(x, topY);
+    return cardRect(x, y);
   });
 
+  const { tableauY } = spots;
   const tableau = TABLEAU_INDICES.map((tableauIndex) => {
-    const x = columnX(tableauIndex);
+    const x = spots.tableauX(tableauIndex);
     const pile = board.tableau[tableauIndex];
-    const offsets = pileOffsets(pile, screenH, tableauY);
+    const offsets = pileOffsets(pile, shape, tableauY, spots.bottom);
     let y = tableauY;
 
     pile.forEach((card, index) => {
@@ -225,8 +393,8 @@ export const computeLayout = (board: BoardView, screenH: number = SCREEN_H): Lay
 
   return {
     cards,
-    stock: cardRect(stockX, topY),
-    waste: { x: wasteX, y: topY, w: CARD_W + WASTE_FAN * 2, h: CARD_H },
+    stock: cardRect(spots.stock.x, spots.stock.y),
+    waste: { x: spots.waste.x, y: spots.waste.y, w: CARD_W + fan * 2, h: CARD_H },
     foundations,
     tableau,
   };
