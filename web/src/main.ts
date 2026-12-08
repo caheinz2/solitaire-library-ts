@@ -1604,6 +1604,19 @@ const drawHintOutlines = (shown: FrameHint): void => {
   ctx.globalAlpha = 1;
 };
 
+// A run lifted off a squeezed column uncovers the card under it, which then
+// shows its whole face rather than its compact corner (issue #60).
+const exposedByDrag = (placement: CardPlacement): boolean => {
+  const lifted = drag?.active ? drag.placements[0]?.location : undefined;
+  const { location } = placement;
+  return (
+    lifted?.kind === "tableau" &&
+    location.kind === "tableau" &&
+    location.tableauIndex === lifted.tableauIndex &&
+    location.index === lifted.index - 1
+  );
+};
+
 const drawCard = (placement: CardPlacement, now: number, floating: boolean): void => {
   const motion = motions.get(placement.id);
   if (!motion) return;
@@ -1632,7 +1645,14 @@ const drawCard = (placement: CardPlacement, now: number, floating: boolean): voi
     ctx.fillStyle = PALETTE.cardShade;
     ctx.fillRect(left - 1, y + 1, 1, CARD_H - 2);
   }
-  const face = shape.readable ? sprites.bigFace : sprites.face;
+  const face =
+    placement.compact && !exposedByDrag(placement)
+      ? shape.readable
+        ? sprites.bigCompactFace
+        : sprites.compactFace
+      : shape.readable
+        ? sprites.bigFace
+        : sprites.face;
   ctx.drawImage(faceUp ? face(placement.card) : sprites.back, left, y, width, CARD_H);
 };
 

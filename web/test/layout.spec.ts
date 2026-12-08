@@ -3,6 +3,7 @@ import type { Card } from "@caheinz2/solitaire-core";
 import {
   CARD_H,
   CARD_W,
+  COMPACT_INDEX_BOTTOM,
   LANDSCAPE_MAX_H,
   LANDSCAPE_MIN_H,
   MAX_SCREEN_H,
@@ -24,6 +25,8 @@ import type { BoardShape, BoardView, Layout, Rect } from "../src/layout";
 import {
   BIG_INDEX_BOTTOM,
   BIG_SUIT_LEFT,
+  COMPACT_FACE_INDEX_BOTTOM,
+  FACE_INDEX_BOTTOM,
   bigIndexRight,
   bigSuitRight,
   cornerIndexRight,
@@ -397,5 +400,95 @@ describe("computeLayout in the readable style", () => {
       w: CARD_W,
       h: CARD_H,
     });
+  });
+});
+
+// Issue #60: the longest column Klondike can build, at every board size each
+// style can get upright and on its side. A phone on its side in BIG CARDS is
+// the tightest case.
+describe("the longest possible column", () => {
+  const kingToTwo = longestPile.slice(0, -1);
+  const range = (from: number, to: number): number[] =>
+    Array.from({ length: to - from + 1 }, (_, index) => from + index);
+  const shapes: ReadonlyArray<BoardShape> = [false, true].flatMap((readable) => [
+    ...range(SCREEN_H, MAX_SCREEN_H).map((h) => portraitShape(h, readable)),
+    ...range(LANDSCAPE_MIN_H, LANDSCAPE_MAX_H).map((h) =>
+      landscape(landscapeMinW(readable), h, readable),
+    ),
+  ]);
+  const cases = shapes.flatMap((shape) =>
+    [kingToTwo, longestPile].map((pile) => ({ shape, pile })),
+  );
+  const columnOf = (shape: BoardShape, pile: ReadonlyArray<Card>): Layout =>
+    computeLayout({ ...emptyBoard, tableau: [[], [], [], [], [], [], [...pile]] }, shape);
+  const label = ({ shape, pile }: { shape: BoardShape; pile: ReadonlyArray<Card> }): string =>
+    `${shape.landscape ? "landscape" : "portrait"} ${shape.w}x${shape.h}` +
+    `${shape.readable ? " readable" : ""}, ${pile.length} cards`;
+
+  it("stays on the board and above the buttons", () => {
+    for (const testCase of cases) {
+      const { shape, pile } = testCase;
+      const last = columnOf(shape, pile).cards.at(-1)!;
+      expect({ case: label(testCase), bottom: last.y + CARD_H }).toEqual({
+        case: label(testCase),
+        bottom: Math.min(last.y + CARD_H, shape.h - barHeight(shape)),
+      });
+    }
+  });
+
+  it("shows every face-up card's rank and suit, in full or in its compact corner", () => {
+    for (const testCase of cases) {
+      const { shape, pile } = testCase;
+      const { cards } = columnOf(shape, pile);
+      cards.slice(0, -1).forEach((placement, index) => {
+        const step = cards[index + 1]!.y - placement.y;
+        if (!placement.card.faceUp) {
+          // Each face-down card still shows an edge.
+          expect(step).toBeGreaterThanOrEqual(1);
+          return;
+        }
+        const needed = placement.compact
+          ? COMPACT_FACE_INDEX_BOTTOM
+          : shape.readable
+            ? BIG_INDEX_BOTTOM
+            : FACE_INDEX_BOTTOM;
+        expect({ case: label(testCase), index, step }).toEqual({
+          case: label(testCase),
+          index,
+          step: Math.max(step, needed),
+        });
+      });
+      // The card on top shows its whole face.
+      expect(cards.at(-1)!.compact).toBe(false);
+    }
+  });
+
+  it("leaves a strip of every face-up card to tap or drag", () => {
+    for (const testCase of cases) {
+      const { shape, pile } = testCase;
+      const layout = columnOf(shape, pile);
+      layout.cards.forEach((placement, index) => {
+        if (!placement.card.faceUp) return;
+        const next = layout.cards[index + 1];
+        const stripBottom = next ? next.y : placement.y + CARD_H;
+        const hit = hitTestCard(layout, placement.x + CARD_W / 2, (placement.y + stripBottom) / 2);
+        expect({ case: label(testCase), index, hit: hit?.id }).toEqual({
+          case: label(testCase),
+          index,
+          hit: placement.id,
+        });
+      });
+    }
+  });
+
+  it("keeps the compact corner within the step it's given", () => {
+    expect(COMPACT_INDEX_BOTTOM).toBeGreaterThanOrEqual(COMPACT_FACE_INDEX_BOTTOM);
+  });
+
+  it("leaves a column that isn't squeezed with its full faces", () => {
+    const game = Game.create({ rng: () => 0.3 });
+    for (const shape of shapes) {
+      expect(computeLayout(boardOf(game), shape).cards.some((card) => card.compact)).toBe(false);
+    }
   });
 });
