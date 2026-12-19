@@ -89,10 +89,8 @@ export class Game {
 
   // Runs a whole search from this position at once. See createSolver.
   public solve(options: SolveOptions = {}): SolveVerdict {
-    const solver = this.createSolver(options);
-    let verdict = solver.step(Number.POSITIVE_INFINITY);
-    while (verdict === null) verdict = solver.step(Number.POSITIVE_INFINITY);
-    return verdict;
+    // An unlimited slice always ends with a verdict.
+    return this.createSolver(options).step(Number.POSITIVE_INFINITY) ?? "unknown";
   }
 
   // True when there is at least one applied move that undo() can revert.

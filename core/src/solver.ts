@@ -284,11 +284,11 @@ const applyStep = (position: Position, step: Step): Position => {
   return next;
 };
 
-// Identifies a position for the seen-set. The foundations follow from the
-// other cards, so they're left out. Piles are sorted, since their order
-// doesn't matter. The waste boundary only matters for which cards drawing can
-// reach: at a multiple of three or at the end, that's the same as a fresh pass.
-const positionKey = (position: Position): string => {
+// Identifies where the cards are, for the seen-set; the waste boundary is
+// kept apart (see SeenPositions). The foundations follow from the other
+// cards, so they're left out. Piles are sorted, since their order doesn't
+// matter.
+const cardsKey = (position: Position): string => {
   const chars = (cards: number[]): string => {
     let text = "";
     for (const card of cards) text += KEY_CHARS[card]!;
@@ -296,14 +296,50 @@ const positionKey = (position: Position): string => {
   };
   const tableau = position.tableau.map((pile) => `${chars(pile.down)}|${chars(pile.up)}`);
   tableau.sort();
-  const { drawn, talon } = position;
-  const boundary = drawn % DRAW_COUNT === 0 || drawn === talon.length ? 0 : drawn;
-  return `${chars(talon)}:${boundary}:${tableau.join(",")}`;
+  return `${chars(position.talon)}:${tableau.join(",")}`;
 };
 // One printable character per card, clear of the separators above.
 const KEY_CHARS = Array.from({ length: SUITS.length * RANK_COUNT }, (_, card) =>
   String.fromCharCode(card + 65),
 );
+
+// The positions a search has seen, or can do no better than one it has seen.
+// Drawing is free, so a position can reach every waste boundary its draws
+// lead to: from boundary b, b + 3, b + 6 and so on, then the multiples of
+// three after a recycle (the end of the talon counts as a multiple: it
+// reaches the same tops). With the same cards in the same places, a boundary
+// that one already seen can draw to adds nothing new: whatever it can do,
+// the seen one could. So for each card layout it's enough to remember, per
+// remainder mod 3, the lowest boundary seen.
+class SeenPositions {
+  // Per card layout, the lowest boundary seen with remainder 1 and with
+  // remainder 2. Having an entry at all means some boundary was seen, which
+  // covers the multiples of three.
+  private readonly lowest = new Map<string, [number, number]>();
+
+  // Records `position` and returns true if it is new and worth searching.
+  public add(position: Position): boolean {
+    const { drawn, talon } = position;
+    const boundary = drawn % DRAW_COUNT === 0 || drawn === talon.length ? 0 : drawn;
+    const key = cardsKey(position);
+    const lowest = this.lowest.get(key);
+    if (boundary === 0) {
+      if (lowest) return false;
+      this.lowest.set(key, [Infinity, Infinity]);
+      return true;
+    }
+    const slot = (boundary % DRAW_COUNT) - 1;
+    if (!lowest) {
+      const fresh: [number, number] = [Infinity, Infinity];
+      fresh[slot] = boundary;
+      this.lowest.set(key, fresh);
+      return true;
+    }
+    if ((lowest[slot] ?? Infinity) <= boundary) return false;
+    lowest[slot] = boundary;
+    return true;
+  }
+}
 
 // How promising a position looks to the quick pass: cards turned over count
 // most, then cards on the foundations, then a shorter talon.
@@ -470,7 +506,7 @@ const toGameMoves = (start: GameState, steps: ReadonlyArray<Step>): Move[] => {
 export class DealSearch implements DealSolver {
   private readonly start: GameState;
   private readonly quickBudget: number;
-  private seen = new Set<string>();
+  private seen = new SeenPositions();
   private queue: QuickQueue | null = new QuickQueue();
   private stack: Frame[] = [];
   private nodes = 0;
@@ -520,7 +556,7 @@ export class DealSearch implements DealSolver {
     if (!node || this.nodes >= this.quickBudget) {
       // On to the full pass, from the start.
       this.queue = null;
-      this.seen = new Set();
+      this.seen = new SeenPositions();
       const position = toPosition(this.start);
       this.visit(position, settle(position));
       return;
@@ -570,9 +606,7 @@ export class DealSearch implements DealSolver {
       return path.flat();
     };
     if (this.won(position, earlier)) return;
-    const key = positionKey(position);
-    if (this.seen.has(key)) return;
-    this.seen.add(key);
+    if (!this.seen.add(position)) return;
     this.nodes += 1;
     this.queue?.push({ position, score: promise(position), order: this.nodes, parent, steps });
   }
@@ -581,9 +615,7 @@ export class DealSearch implements DealSolver {
   private visit(position: Position, steps: Step[]): void {
     const earlier = (): Step[] => [...this.stack.flatMap((frame) => frame.steps), ...steps];
     if (this.won(position, earlier)) return;
-    const key = positionKey(position);
-    if (this.seen.has(key)) return;
-    this.seen.add(key);
+    if (!this.seen.add(position)) return;
     this.nodes += 1;
     this.stack.push({
       position,

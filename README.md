@@ -41,6 +41,8 @@ game.undo();                         // revert the last applied move
 game.canUndo; game.isWon;
 game.usefulMoves();                  // legal moves that make progress, best first
 game.isStuck;                        // true when none are left, even after cycling the deck
+game.solve();                        // "winnable" | "unwinnable" | "unknown" (node budget)
+game.createSolver().step(1000);      // the same search in slices; null until it has a verdict
 game.stock; game.waste; game.foundations; game.tableau; // defensive copies
 ```
 
@@ -87,6 +89,9 @@ that variable in the environment. Names are comma-separated, and a leading dot
 - **HINT** / `H` highlights a useful move; press again for the next one
 - When no useful move is left, a **NO MOVES LEFT** notice offers UNDO or NEW
   (tap elsewhere or press `Esc` to keep looking)
+- **WINNABLE?** / `W` on that notice says whether the deal, as first dealt,
+  could have been won: YES, NO or COULDN'T TELL (the search has a budget). It
+  only searches once asked, so the answer never shows unless you want it
 - **SCORE** uses classic Windows "Standard" scoring: waste → tableau +5, any
   card → foundation +10, turning a tableau card over +5, foundation → tableau
   −15, recycling the stock −20 from the fourth pass on, −2 every 10 seconds,

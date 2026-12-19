@@ -7,6 +7,7 @@ import {
   thinkingLabel,
   winnableAnswer,
 } from "../src/winnable";
+import { RecordingGame, dealGame } from "../src/recording-game";
 
 // A solver that answers after a set number of calls.
 const fakeSolver = (callsUntilDone: number, verdict: SolveVerdict) => {
@@ -65,7 +66,17 @@ describe("runSlice", () => {
 });
 
 describe("solveDeal", () => {
-  it("searches the deal as first dealt", () => {
+  it("deals the same cards the player was dealt", () => {
+    const board = (game: {
+      stock: unknown;
+      waste: unknown;
+      foundations: unknown;
+      tableau: unknown;
+    }) => JSON.stringify([game.stock, game.waste, game.foundations, game.tableau]);
+    expect(board(dealGame(47918))).toBe(board(RecordingGame.deal(47918)));
+  });
+
+  it("answers for deal #47918", () => {
     // Deal #47918 is stuck from the start (issue #51).
     const solver = solveDeal(47918);
     let verdict = solver.step(1000);

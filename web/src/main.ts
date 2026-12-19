@@ -352,8 +352,8 @@ type WinnableCheck = {
   verdict: SolveVerdict | null;
 };
 let winnableCheck: WinnableCheck | null = null;
-// How long each frame may search: most of a 60 Hz frame, since the board is
-// still while the notice is up.
+// How long each frame may search: most of a 60 Hz frame. It only searches
+// while the notice is up and the board is still, so play never pays for it.
 const WINNABLE_SLICE_MS = 10;
 
 // Games and stats survive a refresh. The store is the only thing that knows
@@ -931,7 +931,8 @@ type Button = {
     | "cancel"
     | "stuckUndo"
     | "stuckNew"
-    | "stuckWinnable";
+    | "stuckWinnable"
+    | "stuckAnswer";
   label: string;
   rect: Rect;
   // Where a tap counts, if more than the drawn button.
@@ -1071,29 +1072,35 @@ const askWinnable = (): void => {
   };
 };
 
-// Searches for this frame's share of time, if a search is running. It goes
-// on while the notice is closed, so the answer is ready when it comes back.
-const winnableSlice = (): void => {
+// Searches for this frame's share of time, if a search is running and the
+// notice is up. Closing the notice pauses it, so a player who carries on
+// playing doesn't get heavy frames; it picks up where it was when the notice
+// comes back.
+const winnableSlice = (now: number): void => {
   const check = currentWinnableCheck();
-  if (!check?.solver) return;
-  check.verdict = runSlice(check.solver, WINNABLE_SLICE_MS, () => performance.now());
+  if (!check?.solver || !stuckNoticeShown(now)) return;
+  try {
+    check.verdict = runSlice(check.solver, WINNABLE_SLICE_MS, () => performance.now());
+  } catch (error) {
+    // A solver bug must not stop the frame loop: own up to not knowing.
+    console.error("winnable search failed", error);
+    check.verdict = "unknown";
+  }
   if (check.verdict !== null) check.solver = null;
 };
 
 const stuckButtons = (): Button[] => {
   const placed = placeStuck();
   const check = currentWinnableCheck();
-  // Once answered, the answer takes the button's place.
-  const ask: Button[] = check?.verdict
-    ? []
-    : [
-        {
-          id: "stuckWinnable",
-          label: check ? thinkingLabel(performance.now() - check.askedAt) : WINNABLE_LABEL,
-          rect: placed.ask,
-          enabled: !check,
-        },
-      ];
+  // Once asked, the button stays a dead spot (drawn while thinking, then
+  // hidden under the answer), so a quick second tap can't close the notice
+  // on the answer it asked for.
+  const ask: Button = {
+    id: check?.verdict ? "stuckAnswer" : "stuckWinnable",
+    label: check ? thinkingLabel(performance.now() - check.askedAt) : WINNABLE_LABEL,
+    rect: placed.ask,
+    enabled: !check,
+  };
   return [
     {
       id: "stuckUndo",
@@ -1102,7 +1109,7 @@ const stuckButtons = (): Button[] => {
       enabled: session.undoGroups.canUndo,
     },
     { id: "stuckNew", label: "NEW", rect: placed.newDeal, enabled: true },
-    ...ask,
+    ask,
   ];
 };
 
@@ -1904,7 +1911,9 @@ const drawStuckNotice = (): void => {
   const line = "UNDO OR TRY A NEW DEAL";
   const lineScale = fittingScale(line, PANEL.w - 4, scale);
   drawText(ctx, line, centredTextX(line, lineScale), placed.lineY, PALETTE.textDim, lineScale);
-  stuckButtons().forEach(drawButton);
+  stuckButtons()
+    .filter((button) => button.id !== "stuckAnswer")
+    .forEach(drawButton);
   const verdict = currentWinnableCheck()?.verdict;
   if (verdict) {
     const answer = winnableAnswer(verdict);
@@ -2076,7 +2085,7 @@ const tick = (now: number): void => {
   lastFrame = now;
 
   autoPlayStep(now);
-  winnableSlice();
+  winnableSlice(now);
 
   updateMotions(now, dt);
   updateParticles(dt);
