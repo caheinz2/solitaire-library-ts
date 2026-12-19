@@ -90,8 +90,9 @@ that variable in the environment. Names are comma-separated, and a leading dot
 - When no useful move is left, a **NO MOVES LEFT** notice offers UNDO or NEW
   (tap elsewhere or press `Esc` to keep looking)
 - **WINNABLE?** / `W` on that notice says whether the deal, as first dealt,
-  could have been won: YES, NO or COULDN'T TELL (the search has a budget). It
-  only searches once asked, so the answer never shows unless you want it
+  could have been won: YES, NO or COULDN'T TELL. The answer never shows unless
+  you ask. Every random deal (1–99999) was solved ahead of time, so it's a
+  lookup; other deal numbers are searched on the spot, within a budget
 - **SCORE** uses classic Windows "Standard" scoring: waste → tableau +5, any
   card → foundation +10, turning a tableau card over +5, foundation → tableau
   −15, recycling the stock −20 from the fourth pass on, −2 every 10 seconds,
@@ -114,6 +115,18 @@ that variable in the environment. Names are comma-separated, and a leading dot
 
 `npm run build:web` produces a fully static `web/dist/` that can be served from
 any file host.
+
+### Pre-solved deals
+
+`web/public/winnable-deals.bin` says for each of the 99,999 random deals whether
+it can be won, can't be, or couldn't be settled, at two bits per deal (the
+format is in `web/src/presolved.ts`). It is made by `npm run presolve` in
+`web/`, a batch job that uses every core, takes hours, and can be stopped and run
+again to carry on. Every win it records has been replayed through the real game.
+
+If the shuffle, the deal or the rules change, the stored answers no longer
+apply and a test fails. Delete `web/presolve/progress.log` (if there is one),
+run the job again and commit the new file.
 
 ### Install on a phone / play offline
 

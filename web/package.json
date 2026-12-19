@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "presolve": "npm --workspace @caheinz2/solitaire-core --prefix .. run build && node presolve/presolve.mjs",
     "preview": "vite preview --host",
     "test": "node --experimental-vm-modules ../node_modules/jest/bin/jest.js"
   },
