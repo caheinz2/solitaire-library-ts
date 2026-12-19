@@ -31,8 +31,9 @@
 // dead-end.ts cuts off positions that are visibly lost.
 //
 // Positions are recognised by a 64-bit hash. Two different positions with the
-// same hash could hide a win, but among the few million positions of a search
-// the chance is around one in a million, and far less for most deals.
+// same hash could hide a win, but even the largest search here, with some 30
+// million positions, has a chance of about 1 in 40,000 of any such pair, and
+// most deals need a tiny fraction of that.
 
 import {
   Board,
@@ -50,7 +51,7 @@ import {
   stepB,
   stepKind,
 } from "./board.ts";
-import { RANK, RED, SUIT } from "./cards.ts";
+import { CARDS, RANK, RED, SUIT } from "./cards.ts";
 import type { Layout } from "./cards.ts";
 import { DeadEndTest } from "./dead-end.ts";
 import { SeenTable } from "./seen-table.ts";
@@ -86,8 +87,10 @@ const MAX_STEPS = 1 << 20;
 const STEPS_MARGIN = 200;
 
 const pendingBits = randomBits(3);
-const PENDING_A = Int32Array.from({ length: FILL_GAP + 1 }, () => pendingBits());
-const PENDING_B = Int32Array.from({ length: FILL_GAP + 1 }, () => pendingBits());
+// One number per card that can be waiting to be built on, and one for a gap.
+const WAITING_GAP = CARDS;
+const WAITING_A = Int32Array.from({ length: CARDS + 1 }, () => pendingBits());
+const WAITING_B = Int32Array.from({ length: CARDS + 1 }, () => pendingBits());
 
 export class DealSearch {
   // Steps tried by the last search.
@@ -181,11 +184,20 @@ export class DealSearch {
     return ANYTHING;
   }
 
+  // What the next step has to do is part of the position. A pulled card is
+  // named by the card, not its pile, as the hash ignores the piles' order.
   private isNew(pending: number): boolean {
     const { board } = this;
-    const a = pending === ANYTHING ? 0 : PENDING_A[pending]!;
-    const b = pending === ANYTHING ? 0 : PENDING_B[pending]!;
-    return this.seen.add(board.hashA ^ a, board.hashB ^ b, board.drawn, board.talonSize);
+    let { hashA, hashB } = board;
+    if (pending !== ANYTHING) {
+      const waiting =
+        pending === FILL_GAP
+          ? WAITING_GAP
+          : board.cards[pending * STRIDE + board.height[pending]! - 1]!;
+      hashA ^= WAITING_A[waiting]!;
+      hashB ^= WAITING_B[waiting]!;
+    }
+    return this.seen.add(hashA, hashB, board.drawn, board.talonSize);
   }
 
   // Starts on the board's position at a new depth.

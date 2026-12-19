@@ -122,7 +122,7 @@ any file host.
 it can be won, can't be, or couldn't be settled, at two bits per deal (the
 format is in `web/src/presolved.ts`). It is made by `npm run presolve` in
 `web/`, a batch job that uses every core, takes hours, and can be stopped and run
-again to carry on. Every win it records has been replayed through the real game.
+again to carry on (Node 22.18 or later). Every win it records has been replayed through the real game.
 
 If the shuffle, the deal or the rules change, the stored answers no longer
 apply and a test fails. Delete `web/presolve/progress.log` (if there is one),

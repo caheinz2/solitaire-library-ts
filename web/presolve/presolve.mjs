@@ -8,10 +8,14 @@
 // with more effort (solve-seed.ts); --levels 3 stops after level 2. The file
 // is written after every level, so it's usable after the first.
 //
-// The app and the tests only use the .bin. Delete the log to start over,
-// which is needed after a change to the rules or the shuffle.
+// The app and the tests only use the .bin. Delete the log to start over. That
+// is needed after a change to the rules or the shuffle (the log is refused
+// then), and after fixing a bug in the search that could have given a wrong
+// answer (which nothing but you will notice).
+//
+// Needs a Node that runs TypeScript files directly: 22.18 or later.
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -39,8 +43,8 @@ async function main() {
   const { values } = parseArgs({
     options: { levels: { type: "string" }, workers: { type: "string" } },
   });
-  const levels = Math.min(Number(values.levels ?? LEVELS.length), LEVELS.length);
-  const workerCount = Number(values.workers ?? availableParallelism());
+  const levels = Math.min(positive("levels", values.levels ?? LEVELS.length), LEVELS.length);
+  const workerCount = positive("workers", values.workers ?? availableParallelism());
   const fingerprint = rulesFingerprint();
   const results = readLog(fingerprint);
 
@@ -57,10 +61,16 @@ async function main() {
   await Promise.all(workers.map((worker) => worker.terminate()));
 }
 
+function positive(name, value) {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 1) throw new Error(`--${name} must be 1 or more`);
+  return number;
+}
+
 // Log lines are "seed level verdict", after a first line with the fingerprint.
 function readLog(fingerprint) {
   const results = new Map();
-  if (!existsSync(LOG)) {
+  if (!existsSync(LOG) || statSync(LOG).size === 0) {
     writeFileSync(LOG, `rules ${fingerprint}\n`);
     return results;
   }
@@ -92,7 +102,12 @@ function runLevel(workers, level, todo, results) {
     const timer = setInterval(report, REPORT_MS);
     const finish = (settle) => {
       clearInterval(timer);
-      for (const worker of workers) worker.removeAllListeners();
+      // By name: without one, this also removes the listeners Node itself
+      // relies on, and the next level would never hear from the workers.
+      for (const worker of workers) {
+        worker.removeAllListeners("message");
+        worker.removeAllListeners("error");
+      }
       report();
       settle();
     };
