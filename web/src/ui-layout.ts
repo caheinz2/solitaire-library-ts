@@ -316,37 +316,46 @@ export type StuckPanel = Readonly<{
   lineY: number;
   undo: Rect;
   newDeal: Rect;
+  /** The WINNABLE? button, and where its answer goes once there is one
+      (issue #62). Its own row, so a tap aimed at UNDO or NEW can't ask. */
+  ask: Rect;
 }>;
 
-export const stuckPanel = (shape: BoardShape): StuckPanel => {
+/** The NO MOVES LEFT notice. `askLabel` is the widest text the WINNABLE?
+    button shows, so the button keeps one size while its label changes. */
+export const stuckPanel = (shape: BoardShape, askLabel: string): StuckPanel => {
   const center = Math.round(shape.w / 2);
   if (!shape.readable) {
     const panel = {
       x: centredX(shape, STUCK_PANEL_W),
-      y: Math.round(shape.h / 2 - 34),
+      y: Math.round(shape.h / 2 - 39),
       w: STUCK_PANEL_W,
-      h: 52,
+      h: 62,
     };
-    const y = panel.y + panel.h - 16;
+    const y = panel.y + 32;
+    const askW = textWidth(askLabel, 1) + 8;
     return {
       panel,
       titleY: panel.y + 9,
       lineY: panel.y + 19,
       undo: { x: center - 29, y, w: 25, h: 10 },
       newDeal: { x: center + 4, y, w: 25, h: 10 },
+      ask: { x: centredX(shape, askW), y: y + 14, w: askW, h: 10 },
     };
   }
   const w = panelW(shape);
-  const h = 62;
+  const h = 83;
   const panel = { x: centredX(shape, w), y: Math.round((shape.h - h) / 2), w, h };
-  const y = panel.y + h - 21;
+  const y = panel.y + 41;
   const buttonW = 44;
+  const askW = textWidth(askLabel, 2) + 10;
   return {
     panel,
     titleY: panel.y + 7,
     lineY: panel.y + 23,
     undo: { x: center - 4 - buttonW, y, w: buttonW, h: 15 },
     newDeal: { x: center + 4, y, w: buttonW, h: 15 },
+    ask: { x: centredX(shape, askW), y: y + 21, w: askW, h: 15 },
   };
 };
 
