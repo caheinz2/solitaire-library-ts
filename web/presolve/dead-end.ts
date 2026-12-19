@@ -88,7 +88,7 @@ export class DeadEndTest {
 
   private isStuck(row: number): boolean {
     const { rows } = this;
-    const { cards, talon, talonSize, piles, king } = this.board;
+    const { cards, talon, piles, king } = this.board;
     for (;;) {
       // Everything that can happen without a choice. `choice` ends up as a
       // card that could leave by taking its pair's only parent: a pile, or
@@ -117,9 +117,12 @@ export class DeadEndTest {
             again = true;
           }
         }
-        for (let at = 1; at <= talonSize; at += 1) {
-          const bit = 1 << at;
-          if (!(rows[row + TALON_OPEN]! & bit) || rows[row + TALON_LEFT]! & bit) continue;
+        for (
+          let waiting = rows[row + TALON_OPEN]! & ~rows[row + TALON_LEFT]!;
+          waiting !== 0;
+          waiting &= waiting - 1
+        ) {
+          const at = 31 - Math.clz32(waiting & -waiting);
           const leaves = this.canLeave(row, talon[at - 1]!);
           if (leaves === IF_TAKING_PARENT) choice = maxPiles + at;
           if (leaves === YES) {
@@ -189,8 +192,9 @@ export class DeadEndTest {
   private leaveTalon(row: number, at: number): void {
     this.rows[row + TALON_LEFT]! |= 1 << at;
     if (at > 1) this.uncoverTalon(row, at - 1);
-    for (let later = at + 1; later <= this.board.talonSize; later += 1) {
-      this.uncoverTalon(row, later);
+    let later = ((2 << this.board.talonSize) - (2 << at)) & ~this.rows[row + TALON_OPEN]!;
+    for (; later !== 0; later &= later - 1) {
+      this.uncoverTalon(row, 31 - Math.clz32(later & -later));
     }
   }
 

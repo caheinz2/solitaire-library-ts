@@ -47,7 +47,7 @@ export const randomBits = (seed: number): (() => number) => {
 // the card below rather than the pile makes the order of the piles irrelevant.
 const bits = randomBits(63);
 const numbers = (count: number): Int32Array => Int32Array.from({ length: count }, () => bits());
-const LIES_ON = [numbers(CARDS * (CARDS + 1)), numbers(CARDS * (CARDS + 1))] as const;
+export const LIES_ON = [numbers(CARDS * (CARDS + 1)), numbers(CARDS * (CARDS + 1))] as const;
 const FACE_DOWN = [numbers(CARDS), numbers(CARDS)] as const;
 const IN_TALON = [numbers(CARDS), numbers(CARDS)] as const;
 

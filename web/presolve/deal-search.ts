@@ -26,9 +26,16 @@
 // 4. A card that can go up does so at once, without trying anything else, if
 //    it lies on a face-up card or is a king with nothing under it: a pull can
 //    always put it back. So does a card nothing can need again (isDoneWith).
+// 5. Of the two cards a run or a talon card could be built on, only one is
+//    tried: the run can move from one to the other at any time. And a card
+//    that can go up isn't built on another instead, as a pull can bring it
+//    down there later.
 //
-// Positions whose only difference is the order of the piles are the same, and
-// dead-end.ts cuts off positions that are visibly lost.
+// Positions whose only difference is the order of the piles are the same. So
+// are positions where a run lies on one of two such cards and the other is
+// free (`runOnTwin`). Skipping one for the other can't go round in circles: by
+// the swapping in rule 1, a win from either is a win from both in as many
+// steps. dead-end.ts cuts off positions that are visibly lost.
 //
 // Positions are recognised by a 64-bit hash. Two different positions with the
 // same hash could hide a win, but even the largest search here, with some 30
@@ -37,6 +44,7 @@
 
 import {
   Board,
+  LIES_ON,
   PULL,
   RUN,
   RUN_UP,
@@ -51,7 +59,7 @@ import {
   stepB,
   stepKind,
 } from "./board.ts";
-import { CARDS, RANK, RED, SUIT } from "./cards.ts";
+import { CARDS, RANK, RANKS, RED, SUIT } from "./cards.ts";
 import type { Layout } from "./cards.ts";
 import { DeadEndTest } from "./dead-end.ts";
 import { SeenTable } from "./seen-table.ts";
@@ -197,7 +205,38 @@ export class DealSearch {
       hashA ^= WAITING_A[waiting]!;
       hashB ^= WAITING_B[waiting]!;
     }
+    if (pending === ANYTHING) {
+      for (let p = 0; p < board.piles; p += 1) {
+        const run = this.runOnTwin(p);
+        if (run < 0) continue;
+        const top = board.cards[p * STRIDE + board.height[p]! - 1]!;
+        const here = run * (CARDS + 1) + top;
+        const there = run * (CARDS + 1) + twinOf(top);
+        hashA ^= LIES_ON[0][here]! ^ LIES_ON[0][there]!;
+        hashB ^= LIES_ON[1][here]! ^ LIES_ON[1][there]!;
+      }
+    }
     return this.seen.add(hashA, hashB, board.drawn, board.talonSize);
+  }
+
+  // The first card of the run that could move onto pile p from its top card's
+  // twin, or -1. Only said of the lower-numbered twin, so that both positions
+  // end up with the hash of the one where the run lies there.
+  private runOnTwin(p: number): number {
+    const { cards, height, down, piles } = this.board;
+    if (height[p] === 0) return -1;
+    const top = cards[p * STRIDE + height[p]! - 1]!;
+    const twin = twinOf(top);
+    if (twin < top) return -1;
+    for (let from = 0; from < piles; from += 1) {
+      if (from === p || height[from] === 0) continue;
+      // Runs go down by one, so only one card of a run has the rank.
+      const end = height[from]! - 1;
+      const index = end - (RANK[top]! - RANK[cards[from * STRIDE + end]!]!);
+      if (index < down[from]! || index >= end) continue;
+      if (cards[from * STRIDE + index] === twin) return cards[from * STRIDE + index + 1]!;
+    }
+    return -1;
   }
 
   // Starts on the board's position at a new depth.
@@ -286,6 +325,8 @@ export class DealSearch {
   private addRuns(pending: number): void {
     const { cards, height, down, found, piles, king } = this.board;
     const empty = this.emptyPile();
+    // Rule 5: bit set of the piles whose whole run has a place to go.
+    let placed = 0;
     for (let to = 0; to < piles; to += 1) {
       const targetHeight = height[to]!;
       if (targetHeight === 0 && to !== empty) continue;
@@ -304,9 +345,17 @@ export class DealSearch {
           const uncovered = cards[from * STRIDE + index - 1]!;
           if (found[SUIT[uncovered]!] !== RANK[uncovered]) continue;
           this.add(packStep(RUN_UP, from, to, count), ORDER_RUN_UP);
-        } else if (index > 0) {
+          continue;
+        }
+        if (pending === ANYTHING) {
+          const goesUp = count === 1 && found[SUIT[top]!] === RANK[top];
+          if (goesUp || placed & (1 << from)) continue;
+        }
+        if (index > 0) {
+          placed |= 1 << from;
           this.add(packStep(RUN, from, to, count), ORDER_UNCOVER + index);
         } else if (empty < 0) {
+          placed |= 1 << from;
           this.add(packStep(RUN, from, to, count), ORDER_EMPTY_PILE);
         }
       }
@@ -355,11 +404,16 @@ export class DealSearch {
     const suit = SUIT[card]!;
     if (pending === ANYTHING && found[suit] === RANK[card]) {
       this.add(packStep(TALON_UP, at, 0, suit), ORDER_TALON_UP);
+      return; // rule 5
     }
     for (let to = 0; to < piles; to += 1) {
       if (this.fits(card, to, empty, pending)) {
         this.add(packStep(TALON_DOWN, at, to, 0), ORDER_TALON_DOWN);
+        return; // rule 5, and a pending step allows only one pile anyway
       }
     }
   }
 }
+
+// The other card of the same rank and colour.
+const twinOf = (card: number): number => (3 - SUIT[card]!) * RANKS + RANK[card]!;
