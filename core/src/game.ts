@@ -8,6 +8,7 @@ import type {
   Waste,
 } from "./types/state.js";
 import type { Move } from "./types/moves.js";
+import type { DealSolver, SolveOptions, SolveVerdict } from "./types/solver.js";
 import { createOrderedDeck, shuffleDeck } from "./deck.js";
 import { dealInitialState } from "./moves/deal-initial-state.js";
 import { drawCards } from "./moves/draw-cards.js";
@@ -16,6 +17,7 @@ import { moveTableauCardToFoundation } from "./moves/move-tableau-to-foundation.
 import { moveTableauCardsToTableau } from "./moves/move-tableau-to-tableau.js";
 import { moveWasteCardToFoundation } from "./moves/move-waste-to-foundation.js";
 import { moveWasteCardToTableau } from "./moves/move-waste-to-tableau.js";
+import { DEFAULT_MAX_NODES, DealSearch } from "./solver.js";
 import { isStuck, usefulMoves } from "./useful-moves.js";
 import { areFoundationsComplete } from "./utils/foundation-ops.js";
 import { copyStack } from "./utils/stack-ops.js";
@@ -75,6 +77,22 @@ export class Game {
   // down from a foundation is listed going straight back up.
   public usefulMoves(): Move[] {
     return usefulMoves(this.gameState);
+  }
+
+  // A search for a way to win from this position, run in slices with step().
+  // It knows where the face-down cards are, so "winnable" means some sequence
+  // of moves wins, not that a player could have found it without peeking.
+  // The search works on a copy: later moves don't affect it.
+  public createSolver(options: SolveOptions = {}): DealSolver {
+    return new DealSearch(this.gameState, options.maxNodes ?? DEFAULT_MAX_NODES);
+  }
+
+  // Runs a whole search from this position at once. See createSolver.
+  public solve(options: SolveOptions = {}): SolveVerdict {
+    const solver = this.createSolver(options);
+    let verdict = solver.step(Number.POSITIVE_INFINITY);
+    while (verdict === null) verdict = solver.step(Number.POSITIVE_INFINITY);
+    return verdict;
   }
 
   // True when there is at least one applied move that undo() can revert.
