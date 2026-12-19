@@ -22,6 +22,9 @@ export type CoreMove =
   | Readonly<{ kind: "tableauToFoundation"; from: TableauIndex; to: FoundationIndex }>
   | Readonly<{ kind: "foundationToTableau"; from: FoundationIndex; to: TableauIndex }>;
 
+// The core game for deal number `seed`, as first dealt.
+export const dealGame = (seed: number): Game => Game.create({ rng: mulberry32(seed) });
+
 // A core Game that remembers the moves applied to it (undone moves are
 // dropped), with the same move methods so the rest of the app is unchanged.
 // It also keeps the score after each move, so undo restores the exact score
@@ -33,7 +36,7 @@ export class RecordingGame {
   private constructor(private readonly game: Game) {}
 
   static deal(seed: number): RecordingGame {
-    return new RecordingGame(Game.create({ rng: mulberry32(seed) }));
+    return new RecordingGame(dealGame(seed));
   }
 
   // Re-deals `seed` and replays `log`. Returns null if any move is rejected

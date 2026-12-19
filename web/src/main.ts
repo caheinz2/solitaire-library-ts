@@ -1,4 +1,4 @@
-import type { Card, Move } from "@caheinz2/solitaire-core";
+import type { Card, DealSolver, Move, SolveVerdict } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
 import { MAX_FIELD_DIGITS, parseDealNumber, sanitizeDealInput } from "./deal-number";
 import {
@@ -58,6 +58,15 @@ import {
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
+import {
+  WIDEST_THINKING_LABEL,
+  WINNABLE_LABEL,
+  runSlice,
+  solveDeal,
+  thinkingLabel,
+  winnableAnswer,
+} from "./winnable";
+import type { WinnableAnswer } from "./winnable";
 import { displayScore, finalScore } from "./scoring";
 import {
   INSTALL_TIP,
@@ -330,6 +339,23 @@ const STUCK_DELAY_MS = 600;
 let stuckDismissed = false;
 let stuckVisibleAt = 0;
 
+// WINNABLE? on the NO MOVES LEFT notice (issue #62): a search of the deal as
+// first dealt, started only when the player asks. It runs a slice each frame
+// (see winnableSlice); a Web Worker would add a second script to the build,
+// which the offline cache doesn't allow (see assertSingleBundle). The answer
+// belongs to one deal and is kept until the next.
+type WinnableCheck = {
+  seed: number;
+  askedAt: number;
+  // Dropped once there's a verdict, to free the search's memory.
+  solver: DealSolver | null;
+  verdict: SolveVerdict | null;
+};
+let winnableCheck: WinnableCheck | null = null;
+// How long each frame may search: most of a 60 Hz frame. It only searches
+// while the notice is up and the board is still, so play never pays for it.
+const WINNABLE_SLICE_MS = 10;
+
 // Games and stats survive a refresh. The store is the only thing that knows
 // where they live (localStorage for now).
 const store: GameStore = createBrowserStore();
@@ -598,6 +624,7 @@ const newGame = (seed = randomSeed()): void => {
   hint = null;
   stuckDismissed = false;
   stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
+  winnableCheck = null;
   confetti.length = 0;
   dealAnimation();
   startDealAutoPlay();
@@ -903,7 +930,9 @@ type Button = {
     | "start"
     | "cancel"
     | "stuckUndo"
-    | "stuckNew";
+    | "stuckNew"
+    | "stuckWinnable"
+    | "stuckAnswer";
   label: string;
   rect: Rect;
   // Where a tap counts, if more than the drawn button.
@@ -1021,8 +1050,57 @@ const statsButtons = (): Button[] =>
         ["close", "CLOSE"],
       ]);
 
+const placeStuck = () =>
+  placeStuckPanel(
+    shape,
+    textWidth(WIDEST_THINKING_LABEL) > textWidth(WINNABLE_LABEL)
+      ? WIDEST_THINKING_LABEL
+      : WINNABLE_LABEL,
+  );
+
+// The WINNABLE? search for this deal, if the player has asked.
+const currentWinnableCheck = (): WinnableCheck | null =>
+  winnableCheck?.seed === session.seed ? winnableCheck : null;
+
+const askWinnable = (): void => {
+  if (currentWinnableCheck()) return;
+  winnableCheck = {
+    seed: session.seed,
+    askedAt: performance.now(),
+    solver: solveDeal(session.seed),
+    verdict: null,
+  };
+};
+
+// Searches for this frame's share of time, if a search is running and the
+// notice is up. Closing the notice pauses it, so a player who carries on
+// playing doesn't get heavy frames; it picks up where it was when the notice
+// comes back.
+const winnableSlice = (now: number): void => {
+  const check = currentWinnableCheck();
+  if (!check?.solver || !stuckNoticeShown(now)) return;
+  try {
+    check.verdict = runSlice(check.solver, WINNABLE_SLICE_MS, () => performance.now());
+  } catch (error) {
+    // A solver bug must not stop the frame loop: own up to not knowing.
+    console.error("winnable search failed", error);
+    check.verdict = "unknown";
+  }
+  if (check.verdict !== null) check.solver = null;
+};
+
 const stuckButtons = (): Button[] => {
-  const placed = placeStuckPanel(shape);
+  const placed = placeStuck();
+  const check = currentWinnableCheck();
+  // Once asked, the button stays a dead spot (drawn while thinking, then
+  // hidden under the answer), so a quick second tap can't close the notice
+  // on the answer it asked for.
+  const ask: Button = {
+    id: check?.verdict ? "stuckAnswer" : "stuckWinnable",
+    label: check ? thinkingLabel(performance.now() - check.askedAt) : WINNABLE_LABEL,
+    rect: placed.ask,
+    enabled: !check,
+  };
   return [
     {
       id: "stuckUndo",
@@ -1031,6 +1109,7 @@ const stuckButtons = (): Button[] => {
       enabled: session.undoGroups.canUndo,
     },
     { id: "stuckNew", label: "NEW", rect: placed.newDeal, enabled: true },
+    ask,
   ];
 };
 
@@ -1048,6 +1127,7 @@ const pressButton = (button: Button): void => {
   if (button.id === "start") confirmDealDialog();
   if (!button.enabled) return;
   if (button.id === "undo" || button.id === "stuckUndo") undo();
+  if (button.id === "stuckWinnable") askWinnable();
   if (button.id === "new" || button.id === "again" || button.id === "stuckNew") newGame();
   if (button.id === "stats") openStats();
   if (button.id === "close") closeStats();
@@ -1486,6 +1566,8 @@ window.addEventListener("keydown", (event) => {
     showHint();
   } else if (key === "escape" && stuckNoticeShown(performance.now())) {
     stuckDismissed = true;
+  } else if (key === "w" && stuckNoticeShown(performance.now())) {
+    askWinnable();
   } else if (key === "b") {
     // Holding the key would rebuild a full background every repeat.
     if (!event.repeat) cycleScene();
@@ -1805,8 +1887,14 @@ const drawBottomBar = (): void => {
 const centredTextX = (text: string, scale: number): number =>
   Math.round((shape.w - textWidth(text, scale)) / 2);
 
+const ANSWER_COLORS: Readonly<Record<WinnableAnswer["tone"], string>> = {
+  yes: PALETTE.gold,
+  no: PALETTE.text,
+  unsure: PALETTE.textDim,
+};
+
 const drawStuckNotice = (): void => {
-  const placed = placeStuckPanel(shape);
+  const placed = placeStuck();
   const PANEL = placed.panel;
   const scale = panelStyle(shape).scale;
   ctx.fillStyle = "rgba(12, 9, 18, 0.3)";
@@ -1823,7 +1911,23 @@ const drawStuckNotice = (): void => {
   const line = "UNDO OR TRY A NEW DEAL";
   const lineScale = fittingScale(line, PANEL.w - 4, scale);
   drawText(ctx, line, centredTextX(line, lineScale), placed.lineY, PALETTE.textDim, lineScale);
-  stuckButtons().forEach(drawButton);
+  stuckButtons()
+    .filter((button) => button.id !== "stuckAnswer")
+    .forEach(drawButton);
+  const verdict = currentWinnableCheck()?.verdict;
+  if (verdict) {
+    const answer = winnableAnswer(verdict);
+    const answerScale = fittingScale(answer.text, PANEL.w - 4, scale);
+    const y = placed.ask.y + Math.round((placed.ask.h - textHeight(answerScale)) / 2);
+    drawText(
+      ctx,
+      answer.text,
+      centredTextX(answer.text, answerScale),
+      y,
+      ANSWER_COLORS[answer.tone],
+      answerScale,
+    );
+  }
 };
 
 // A dimmed board with a framed panel: a big title, centred lines, a button.
@@ -1981,6 +2085,7 @@ const tick = (now: number): void => {
   lastFrame = now;
 
   autoPlayStep(now);
+  winnableSlice(now);
 
   updateMotions(now, dt);
   updateParticles(dt);
@@ -2041,6 +2146,10 @@ if (import.meta.env.DEV) {
     hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
     stuck: () => session.stuck,
     stuckNotice: () => stuckNoticeShown(performance.now()),
+    winnable: () => {
+      const check = currentWinnableCheck();
+      return check ? (check.verdict ?? "thinking") : null;
+    },
     // Plays a core move as if the player had made it, so browser tests can
     // reach a given position quickly.
     play: (move: Move): boolean => {

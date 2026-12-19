@@ -25,6 +25,7 @@ import {
   textHeight,
 } from "../src/ui-layout";
 import type { TextSpot } from "../src/ui-layout";
+import { WIDEST_THINKING_LABEL, WINNABLE_ANSWERS, WINNABLE_LABEL } from "../src/winnable";
 
 const landscape = (w: number, h: number, readable: boolean): BoardShape => ({
   w,
@@ -161,11 +162,14 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
           expect(inside(rect, panel)).toBe(true);
         }
       }
-      const stuck = stuckPanel(shape);
+      const stuck = stuckPanel(shape, WIDEST_THINKING_LABEL);
       expect(inside(stuck.panel, board)).toBe(true);
       expect(inside(stuck.undo, stuck.panel)).toBe(true);
       expect(inside(stuck.newDeal, stuck.panel)).toBe(true);
+      expect(inside(stuck.ask, stuck.panel)).toBe(true);
       expect(overlaps(stuck.undo, stuck.newDeal)).toBe(false);
+      // Its own row, below UNDO and NEW.
+      expect(stuck.ask.y).toBeGreaterThan(stuck.undo.y + stuck.undo.h);
       const deal = dealPanel(shape, 9);
       expect(inside(deal.panel, board)).toBe(true);
       for (const rect of [deal.field, deal.start, deal.cancel]) {
@@ -183,10 +187,16 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       for (const line of widest) {
         expect(textWidth(line, style.scale)).toBeLessThanOrEqual(panel.w - 4);
       }
-      const stuck = stuckPanel(shape);
+      const stuck = stuckPanel(shape, WIDEST_THINKING_LABEL);
       expect(textWidth("UNDO OR TRY A NEW DEAL", style.scale)).toBeLessThanOrEqual(
         stuck.panel.w - 4,
       );
+      for (const label of [WINNABLE_LABEL, WIDEST_THINKING_LABEL]) {
+        expect(textWidth(label, style.scale)).toBeLessThanOrEqual(stuck.ask.w - 4);
+      }
+      for (const answer of WINNABLE_ANSWERS) {
+        expect(textWidth(answer.text, style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
+      }
     });
   },
 );
