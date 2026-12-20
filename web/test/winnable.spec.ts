@@ -1,7 +1,10 @@
 import type { DealSolver, SolveVerdict } from "@caheinz2/solitaire-core";
 import {
+  ANSWER_FADE_MS,
+  PANEL_GROW_MS,
   WIDEST_THINKING_LABEL,
   WINNABLE_ANSWERS,
+  answerReveal,
   runSlice,
   solveDeal,
   thinkingLabel,
@@ -26,10 +29,35 @@ const fakeSolver = (callsUntilDone: number, verdict: SolveVerdict) => {
 
 describe("winnableAnswer", () => {
   it("answers each verdict differently, owning up to not knowing", () => {
-    expect(winnableAnswer("winnable")).toEqual({ text: "YES - IT WAS WINNABLE", tone: "yes" });
-    expect(winnableAnswer("unwinnable")).toEqual({ text: "NO - NO WAY TO WIN", tone: "no" });
-    expect(winnableAnswer("unknown")).toEqual({ text: "COULDN'T TELL", tone: "unsure" });
-    expect(new Set(WINNABLE_ANSWERS.map((answer) => answer.text)).size).toBe(3);
+    expect(winnableAnswer("winnable")).toBe("YES");
+    expect(winnableAnswer("unwinnable")).toBe("NO");
+    expect(winnableAnswer("unknown")).toBe("UNSURE");
+    expect(new Set(WINNABLE_ANSWERS).size).toBe(3);
+  });
+});
+
+describe("answerReveal", () => {
+  it("opens the panel before the text starts to show", () => {
+    expect(answerReveal(0, false)).toEqual({ open: 0, alpha: 0 });
+    const growing = answerReveal(PANEL_GROW_MS / 2, false);
+    expect(growing.open).toBeGreaterThan(0);
+    expect(growing.open).toBeLessThan(1);
+    expect(growing.alpha).toBe(0);
+    expect(answerReveal(PANEL_GROW_MS, false)).toEqual({ open: 1, alpha: 0 });
+    expect(answerReveal(PANEL_GROW_MS + ANSWER_FADE_MS / 2, false).alpha).toBeCloseTo(0.5);
+  });
+
+  it("settles, and stays, fully shown", () => {
+    expect(answerReveal(PANEL_GROW_MS + ANSWER_FADE_MS, false)).toEqual({ open: 1, alpha: 1 });
+    expect(answerReveal(60000, false)).toEqual({ open: 1, alpha: 1 });
+  });
+
+  it("treats a frame time just before the answer as the start", () => {
+    expect(answerReveal(-5, false)).toEqual({ open: 0, alpha: 0 });
+  });
+
+  it("shows at once with reduced motion", () => {
+    expect(answerReveal(0, true)).toEqual({ open: 1, alpha: 1 });
   });
 });
 

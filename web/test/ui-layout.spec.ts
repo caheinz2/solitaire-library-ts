@@ -170,6 +170,19 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       expect(overlaps(stuck.undo, stuck.newDeal)).toBe(false);
       // Its own row, below UNDO and NEW.
       expect(stuck.ask.y).toBeGreaterThan(stuck.undo.y + stuck.undo.h);
+      // The answer gets a taller panel, with more room above it than the
+      // button had; nothing else moves.
+      const answered = stuckPanel(shape, WIDEST_THINKING_LABEL, 1);
+      expect(inside(answered.panel, board)).toBe(true);
+      expect(answered.panel.h).toBeGreaterThan(stuck.panel.h);
+      expect({ ...answered, panel: stuck.panel }).toEqual(stuck);
+      expect(answered.panel.y).toBe(stuck.panel.y);
+      const buttonsBottom = answered.undo.y + answered.undo.h;
+      const answerBottom = answered.answerY + textHeight(style.scale);
+      expect(answered.answerY - buttonsBottom).toBeGreaterThan(stuck.ask.y - buttonsBottom);
+      expect(answered.panel.y + answered.panel.h - answerBottom).toBeGreaterThanOrEqual(
+        answered.answerY - buttonsBottom - 2,
+      );
       const deal = dealPanel(shape, 9);
       expect(inside(deal.panel, board)).toBe(true);
       for (const rect of [deal.field, deal.start, deal.cancel]) {
@@ -195,7 +208,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
         expect(textWidth(label, style.scale)).toBeLessThanOrEqual(stuck.ask.w - 4);
       }
       for (const answer of WINNABLE_ANSWERS) {
-        expect(textWidth(answer.text, style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
+        expect(textWidth(answer, style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
       }
     });
   },

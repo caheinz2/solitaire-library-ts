@@ -16,24 +16,40 @@ export const thinkingLabel = (elapsedMs: number): string =>
   `THINKING${".".repeat(1 + (Math.floor(elapsedMs / DOT_MS) % 3))}`;
 export const WIDEST_THINKING_LABEL = thinkingLabel(2 * DOT_MS);
 
-export type WinnableAnswer = Readonly<{ text: string; tone: "yes" | "no" | "unsure" }>;
-
 // "unknown" is said plainly rather than guessed: the search ran out of
 // budget before it could find a win or rule one out.
-export const winnableAnswer = (verdict: SolveVerdict): WinnableAnswer => {
+export const winnableAnswer = (verdict: SolveVerdict): string => {
   switch (verdict) {
     case "winnable":
-      return { text: "YES - IT WAS WINNABLE", tone: "yes" };
+      return "YES";
     case "unwinnable":
-      return { text: "NO - NO WAY TO WIN", tone: "no" };
+      return "NO";
     case "unknown":
-      return { text: "COULDN'T TELL", tone: "unsure" };
+      return "UNSURE";
   }
 };
 
-export const WINNABLE_ANSWERS: ReadonlyArray<WinnableAnswer> = (
+export const WINNABLE_ANSWERS: ReadonlyArray<string> = (
   ["winnable", "unwinnable", "unknown"] as const
 ).map(winnableAnswer);
+
+// The answer's entrance (issue #68): the panel opens up to make room, then
+// the text fades in, so it never shows outside the panel.
+export const PANEL_GROW_MS = 160;
+export const ANSWER_FADE_MS = 260;
+
+/** How far the panel has opened, and how solid the answer is, each 0 to 1. */
+export type AnswerReveal = Readonly<{ open: number; alpha: number }>;
+
+export const answerReveal = (elapsedMs: number, reducedMotion: boolean): AnswerReveal => {
+  if (reducedMotion) return { open: 1, alpha: 1 };
+  const part = (ms: number): number => Math.min(1, Math.max(0, ms));
+  const grown = part(elapsedMs / PANEL_GROW_MS);
+  return {
+    open: 1 - (1 - grown) ** 2,
+    alpha: part((elapsedMs - PANEL_GROW_MS) / ANSWER_FADE_MS),
+  };
+};
 
 // A search of deal `seed` from its first position.
 export const solveDeal = (seed: number): DealSolver => dealGame(seed).createSolver();
