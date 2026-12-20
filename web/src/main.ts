@@ -38,14 +38,12 @@ import {
   fittingScale,
   hudPlan,
   mainPanel,
-  noteLineYs,
   panelButton,
   panelButtonRow,
   panelStyle,
   pictureIconScale,
   START_OVER_LABEL,
   STUCK_LINE,
-  USAGE_NOTE,
   stuckPanel as placeStuckPanel,
   textHeight,
   textScale,
@@ -1094,7 +1092,7 @@ const statsLines = (): string[] => {
 
 const winPanel = (): Rect => mainPanel(shape, winLines().length);
 // The same size while it asks about RESET, so its buttons stay put.
-const statsPanel = (): Rect => mainPanel(shape, statsLines().length, USAGE_NOTE.length);
+const statsPanel = (): Rect => mainPanel(shape, statsLines().length);
 
 const againButton = (): Button => ({
   id: "again",
@@ -2054,18 +2052,8 @@ const drawWinPanel = (now: number): void => {
 };
 
 const drawStatsPanel = (): void => {
-  const panel = statsPanel();
-  if (resetConfirming) {
-    drawPanel("RESET?", 0, resetLines(), statsButtons(), panel);
-    return;
-  }
-  const lines = statsLines();
-  drawPanel("STATS", 0, lines, statsButtons(), panel);
-  const ys = noteLineYs(shape, panel, lines.length, USAGE_NOTE.length);
-  const { scale } = panelStyle(shape);
-  for (const [index, line] of USAGE_NOTE.entries()) {
-    drawText(ctx, line, centredTextX(line, scale), ys[index] ?? 0, PALETTE.textDim, scale);
-  }
+  const lines = resetConfirming ? resetLines() : statsLines();
+  drawPanel(resetConfirming ? "RESET?" : "STATS", 0, lines, statsButtons(), statsPanel());
 };
 
 const drawDealDialog = (now: number): void => {
