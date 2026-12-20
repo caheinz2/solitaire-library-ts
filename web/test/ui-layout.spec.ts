@@ -178,8 +178,12 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       expect({ ...answered, panel: stuck.panel }).toEqual(stuck);
       expect(answered.panel.y).toBe(stuck.panel.y);
       const buttonsBottom = answered.undo.y + answered.undo.h;
+      for (const button of barButtons(shape)) {
+        expect(overlaps(answered.panel, button.hit)).toBe(false);
+      }
       const answerBottom = answered.answerY + textHeight(style.scale);
       expect(answered.answerY - buttonsBottom).toBeGreaterThan(stuck.ask.y - buttonsBottom);
+      // About as much room below it as above.
       expect(answered.panel.y + answered.panel.h - answerBottom).toBeGreaterThanOrEqual(
         answered.answerY - buttonsBottom - 2,
       );

@@ -1077,7 +1077,7 @@ const askWinnable = (): void => {
 };
 
 // Searches for this frame's share of time, if a search is running and the
-// notice is up. Closing the notice pauses it, so a player who carries on
+// notice is up, and notes when an answer is first on show. Closing the notice pauses it, so a player who carries on
 // playing doesn't get heavy frames; it picks up where it was when the notice
 // comes back.
 const winnableSlice = (now: number): void => {
@@ -1102,11 +1102,13 @@ const stuckButtons = (): Button[] => {
   const check = currentWinnableCheck();
   // Once asked, the button stays a dead spot (drawn while thinking, then
   // hidden once the answer is in), so a quick second tap can't close the
-  // notice on the answer it asked for.
+  // notice on the answer it asked for. It then reaches down over the answer,
+  // which sits lower than the button did.
+  const answerBottom = placed.answerY + textHeight(panelStyle(shape).scale);
   const ask: Button = {
     id: check?.verdict ? "stuckAnswer" : "stuckWinnable",
     label: check ? thinkingLabel(performance.now() - check.askedAt) : WINNABLE_LABEL,
-    rect: placed.ask,
+    rect: check?.verdict ? { ...placed.ask, h: answerBottom - placed.ask.y } : placed.ask,
     enabled: !check,
   };
   return [
