@@ -1,4 +1,5 @@
 import type { CoreMove } from "../recording-game";
+import type { MoveScore } from "../scoring";
 import type { Stats } from "../stats";
 import type { UndoGroup } from "../undo-groups";
 
@@ -7,6 +8,9 @@ export type SavedGame = Readonly<{
   version: 1;
   seed: number;
   log: ReadonlyArray<CoreMove>;
+  // The score before the log's first move: zero unless START OVER carried one
+  // over. Saves from before issue #67 don't have it.
+  startScore?: MoveScore;
   moves: number;
   // Play time so far; null until the first player move starts the clock.
   elapsedMs: number | null;
@@ -16,6 +20,9 @@ export type SavedGame = Readonly<{
   autoPlaying: boolean;
   undoGroups: ReadonlyArray<UndoGroup>;
   heldBack: ReadonlyArray<string>;
+  // The game's id in the usage log, from its logged start until its logged
+  // outcome (see Session.usageId). Saves from before issue #69 don't have it.
+  usageId?: string | null;
 }>;
 
 // Where games and stats are kept. The app only talks to this interface, so

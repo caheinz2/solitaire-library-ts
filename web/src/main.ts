@@ -29,9 +29,9 @@ import { randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
 import {
   BAR_BUTTON_LABELS,
-  PICTURE_ICON_H,
-  PICTURE_ICON_W,
+  barButtonContent,
   barButtons,
+  centredIn,
   dealLabelRect as placeDealLabel,
   dealPanel as placeDealPanel,
   dealUnderlineDy,
@@ -41,8 +41,12 @@ import {
   panelButton,
   panelButtonRow,
   panelStyle,
+  pictureIconScale,
+  START_OVER_LABEL,
+  STUCK_LINE,
   stuckPanel as placeStuckPanel,
   textHeight,
+  textScale,
 } from "./ui-layout";
 import type { BarButtonId, TextSpot } from "./ui-layout";
 import { UndoGroups } from "./undo-groups";
@@ -58,15 +62,17 @@ import {
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
+import { newGameId, resultOnLeaving, sendUsage } from "./usage";
+import type { GameResult } from "./usage";
 import {
-  WIDEST_THINKING_LABEL,
   WINNABLE_LABEL,
+  answerLine,
+  answerReveal,
   runSlice,
   solveDeal,
   thinkingLabel,
   winnableAnswer,
 } from "./winnable";
-import type { WinnableAnswer } from "./winnable";
 import { PRESOLVED_FILE, createPresolvedLoader } from "./presolved";
 import { displayScore, finalScore } from "./scoring";
 import {
@@ -325,6 +331,9 @@ type Session = {
   heldBack: Set<string>;
   // No move can make progress any more (see Game.isStuck).
   stuck: boolean;
+  // Set while the usage log has this game's start but not its outcome, so
+  // each is logged once however often the game is resumed, undone or won.
+  usageId: string | null;
 };
 
 // The hint cycle: the useful moves when HINT was first pressed, and which
@@ -355,6 +364,8 @@ type WinnableCheck = {
   // verdict, to free the search's memory.
   solver: DealSolver | null;
   verdict: SolveVerdict | null;
+  // When the answer first showed, for its entrance.
+  answeredAt: number | null;
 };
 let winnableCheck: WinnableCheck | null = null;
 const loadPresolved = createPresolvedLoader(PRESOLVED_FILE);
@@ -375,6 +386,9 @@ const resumed = wantsResume && savedGame ? restoreSession(savedGame) : null;
 // A save that can't be restored is dropped, so it can't break every reload.
 if (wantsResume && !resumed) void store.clearGame();
 const resumeAutoPlay = resumed !== null && savedGame?.autoPlaying === true;
+// A link to another deal leaves the saved game for good: its outcome is logged
+// once everything here is set up.
+const leftSession = savedGame && !wantsResume ? restoreSession(savedGame) : null;
 let session: Session = resumed ?? createSession(linkedSeed ?? randomSeed());
 let board: BoardView = readBoard();
 let layout: Layout = computeLayout(board, shape);
@@ -393,11 +407,12 @@ function createSession(seed: number): Session {
     undoGroups: new UndoGroups(),
     heldBack: new Set(),
     stuck: game.isStuck,
+    usageId: null,
   };
 }
 
 function restoreSession(saved: SavedGame): Session | null {
-  const game = RecordingGame.replay(saved.seed, saved.log);
+  const game = RecordingGame.replay(saved.seed, saved.log, saved.startScore);
   if (!game) return null;
   history.replaceState(null, "", `#${saved.seed}`);
   return {
@@ -412,6 +427,7 @@ function restoreSession(saved: SavedGame): Session | null {
     undoGroups: new UndoGroups(saved.undoGroups),
     heldBack: new Set(saved.heldBack),
     stuck: game.isStuck,
+    usageId: saved.usageId ?? null,
   };
 }
 
@@ -420,6 +436,7 @@ const saveGame = (): void => {
     version: 1,
     seed: session.seed,
     log: [...session.game.log],
+    startScore: session.game.startScore,
     moves: session.moves,
     elapsedMs: session.startedAt === null ? null : performance.now() - session.startedAt,
     finishedSeconds: session.finishedSeconds,
@@ -427,8 +444,32 @@ const saveGame = (): void => {
     autoPlaying: session.autoPlaying,
     undoGroups: session.undoGroups.toJSON(),
     heldBack: [...session.heldBack],
+    usageId: session.usageId,
   });
 };
+
+// The usage log's two events per game (see usage.ts). A game starts at its
+// first move, like PLAYED in the stats, and is over when it is won or left
+// for another deal. Closing the page ends nothing: the save resumes it.
+const logGameStart = (): void => {
+  session.usageId = newGameId();
+  sendUsage({ event: "start", game: session.usageId, seed: session.seed });
+};
+
+const logGameOutcome = (game: Session, result: GameResult): void => {
+  if (game.usageId === null) return;
+  sendUsage({
+    event: "outcome",
+    game: game.usageId,
+    seed: game.seed,
+    result,
+    moves: game.moves,
+    seconds: elapsedSeconds(game),
+  });
+  game.usageId = null;
+};
+
+const logGameLeft = (game: Session): void => logGameOutcome(game, resultOnLeaving(game.stuck));
 
 const updateStats = (next: Stats): void => {
   stats = next;
@@ -468,13 +509,11 @@ const currentScore = (): number => {
     : finalScore(points, session.finishedSeconds);
 };
 
-const elapsedSeconds = (): number => {
-  if (session.finishedSeconds !== null) {
-    return session.finishedSeconds;
+const elapsedSeconds = (game = session): number => {
+  if (game.finishedSeconds !== null) {
+    return game.finishedSeconds;
   }
-  return session.startedAt === null
-    ? 0
-    : Math.floor((performance.now() - session.startedAt) / 1000);
+  return game.startedAt === null ? 0 : Math.floor((performance.now() - game.startedAt) / 1000);
 };
 
 // Called after every successful game action. delta is the change in the
@@ -483,6 +522,7 @@ const afterMove = (delta: number): void => {
   if (session.startedAt === null && delta > 0) {
     session.startedAt = performance.now();
     updateStats(recordGameStarted(stats));
+    logGameStart();
   }
   session.moves = Math.max(0, session.moves + delta);
   wasteSteps = [];
@@ -505,6 +545,7 @@ const afterMove = (delta: number): void => {
       session.winRecorded = true;
       const seconds = session.finishedSeconds;
       updateStats(recordWin(stats, seconds, finalScore(session.game.score.points, seconds)));
+      logGameOutcome(session, "won");
     }
     startConfetti();
   }
@@ -612,29 +653,64 @@ const undo = (): void => {
   }
 };
 
-const newGame = (seed = randomSeed()): void => {
-  // A new deploy took over while this game was open: start the new deal on
-  // the new build. The deal number in the URL differs from the saved game,
-  // so the reloaded page deals it rather than resuming the old one.
-  if (isUpdateReady()) {
-    history.replaceState(null, "", `#${seed}`);
-    location.reload();
-    return;
-  }
-  closeDealDialog();
+// Puts `next`, whose cards are as first dealt, on the table.
+const layOutDeal = (next: Session): void => {
   cancelDrag();
   wasteSteps = [];
-  session = createSession(seed);
+  session = next;
   board = readBoard();
   layout = computeLayout(board, shape);
   hint = null;
   stuckDismissed = false;
   stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
-  winnableCheck = null;
   confetti.length = 0;
   dealAnimation();
   startDealAutoPlay();
   saveGame();
+};
+
+// Deals game `seed`, a random one unless given. Stats need nothing here: the
+// game being left was counted as played at its first move, and the new one
+// will be at its own, even if it is the same deal.
+const newGame = (seed = randomSeed()): void => {
+  logGameLeft(session);
+  // A new deploy took over while this game was open: start the new deal on
+  // the new build. The deal number in the URL differs from the saved game,
+  // so the reloaded page deals it rather than resuming the old one.
+  if (isUpdateReady()) {
+    if (seed === session.seed) {
+      // The same deal again: the numbers match, so the reloaded page
+      // resumes the save. Make that the fresh game (this reload's pagehide
+      // saves the session again, so the session itself has to change).
+      session = createSession(seed);
+      board = readBoard();
+      relayout();
+      startDealAutoPlay();
+      saveGame();
+    }
+    history.replaceState(null, "", `#${seed}`);
+    location.reload();
+    return;
+  }
+  closeDealDialog();
+  // Its answer is about the deal, so dealing the same one again keeps it.
+  if (winnableCheck?.seed !== seed) winnableCheck = null;
+  layOutDeal(createSession(seed));
+};
+
+// The same cards again from the beginning, in the same game (issue #67): the
+// clock, score, move count and stats carry on. With nothing new starting, it
+// doesn't reload for a waiting update either; that's left to NEW.
+const startOver = (): void => {
+  const game = RecordingGame.deal(session.seed, session.game.score);
+  layOutDeal({
+    ...session,
+    game,
+    autoPlaying: false,
+    undoGroups: new UndoGroups(),
+    heldBack: new Set(),
+    stuck: game.isStuck,
+  });
 };
 
 // Each press of HINT shows the next useful move. With none left, it brings
@@ -936,6 +1012,7 @@ type Button = {
     | "start"
     | "cancel"
     | "stuckUndo"
+    | "stuckStartOver"
     | "stuckNew"
     | "stuckWinnable"
     | "stuckAnswer";
@@ -997,12 +1074,12 @@ const winLines = (): string[] => {
       ];
 };
 
+const resetLines = (): string[] =>
+  shape.readable
+    ? ["CLEAR ALL STATS?", "THIS CAN'T", "BE UNDONE"]
+    : ["CLEAR ALL STATS?", "THIS CAN'T BE UNDONE"];
+
 const statsLines = (): string[] => {
-  if (resetConfirming) {
-    return shape.readable
-      ? ["CLEAR ALL STATS?", "THIS CAN'T", "BE UNDONE"]
-      : ["CLEAR ALL STATS?", "THIS CAN'T BE UNDONE"];
-  }
   const rate = winRate(stats);
   const rateText = rate === null ? "--" : `${rate}%`;
   return shape.readable
@@ -1020,6 +1097,7 @@ const statsLines = (): string[] => {
 };
 
 const winPanel = (): Rect => mainPanel(shape, winLines().length);
+// The same size while it asks about RESET, so its buttons stay put.
 const statsPanel = (): Rect => mainPanel(shape, statsLines().length);
 
 const againButton = (): Button => ({
@@ -1056,14 +1134,6 @@ const statsButtons = (): Button[] =>
         ["close", "CLOSE"],
       ]);
 
-const placeStuck = () =>
-  placeStuckPanel(
-    shape,
-    textWidth(WIDEST_THINKING_LABEL) > textWidth(WINNABLE_LABEL)
-      ? WIDEST_THINKING_LABEL
-      : WINNABLE_LABEL,
-  );
-
 // The WINNABLE? question for this deal, if the player has asked.
 const currentWinnableCheck = (): WinnableCheck | null =>
   winnableCheck?.seed === session.seed ? winnableCheck : null;
@@ -1071,7 +1141,13 @@ const currentWinnableCheck = (): WinnableCheck | null =>
 const askWinnable = (): void => {
   if (currentWinnableCheck()) return;
   const { seed } = session;
-  const check: WinnableCheck = { seed, askedAt: performance.now(), solver: null, verdict: null };
+  const check: WinnableCheck = {
+    seed,
+    askedAt: performance.now(),
+    solver: null,
+    verdict: null,
+    answeredAt: null,
+  };
   winnableCheck = check;
   void loadPresolved().then((deals) => {
     // The player may have moved on to another deal.
@@ -1084,32 +1160,41 @@ const askWinnable = (): void => {
 };
 
 // Searches for this frame's share of time, if a search is running and the
-// notice is up. Closing the notice pauses it, so a player who carries on
-// playing doesn't get heavy frames; it picks up where it was when the notice
-// comes back.
+// notice is up, and notes when an answer is first on show. Closing the notice
+// pauses it, so a player who carries on playing doesn't get heavy frames; it
+// picks up where it was when the notice comes back.
 const winnableSlice = (now: number): void => {
   const check = currentWinnableCheck();
-  if (!check?.solver || !stuckNoticeShown(now)) return;
-  try {
-    check.verdict = runSlice(check.solver, WINNABLE_SLICE_MS, () => performance.now());
-  } catch (error) {
-    // A solver bug must not stop the frame loop: own up to not knowing.
-    console.error("winnable search failed", error);
-    check.verdict = "unknown";
+  if (!check || !stuckNoticeShown(now)) return;
+  if (check.solver) {
+    try {
+      check.verdict = runSlice(check.solver, WINNABLE_SLICE_MS, () => performance.now());
+    } catch (error) {
+      // A solver bug must not stop the frame loop: own up to not knowing.
+      console.error("winnable search failed", error);
+      check.verdict = "unknown";
+    }
+    if (check.verdict !== null) check.solver = null;
   }
-  if (check.verdict !== null) check.solver = null;
+  // Timed from when the player can see it, whichever way the answer came.
+  if (check.verdict !== null) check.answeredAt ??= now;
 };
 
 const stuckButtons = (): Button[] => {
-  const placed = placeStuck();
+  const placed = placeStuckPanel(shape);
   const check = currentWinnableCheck();
   // Once asked, the button stays a dead spot (drawn while thinking, then
-  // hidden under the answer), so a quick second tap can't close the notice
-  // on the answer it asked for.
+  // hidden once the answer is in), so a quick second tap can't close the
+  // notice on the answer it asked for. It then covers the answer too, which
+  // sits lower than the button did.
+  const answeredRect: Rect = {
+    ...placed.ask,
+    h: placed.answerY + textHeight(panelStyle(shape).scale) - placed.ask.y,
+  };
   const ask: Button = {
     id: check?.verdict ? "stuckAnswer" : "stuckWinnable",
     label: check ? thinkingLabel(performance.now() - check.askedAt) : WINNABLE_LABEL,
-    rect: placed.ask,
+    rect: check?.verdict ? answeredRect : placed.ask,
     enabled: !check,
   };
   return [
@@ -1120,6 +1205,7 @@ const stuckButtons = (): Button[] => {
       enabled: session.undoGroups.canUndo,
     },
     { id: "stuckNew", label: "NEW", rect: placed.newDeal, enabled: true },
+    { id: "stuckStartOver", label: START_OVER_LABEL, rect: placed.startOver, enabled: true },
     ask,
   ];
 };
@@ -1140,6 +1226,7 @@ const pressButton = (button: Button): void => {
   if (button.id === "undo" || button.id === "stuckUndo") undo();
   if (button.id === "stuckWinnable") askWinnable();
   if (button.id === "new" || button.id === "again" || button.id === "stuckNew") newGame();
+  if (button.id === "stuckStartOver") startOver();
   if (button.id === "stats") openStats();
   if (button.id === "close") closeStats();
   if (button.id === "info") {
@@ -1579,6 +1666,8 @@ window.addEventListener("keydown", (event) => {
     stuckDismissed = true;
   } else if (key === "w" && stuckNoticeShown(performance.now())) {
     askWinnable();
+  } else if (key === "r" && stuckNoticeShown(performance.now())) {
+    startOver();
   } else if (key === "b") {
     // Holding the key would rebuild a full background every repeat.
     if (!event.repeat) cycleScene();
@@ -1860,30 +1949,21 @@ const drawPictureIcon = (left: number, top: number, scale: number): void => {
 
 const drawButton = (button: Button): void => {
   const { rect } = button;
-  const scale = shape.readable ? 2 : 1;
+  const scale = textScale(shape);
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(rect.x, rect.y + 1, rect.w, rect.h);
   ctx.fillStyle = button.enabled ? PALETTE.back : PALETTE.slotDim;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
   ctx.fillStyle = button.enabled ? PALETTE.backLight : PALETTE.slot;
   ctx.fillRect(rect.x, rect.y, rect.w, 1);
-  const color = button.enabled ? PALETTE.text : PALETTE.textDim;
   if (button.id === "background") {
-    drawPictureIcon(
-      rect.x + Math.round((rect.w - PICTURE_ICON_W * scale) / 2),
-      rect.y + Math.round((rect.h - PICTURE_ICON_H * scale) / 2),
-      scale,
-    );
+    const icon = centredIn(rect, barButtonContent(shape, "background"));
+    drawPictureIcon(icon.x, icon.y, pictureIconScale(shape));
     return;
   }
-  drawText(
-    ctx,
-    button.label,
-    rect.x + Math.round((rect.w - textWidth(button.label, scale)) / 2),
-    rect.y + Math.round((rect.h - (scale === 1 ? 5 : 9)) / 2),
-    color,
-    scale,
-  );
+  const label = centredIn(rect, { w: textWidth(button.label, scale), h: textHeight(scale) });
+  const color = button.enabled ? PALETTE.text : PALETTE.textDisabled;
+  drawText(ctx, button.label, label.x, label.y, color, scale);
 };
 
 const drawBottomBar = (): void => {
@@ -1898,14 +1978,15 @@ const drawBottomBar = (): void => {
 const centredTextX = (text: string, scale: number): number =>
   Math.round((shape.w - textWidth(text, scale)) / 2);
 
-const ANSWER_COLORS: Readonly<Record<WinnableAnswer["tone"], string>> = {
-  yes: PALETTE.gold,
-  no: PALETTE.text,
-  unsure: PALETTE.textDim,
-};
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-const drawStuckNotice = (): void => {
-  const placed = placeStuck();
+const drawStuckNotice = (now: number): void => {
+  const check = currentWinnableCheck();
+  const reveal =
+    check && check.answeredAt !== null
+      ? answerReveal(now - check.answeredAt, reducedMotion.matches)
+      : null;
+  const placed = placeStuckPanel(shape, reveal?.open);
   const PANEL = placed.panel;
   const scale = panelStyle(shape).scale;
   ctx.fillStyle = "rgba(12, 9, 18, 0.3)";
@@ -1919,25 +2000,27 @@ const drawStuckNotice = (): void => {
 
   const title = "NO MOVES LEFT";
   drawText(ctx, title, centredTextX(title, scale), placed.titleY, PALETTE.gold, scale);
-  const line = "UNDO OR TRY A NEW DEAL";
-  const lineScale = fittingScale(line, PANEL.w - 4, scale);
-  drawText(ctx, line, centredTextX(line, lineScale), placed.lineY, PALETTE.textDim, lineScale);
+  const lineScale = fittingScale(STUCK_LINE, PANEL.w - 4, scale);
+  drawText(
+    ctx,
+    STUCK_LINE,
+    centredTextX(STUCK_LINE, lineScale),
+    placed.lineY,
+    PALETTE.textDim,
+    lineScale,
+  );
   stuckButtons()
     .filter((button) => button.id !== "stuckAnswer")
     .forEach(drawButton);
-  const verdict = currentWinnableCheck()?.verdict;
-  if (verdict) {
-    const answer = winnableAnswer(verdict);
-    const answerScale = fittingScale(answer.text, PANEL.w - 4, scale);
-    const y = placed.ask.y + Math.round((placed.ask.h - textHeight(answerScale)) / 2);
-    drawText(
-      ctx,
-      answer.text,
-      centredTextX(answer.text, answerScale),
-      y,
-      ANSWER_COLORS[answer.tone],
-      answerScale,
-    );
+  if (check?.verdict && reveal) {
+    const answer = winnableAnswer(check.verdict);
+    ctx.globalAlpha = reveal.alpha;
+    const line = answerLine(answer);
+    const x = centredTextX(line, scale);
+    const answerX = x + textWidth(line, scale) - textWidth(answer, scale);
+    drawText(ctx, WINNABLE_LABEL, x, placed.answerY, PALETTE.textDim, scale);
+    drawText(ctx, answer, answerX, placed.answerY, PALETTE.text, scale);
+    ctx.globalAlpha = 1;
   }
 };
 
@@ -1985,7 +2068,8 @@ const drawWinPanel = (now: number): void => {
 };
 
 const drawStatsPanel = (): void => {
-  drawPanel(resetConfirming ? "RESET?" : "STATS", 0, statsLines(), statsButtons(), statsPanel());
+  const lines = resetConfirming ? resetLines() : statsLines();
+  drawPanel(resetConfirming ? "RESET?" : "STATS", 0, lines, statsButtons(), statsPanel());
 };
 
 const drawDealDialog = (now: number): void => {
@@ -2081,7 +2165,7 @@ const render = (now: number): void => {
   } else if (session.finishedSeconds !== null) {
     drawWinPanel(now);
   } else if (stuckNoticeShown(now)) {
-    drawStuckNotice();
+    drawStuckNotice(now);
   }
   drawToasts(now);
 };
@@ -2135,6 +2219,7 @@ if (resumed) {
   // Cards appear in place; finish any auto-play the refresh interrupted.
   if (resumeAutoPlay && session.finishedSeconds === null) startAutoPlay(AUTO_START_MS);
 } else {
+  if (leftSession) logGameLeft(leftSession);
   dealAnimation();
   startDealAutoPlay();
   saveGame();

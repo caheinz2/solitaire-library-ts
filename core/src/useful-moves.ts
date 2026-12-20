@@ -1,252 +1,212 @@
-// Rule queries: which moves are legal, which of them make progress, and
-// whether any progress is left at all. Everything here reads the state and
-// never changes it (the deck cycle is simulated on a copy).
+// Which moves make progress, and whether any progress is left at all.
+//
+// Progress is turning a face-down card over or playing a card from the stock
+// or waste; every other move is a shuffle (see arrangement.ts). A search
+// through the arrangements that shuffling can reach answers exactly whether
+// any progress is left. It stops at progress and never looks at what a
+// face-down card is, so unlike the solver's, its answers give nothing away.
 
-import { FOUNDATION_INDICES, TABLEAU_INDICES } from "./game-constants.js";
-import { drawCards } from "./moves/draw-cards.js";
-import { moveFoundationCardToTableau } from "./moves/move-foundation-to-tableau.js";
+import { arrangementOf, Options, surroundingsOf, twinOf } from "./arrangement.js";
+import type { Arrangement, Step } from "./arrangement.js";
+import { cardId } from "./solver.js";
 import type { Card } from "./types/cards.js";
 import type { Move } from "./types/moves.js";
-import type { GameState, TableauPile } from "./types/state.js";
-import { isKing, isNextHighestRank, isOppositeColor } from "./utils/card-ops.js";
-import { areFoundationsComplete, canMoveCardToFoundation } from "./utils/foundation-ops.js";
-import { copyStack, peekTopCard } from "./utils/stack-ops.js";
-import { canMoveCardToTableau, canMoveTableauRunToTableau } from "./utils/tableau-ops.js";
-import { copyState, isStockAndWasteEmpty } from "./utils/state-ops.js";
+import type { FoundationIndex, GameState, TableauIndex } from "./types/state.js";
+import { areFoundationsComplete } from "./utils/foundation-ops.js";
+import { peekTopCard } from "./utils/stack-ops.js";
+import { isStockAndWasteEmpty } from "./utils/state-ops.js";
 
-// How many cards at the top of a tableau pile are face up.
-const faceUpRunLength = (pile: TableauPile): number => {
-  let count = 0;
-  while (pile[pile.length - 1 - count]?.faceUp) count += 1;
-  return count;
+// With every card face up and the stock and waste empty there is nothing left
+// to uncover, and the cards can always go up one after another.
+const isCertainWin = (state: GameState): boolean =>
+  isStockAndWasteEmpty(state) && state.tableau.every((pile) => pile.every((card) => card.faceUp));
+
+const optionsIn = (state: GameState): ((arrangement: Arrangement) => Options) => {
+  const around = surroundingsOf(state);
+  return (arrangement) => new Options(arrangement, around, state.tableau.length);
 };
 
-const sameCard = (left: Card, right: Card): boolean =>
-  left.suit === right.suit && left.rank === right.rank;
-
-// True when `card` could be placed on `target` in the tableau.
-const buildsOn = (card: Card, target: Card): boolean =>
-  isOppositeColor(card, target) && isNextHighestRank(card, target);
-
-const canGoToFoundation = (state: GameState, card: Card): boolean =>
-  state.foundations.some((foundation) => canMoveCardToFoundation(card, foundation));
-
-// Every legal move, in no particular order of preference.
-export const legalMoves = (state: GameState): Move[] => {
-  const moves: Move[] = [];
-
-  if (!isStockAndWasteEmpty(state)) {
-    moves.push({ kind: "draw" });
-  }
-
-  const wasteTop = peekTopCard(state.waste);
-  if (wasteTop) {
-    for (const tableauIndex of TABLEAU_INDICES) {
-      if (canMoveCardToTableau(wasteTop, state.tableau[tableauIndex])) {
-        moves.push({ kind: "wasteToTableau", tableauIndex });
-      }
-    }
-    for (const foundationIndex of FOUNDATION_INDICES) {
-      if (canMoveCardToFoundation(wasteTop, state.foundations[foundationIndex])) {
-        moves.push({ kind: "wasteToFoundation", foundationIndex });
-      }
+// Whether any chain of shuffles, however long, leads to progress.
+const canProgress = (start: Options, optionsOf: (arrangement: Arrangement) => Options): boolean => {
+  // Most positions offer progress at once.
+  if (start.progress().length > 0) return true;
+  const seen = new Set([start.swapKey()]);
+  // Breadth first: progress is hardly ever more than a few shuffles away. The
+  // list grows while the loop runs through it.
+  const reached = [start];
+  for (const options of reached) {
+    for (const step of options.shuffles()) {
+      const next = optionsOf(options.after(step));
+      const key = next.swapKey();
+      if (seen.has(key)) continue;
+      if (next.progress().length > 0) return true;
+      seen.add(key);
+      reached.push(next);
     }
   }
-
-  for (const from of TABLEAU_INDICES) {
-    const pile = state.tableau[from];
-    const runLength = faceUpRunLength(pile);
-    for (let count = 1; count <= runLength; count += 1) {
-      for (const to of TABLEAU_INDICES) {
-        if (to !== from && canMoveTableauRunToTableau(pile, state.tableau[to], count)) {
-          moves.push({ kind: "tableauToTableau", from, to, count });
-        }
-      }
-    }
-    const top = peekTopCard(pile);
-    if (top?.faceUp) {
-      for (const foundationIndex of FOUNDATION_INDICES) {
-        if (canMoveCardToFoundation(top, state.foundations[foundationIndex])) {
-          moves.push({ kind: "tableauToFoundation", tableauIndex: from, foundationIndex });
-        }
-      }
-    }
-  }
-
-  for (const foundationIndex of FOUNDATION_INDICES) {
-    const top = peekTopCard(state.foundations[foundationIndex].cards);
-    if (!top) continue;
-    for (const tableauIndex of TABLEAU_INDICES) {
-      if (canMoveCardToTableau(top, state.tableau[tableauIndex])) {
-        moves.push({ kind: "foundationToTableau", foundationIndex, tableauIndex });
-      }
-    }
-  }
-
-  return moves;
+  return false;
 };
 
-// The cards that can come to the top of the waste by drawing alone, starting
-// with the current top card. Draw-3 deals the deck in a fixed cycle, so this
-// walks one full cycle on a copy of the stock and waste.
-export const reachableWasteCards = (state: GameState): Card[] => {
-  const cards: Card[] = [];
-  const addTop = (waste: TableauPile): void => {
-    const top = peekTopCard(waste);
-    if (top && !cards.some((card) => sameCard(card, top))) cards.push(top);
-  };
-  addTop(state.waste);
-
-  const cycle: GameState = {
-    ...state,
-    stock: copyStack(state.stock),
-    waste: copyStack(state.waste),
-  };
-  // The stock size alone pins down where we are in the cycle (drawing keeps
-  // the card order, and a recycle puts it back), so stop at a repeat.
-  const seenStockSizes = new Set([state.stock.length]);
-  while (!isStockAndWasteEmpty(cycle)) {
-    drawCards(cycle);
-    if (seenStockSizes.has(cycle.stock.length)) break;
-    seenStockSizes.add(cycle.stock.length);
-    addTop(cycle.waste);
-  }
-  return cards;
+// Stuck: no chain of moves, however long, turns a card over, plays a card
+// from the stock or waste, or wins.
+export const isStuck = (state: GameState): boolean => {
+  if (isCertainWin(state)) return false;
+  const optionsOf = optionsIn(state);
+  return !canProgress(optionsOf(arrangementOf(state)), optionsOf);
 };
 
-const TIER = { foundation: 0, reveal: 1, build: 2, draw: 3 } as const;
-type Tier = (typeof TIER)[keyof typeof TIER];
-
-// Legal moves that make progress, best first: moves to a foundation, then
-// tableau moves that turn a card over, then building moves, then drawing.
-// Moves that only shuffle cards around are left out, and an empty list means
-// the game is stuck.
+// The steps possible at `start` that begin a shortest way to the nearest
+// progress; if some can be made at once, those that make it. Empty when there
+// is none to be had.
 //
-// The list is a judgement on this position alone, with no memory of earlier
-// moves: a card just pulled down from a foundation is listed going straight
-// back up. Callers that act on the first move repeatedly should remember what
-// they pulled down (the web app does).
-export const usefulMoves = (state: GameState): Move[] => rankUsefulMoves(state, true);
-
-const rankUsefulMoves = (state: GameState, allowPulls: boolean): Move[] => {
-  if (areFoundationsComplete(state.foundations)) return [];
-
-  const reachable = reachableWasteCards(state);
-  const wasteTop = peekTopCard(state.waste);
-
-  // An emptied column is only worth having if a king can move into it.
-  const kingWaiting =
-    reachable.some(isKing) ||
-    state.tableau.some((pile) =>
-      pile.some((card, index) => index > 0 && card.faceUp && isKing(card)),
-    );
-
-  // A card pulled down from a foundation is only worth it if something can
-  // then be built on it: a waste card the deck cycle brings up, or a move
-  // onto it that is useful in its own right once it is there. One pull deep
-  // only: lines that need two pulls in a row aren't found.
-  const pullHelps = (move: Move & { kind: "foundationToTableau" }): boolean => {
-    const card = peekTopCard(state.foundations[move.foundationIndex].cards);
-    if (!card) return false;
-    if (reachable.some((waiting) => buildsOn(waiting, card))) return true;
-    const pulled = moveFoundationCardToTableau(
-      copyState(state),
-      move.foundationIndex,
-      move.tableauIndex,
-    );
-    return rankUsefulMoves(pulled, false).some(
-      (next) =>
-        (next.kind === "wasteToTableau" && next.tableauIndex === move.tableauIndex) ||
-        (next.kind === "tableauToTableau" && next.to === move.tableauIndex),
-    );
+// Steps that need a swap first are left out if any other will do, so each step
+// brings the nearest progress closer: either it is fewer steps away, or it no
+// longer takes a swap to get going. That is what keeps anyone who follows them
+// from going round in circles. Ways to progress further off are left out for
+// the same reason: the way to one can be the way back from another.
+const stepsTowardProgress = (
+  start: Options,
+  optionsOf: (arrangement: Arrangement) => Options,
+): Step[] => {
+  const withoutNeedlessSwaps = (steps: ReadonlyArray<Step>): Step[] => {
+    const direct = steps.filter((step) => !step.swap);
+    return direct.length > 0 ? direct : [...steps];
   };
+  const atOnce = start.progress();
+  if (atOnce.length > 0) return withoutNeedlessSwaps(atOnce);
 
-  const ranked: { move: Move; tier: Tier }[] = [];
-  // Several empty columns or foundations are all the same move; list one.
-  const emptyTargetsSeen = new Set<string>();
-  const firstEmpty = (key: string): boolean => {
-    if (emptyTargetsSeen.has(key)) return false;
-    emptyTargetsSeen.add(key);
-    return true;
+  // Breadth first, a whole layer at a time, so that every shortest way counts.
+  // `firsts` are the steps from `start` that begin one to an arrangement.
+  type Node = { options: Options; firsts: Set<Step> };
+  const seen = new Set([start.swapKey()]);
+  let layer = new Map<string, Node>();
+  const reach = (arrangement: Arrangement, firsts: Iterable<Step>, into: typeof layer): void => {
+    const options = optionsOf(arrangement);
+    const key = options.swapKey();
+    if (seen.has(key)) return;
+    const node = into.get(key) ?? { options, firsts: new Set() };
+    for (const first of firsts) node.firsts.add(first);
+    into.set(key, node);
   };
-
-  for (const move of legalMoves(state)) {
-    switch (move.kind) {
-      case "draw":
-        break;
-      case "wasteToFoundation":
-        if (
-          state.foundations[move.foundationIndex].cards.length > 0 ||
-          firstEmpty("waste>foundation")
-        ) {
-          ranked.push({ move, tier: TIER.foundation });
-        }
-        break;
-      case "tableauToFoundation":
-        if (
-          state.foundations[move.foundationIndex].cards.length > 0 ||
-          firstEmpty(`${move.tableauIndex}>foundation`)
-        ) {
-          ranked.push({ move, tier: TIER.foundation });
-        }
-        break;
-      case "wasteToTableau":
-        if (state.tableau[move.tableauIndex].length > 0 || firstEmpty("waste>tableau")) {
-          ranked.push({ move, tier: TIER.build });
-        }
-        break;
-      case "tableauToTableau": {
-        const pile = state.tableau[move.from];
-        const targetEmpty = state.tableau[move.to].length === 0;
-        if (targetEmpty && !firstEmpty(`${move.from}:${move.count}>tableau`)) {
-          break;
-        }
-        const below = pile[pile.length - move.count - 1];
-        if (below && !below.faceUp) {
-          ranked.push({ move, tier: TIER.reveal });
-        } else if (!below) {
-          // A whole pile: moving it to another empty column changes nothing.
-          if (!targetEmpty && kingWaiting) {
-            ranked.push({ move, tier: TIER.build });
-          }
-        } else if (canGoToFoundation(state, below)) {
-          // Part of a face-up run. Anything that could build on the card it
-          // uncovers could build on the target pile instead, so the move only
-          // helps if the uncovered card can go up to a foundation.
-          ranked.push({ move, tier: TIER.build });
-        }
-        break;
-      }
-      case "foundationToTableau": {
-        const targetEmpty = state.tableau[move.tableauIndex].length === 0;
-        if (
-          allowPulls &&
-          (!targetEmpty || firstEmpty(`f${move.foundationIndex}>tableau`)) &&
-          pullHelps(move)
-        ) {
-          ranked.push({ move, tier: TIER.build });
-        }
-        break;
-      }
+  for (const step of start.shuffles()) reach(start.after(step), [step], layer);
+  while (layer.size > 0) {
+    const nodes = [...layer.values()];
+    const there = nodes.filter(({ options }) => options.progress().length > 0);
+    if (there.length > 0) {
+      return withoutNeedlessSwaps([...new Set(there.flatMap(({ firsts }) => [...firsts]))]);
+    }
+    for (const key of layer.keys()) seen.add(key);
+    layer = new Map();
+    for (const { options, firsts } of nodes) {
+      for (const step of options.shuffles()) reach(options.after(step), firsts, layer);
     }
   }
-
-  // Drawing helps if the cycle brings up a different card that can be played.
-  const drawHelps = reachable.some(
-    (card) =>
-      !(wasteTop && sameCard(card, wasteTop)) &&
-      (canGoToFoundation(state, card) ||
-        state.tableau.some((pile) => canMoveCardToTableau(card, pile))),
-  );
-  if (drawHelps) ranked.push({ move: { kind: "draw" }, tier: TIER.draw });
-
-  // Array.prototype.sort is stable, so each tier keeps its board order.
-  return ranked.sort((a, b) => a.tier - b.tier).map(({ move }) => move);
+  return [];
 };
 
-// Stuck: no move makes progress, even after cycling through the whole deck.
-// A won game is not stuck. Like usefulMoves, this looks one foundation pull
-// ahead, so a rare position that needs several pulls in a row to get going
-// counts as stuck.
-export const isStuck = (state: GameState): boolean =>
-  !areFoundationsComplete(state.foundations) && usefulMoves(state).length === 0;
+// The first move of a step: a draw if its card isn't on top of the waste yet,
+// or the swap it needs.
+const firstMove = (state: GameState, { card, to, swap }: Step): Move => {
+  const indexIn = (pile: ReadonlyArray<Card>, wanted: number): number =>
+    pile.findIndex((other) => other.faceUp && cardId(other) === wanted);
+  const pileOf = (wanted: number): TableauIndex =>
+    state.tableau.findIndex((pile) => indexIn(pile, wanted) >= 0) as TableauIndex;
+  const pileAt = (target: number | "empty"): TableauIndex =>
+    target === "empty"
+      ? (state.tableau.findIndex((pile) => pile.length === 0) as TableauIndex)
+      : pileOf(target);
+  const foundationFor = ({ suit }: Card): FoundationIndex => {
+    const own = state.foundations.findIndex((foundation) => foundation.suit === suit);
+    const empty = state.foundations.findIndex((foundation) => foundation.cards.length === 0);
+    return (own >= 0 ? own : empty) as FoundationIndex;
+  };
+
+  const from = pileOf(card);
+  if (from >= 0) {
+    const pile = state.tableau[from];
+    const index = indexIn(pile, card);
+    if (swap) {
+      return {
+        kind: "tableauToTableau",
+        from,
+        to: pileOf(twinOf(card)),
+        count: pile.length - index - 1,
+      };
+    }
+    return to === "foundation"
+      ? {
+          kind: "tableauToFoundation",
+          tableauIndex: from,
+          foundationIndex: foundationFor(pile[index]!),
+        }
+      : { kind: "tableauToTableau", from, to: pileAt(to), count: pile.length - index };
+  }
+
+  const home = state.foundations.findIndex((foundation) => indexIn(foundation.cards, card) >= 0);
+  if (home >= 0 && to !== "foundation") {
+    return {
+      kind: "foundationToTableau",
+      foundationIndex: home as FoundationIndex,
+      tableauIndex: pileAt(to),
+    };
+  }
+
+  const wasteTop = peekTopCard(state.waste);
+  if (!wasteTop || cardId(wasteTop) !== card) return { kind: "draw" };
+  return to === "foundation"
+    ? { kind: "wasteToFoundation", foundationIndex: foundationFor(wasteTop) }
+    : { kind: "wasteToTableau", tableauIndex: pileAt(to) };
+};
+
+// Best first.
+const tierOf = (move: Move, state: GameState): number => {
+  switch (move.kind) {
+    case "wasteToFoundation":
+    case "tableauToFoundation":
+      return 0;
+    case "tableauToTableau": {
+      const pile = state.tableau[move.from];
+      return pile[pile.length - move.count - 1]?.faceUp === false ? 1 : 2;
+    }
+    case "wasteToTableau":
+    case "foundationToTableau":
+      return 2;
+    case "draw":
+      return 3;
+  }
+};
+
+// Moves worth making, best first: moves to a foundation, then tableau moves
+// that turn a card over, then building moves, then drawing. Empty when the
+// game is won, and otherwise exactly when it is stuck.
+//
+// These are the moves toward the nearest progress, plus sending up any card
+// that leaves progress possible. The list judges this position alone, with no
+// memory of earlier moves: a card just pulled down from a foundation is listed
+// going straight back up. Callers that act on the first move repeatedly should
+// remember what they pulled down (the web app does).
+export const usefulMoves = (state: GameState): Move[] => {
+  if (areFoundationsComplete(state.foundations)) return [];
+  const optionsOf = optionsIn(state);
+  const start = optionsOf(arrangementOf(state));
+  // A certain win has no progress left to look for, only cards to send up.
+  const certainWin = isCertainWin(state);
+  const steps = certainWin ? [] : stepsTowardProgress(start, optionsOf);
+  if (steps.length === 0 && !certainWin) return [];
+  for (const step of start.shuffles()) {
+    if (step.to !== "foundation" || step.swap) continue;
+    // A card that had a pile to itself may have nowhere to come back to, so
+    // sending it up can be what ends the game.
+    if (certainWin || canProgress(optionsOf(start.after(step)), optionsOf)) steps.push(step);
+  }
+
+  // Different steps can begin with the same move (drawing, above all), and
+  // the same step can be in the set twice.
+  const moves = new Map<string, Move>();
+  for (const step of steps) {
+    const move = firstMove(state, step);
+    moves.set(JSON.stringify(move), move);
+  }
+  // Array.prototype.sort is stable, so each tier keeps its order.
+  return [...moves.values()].sort((a, b) => tierOf(a, state) - tierOf(b, state));
+};

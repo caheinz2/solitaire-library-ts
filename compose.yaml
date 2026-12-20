@@ -1,12 +1,35 @@
-# Lofi Solitaire web front end. Deploy with `docker compose up -d --build`
-# from the repo root, or as a Portainer stack (see README).
+# Lofi Solitaire: the web front end and its usage log. Deploy with
+# `docker compose up -d --build` from the repo root (see README).
 name: solitaire
 
 services:
   web:
-    build: .
+    build:
+      context: .
+      target: web
     image: lofi-solitaire-web:latest
     container_name: solitaire-web
     restart: unless-stopped
     ports:
       - "4173:80"
+
+  # Only reachable through nginx's /api/, so it publishes no port.
+  api:
+    build:
+      context: .
+      target: server
+    image: lofi-solitaire-api:latest
+    container_name: solitaire-api
+    restart: unless-stopped
+    read_only: true
+    environment:
+      # Reverse proxies whose X-Forwarded-For is believed. The default is the
+      # range Docker normally gives its networks, which is where a proxy running
+      # on this machine appears to call from. Set it in the environment or in
+      # .env; empty trusts none.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES-172.16.0.0/12}
+    volumes:
+      - usage-log:/data
+
+volumes:
+  usage-log:

@@ -36,6 +36,16 @@ describe("createLocalStore", () => {
     expect(await store.loadGame()).toBeNull();
   });
 
+  it("keeps the usage log's game id, and loads saves from before it", async () => {
+    const store = createLocalStore(memoryStorage());
+    for (const usageId of ["a".repeat(32), null]) {
+      await store.saveGame({ ...saved, usageId });
+      expect(await store.loadGame()).toEqual({ ...saved, usageId });
+    }
+    expect(isSavedGame(saved)).toBe(true);
+    expect(isSavedGame({ ...saved, usageId: 7 })).toBe(false);
+  });
+
   it("ignores corrupt or unknown-version saves", async () => {
     const storage = memoryStorage();
     const store = createLocalStore(storage);
@@ -95,6 +105,15 @@ describe("isSavedGame", () => {
     expect(isSavedGame({ ...saved, elapsedMs: "5" })).toBe(false);
     expect(isSavedGame({ ...saved, moves: undefined })).toBe(false);
     expect(isSavedGame({ ...saved, autoPlaying: undefined })).toBe(false);
+  });
+
+  it("takes saves with or without a carried-over score", () => {
+    expect(isSavedGame({ ...saved, startScore: undefined })).toBe(true);
+    expect(isSavedGame({ ...saved, startScore: { points: 35, recycles: 2 } })).toBe(true);
+    expect(isSavedGame({ ...saved, startScore: null })).toBe(false);
+    expect(isSavedGame({ ...saved, startScore: { points: "35", recycles: 2 } })).toBe(false);
+    expect(isSavedGame({ ...saved, startScore: { points: 35 } })).toBe(false);
+    expect(isSavedGame({ ...saved, startScore: { points: -5, recycles: 0 } })).toBe(false);
   });
 });
 

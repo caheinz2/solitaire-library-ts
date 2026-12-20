@@ -3,6 +3,7 @@ dist
 coverage
 .DS_Store
 .env
+server/data
 .env.local
 .env.*.local
 

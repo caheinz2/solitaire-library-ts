@@ -31,6 +31,13 @@ const writeJson = (storage: KeyValue, key: string, value: unknown): void => {
 const isNumberOrNull = (value: unknown): boolean =>
   value === null || (typeof value === "number" && Number.isFinite(value));
 
+const isStartScore = (value: unknown): boolean => {
+  if (value === undefined) return true;
+  if (typeof value !== "object" || value === null) return false;
+  const { points, recycles } = value as Record<string, unknown>;
+  return [points, recycles].every((n) => Number.isInteger(n) && (n as number) >= 0);
+};
+
 // Shape check for a stored save. Individual moves are checked by replaying
 // them, which rejects anything the rules don't allow.
 export const isSavedGame = (value: unknown): value is SavedGame => {
@@ -41,13 +48,15 @@ export const isSavedGame = (value: unknown): value is SavedGame => {
     Number.isInteger(save.seed) &&
     (save.seed as number) > 0 &&
     Array.isArray(save.log) &&
+    isStartScore(save.startScore) &&
     Number.isInteger(save.moves) &&
     isNumberOrNull(save.elapsedMs) &&
     isNumberOrNull(save.finishedSeconds) &&
     typeof save.winRecorded === "boolean" &&
     typeof save.autoPlaying === "boolean" &&
     Array.isArray(save.undoGroups) &&
-    Array.isArray(save.heldBack)
+    Array.isArray(save.heldBack) &&
+    (save.usageId === undefined || save.usageId === null || typeof save.usageId === "string")
   );
 };
 

@@ -2,12 +2,21 @@
 // the buttons, and the panels drawn over the board. Pure, so every shape can
 // be checked in unit tests; main.ts draws what this places.
 //
-// The portrait board keeps the places it has always had. The readable style
+// The normal portrait board's counters and panels keep the places they have
+// always had; its buttons fill the bar (issue #72). The readable style
 // (issue #57) doubles every text size, which needs a two-row top bar, wider
 // buttons and taller panels. A landscape board has no bars: the score and
 // clock stand under the foundations and the buttons under the waste.
 
-import { BAR_H, CARD_H, HUD_H, READABLE_BAR_H, READABLE_HUD_H, landscapeColumns } from "./layout";
+import {
+  BAR_H,
+  BUFFER_SCALE,
+  CARD_H,
+  HUD_H,
+  READABLE_BAR_H,
+  READABLE_HUD_H,
+  landscapeColumns,
+} from "./layout";
 import type { BoardShape, Rect } from "./layout";
 import { textWidth } from "./pixel-font";
 
@@ -134,9 +143,14 @@ export const BAR_BUTTON_LABELS: Readonly<Record<BarButtonId, string>> = {
   background: "",
 };
 
-/** The picture icon's size in board pixels at text scale 1. */
-export const PICTURE_ICON_W = 9;
-export const PICTURE_ICON_H = 7;
+/** The picture icon's size in its own pixels. */
+const PICTURE_ICON_W = 9;
+const PICTURE_ICON_H = 7;
+
+/** How many board pixels one of the icon's pixels takes. Less than double in
+    the readable style: the icon is taller than a letter, and doubled it would
+    fill its button from edge to edge (issue #72). */
+export const pictureIconScale = (shape: BoardShape): number => (shape.readable ? 1.5 : 1);
 
 export type ButtonSpot<Id extends string> = Readonly<{
   id: Id;
@@ -149,25 +163,42 @@ export type ButtonSpot<Id extends string> = Readonly<{
 /** How tall a button is for a text scale. */
 export const buttonHeight = (scale: number): number => (scale === 1 ? 10 : 15);
 
-const BUTTON_PAD = 8;
-const barButtonW = (id: BarButtonId, scale: number): number =>
-  id === "background"
-    ? PICTURE_ICON_W * scale + BUTTON_PAD
-    : textWidth(BAR_BUTTON_LABELS[id], scale) + BUTTON_PAD;
+// To the nearest pixel of the render buffer (half a board pixel), the finest
+// step that stays crisp.
+const snap = (value: number): number => Math.round(value * BUFFER_SCALE) / BUFFER_SCALE;
 
-// The buttons along the bottom bar of the normal portrait board, as they have
-// always been. They are only 10px tall (about 18 CSS px on a phone), so taps
-// count anywhere in the bar's full height above or below them.
-const NORMAL_BAR: ReadonlyArray<readonly [BarButtonId, number, number]> = [
-  ["undo", 7, 25],
-  ["new", 36, 21],
-  ["stats", 61, 27],
-  ["hint", 92, 25],
-];
+/** Where a button's label or icon goes: in the middle of it, the same way for
+    every button. */
+export const centredIn = (
+  rect: Rect,
+  content: Readonly<{ w: number; h: number }>,
+): Readonly<{ x: number; y: number }> => ({
+  x: snap(rect.x + (rect.w - content.w) / 2),
+  y: snap(rect.y + (rect.h - content.h) / 2),
+});
+
+/** The size of what a bar button shows: its label's ink, or the icon. */
+export const barButtonContent = (
+  shape: BoardShape,
+  id: BarButtonId,
+): Readonly<{ w: number; h: number }> => {
+  if (id === "background") {
+    const scale = pictureIconScale(shape);
+    return { w: PICTURE_ICON_W * scale, h: PICTURE_ICON_H * scale };
+  }
+  const scale = textScale(shape);
+  return { w: textWidth(BAR_BUTTON_LABELS[id], scale), h: textHeight(scale) };
+};
+
+// An upright board's bar: every button has the same room either side of its
+// label and the same gap to the next. The two together fill the bar, leaving
+// about the margin the counters in the top bar have.
+type BarStyle = Readonly<{ barH: number; top: number; pad: number; gap: number }>;
+const NORMAL_BAR: BarStyle = { barH: BAR_H, top: 3, pad: 10, gap: 4 };
+const READABLE_BAR: BarStyle = { barH: READABLE_BAR_H, top: 4, pad: 4, gap: 3 };
 
 export const barButtons = (shape: BoardShape): ReadonlyArray<ButtonSpot<BarButtonId>> => {
-  const scale = textScale(shape);
-  const h = buttonHeight(scale);
+  const h = buttonHeight(textScale(shape));
   if (shape.landscape) {
     // Stacked under the waste, as wide as the column, ending at its foot.
     const { right } = landscapeColumns(shape);
@@ -180,42 +211,20 @@ export const barButtons = (shape: BoardShape): ReadonlyArray<ButtonSpot<BarButto
       return { id, rect, hit: { x: rect.x, y: y - 1, w: rect.w, h: step } };
     });
   }
-  if (shape.readable) {
-    // Sized to their labels and spread across the bar.
-    const barTop = shape.h - READABLE_BAR_H;
-    const y = barTop + 4;
-    const widths = BAR_BUTTON_IDS.map((id) => barButtonW(id, scale));
-    const margin = 3;
-    const total = widths.reduce((sum, w) => sum + w, 0);
-    const gap = Math.floor((shape.w - margin * 2 - total) / (widths.length - 1));
-    let x = margin;
-    return BAR_BUTTON_IDS.map((id, index) => {
-      const w = widths[index] ?? 0;
-      // The last one keeps to the right edge whatever the rounding.
-      const left = index === BAR_BUTTON_IDS.length - 1 ? shape.w - margin - w : x;
-      x += w + gap;
-      const rect = { x: left, y, w, h };
-      return {
-        id,
-        rect,
-        hit: { x: left - gap / 2, y: barTop, w: w + gap, h: READABLE_BAR_H },
-      };
-    });
-  }
-  const y = shape.h - BAR_H + 3;
-  const spots: ButtonSpot<BarButtonId>[] = NORMAL_BAR.map(([id, x, w]) => ({
-    id,
-    rect: { x, y, w, h },
-    hit: { x: x - 1, y: shape.h - BAR_H, w: w + 2, h: BAR_H },
-  }));
-  // The picture icon at the far right.
-  const bgRect = { x: shape.w - 7 - 15, y, w: 15, h };
-  spots.push({
-    id: "background",
-    rect: bgRect,
-    hit: { x: bgRect.x - 1, y: shape.h - BAR_H, w: bgRect.w + 2, h: BAR_H },
+  const { barH, top, pad, gap } = shape.readable ? READABLE_BAR : NORMAL_BAR;
+  const barTop = shape.h - barH;
+  const widths = BAR_BUTTON_IDS.map((id) => barButtonContent(shape, id).w + pad * 2);
+  const total = widths.reduce((sum, w) => sum + w, 0) + gap * (widths.length - 1);
+  let x = snap((shape.w - total) / 2);
+  return BAR_BUTTON_IDS.map((id, index) => {
+    const rect = { x, y: barTop + top, w: widths[index] ?? 0, h };
+    x += rect.w + gap;
+    // The buttons are small on a phone, so taps count for the bar's full
+    // height, up to halfway to the next button or all the way to the edge.
+    const left = index === 0 ? 0 : rect.x - gap / 2;
+    const right = index === BAR_BUTTON_IDS.length - 1 ? shape.w : rect.x + rect.w + gap / 2;
+    return { id, rect, hit: { x: left, y: barTop, w: right - left, h: barH } };
   });
-  return spots;
 };
 
 // ---------------------------------------------------------------------------
@@ -306,9 +315,8 @@ export const panelButtonRow = (shape: BoardShape, panel: Rect, slots: number): R
   }));
 };
 
-// A smaller panel than the win screen: being stuck isn't the end of the
-// world, and the board stays visible around it.
-const STUCK_PANEL_W = 151;
+export const STUCK_LINE = "UNDO OR TRY AGAIN";
+export const START_OVER_LABEL = "START OVER";
 
 export type StuckPanel = Readonly<{
   panel: Rect;
@@ -316,46 +324,55 @@ export type StuckPanel = Readonly<{
   lineY: number;
   undo: Rect;
   newDeal: Rect;
-  /** The WINNABLE? button, and where its answer goes once there is one
-      (issue #62). Its own row, so a tap aimed at UNDO or NEW can't ask. */
+  /** Deals the same game again (issue #67). */
+  startOver: Rect;
+  /** The WINNABLE? button (issue #62). Its own row, so a tap aimed at the
+      others can't ask. */
   ask: Rect;
+  /** The top of the answer that replaces the button (issue #68). */
+  answerY: number;
 }>;
 
-/** The NO MOVES LEFT notice. `askLabel` is the widest text the WINNABLE?
-    button shows, so the button keeps one size while its label changes. */
-export const stuckPanel = (shape: BoardShape, askLabel: string): StuckPanel => {
-  const center = Math.round(shape.w / 2);
-  if (!shape.readable) {
-    const panel = {
-      x: centredX(shape, STUCK_PANEL_W),
-      y: Math.round(shape.h / 2 - 39),
-      w: STUCK_PANEL_W,
-      h: 62,
-    };
-    const y = panel.y + 32;
-    const askW = textWidth(askLabel, 1) + 8;
-    return {
-      panel,
-      titleY: panel.y + 9,
-      lineY: panel.y + 19,
-      undo: { x: center - 29, y, w: 25, h: 10 },
-      newDeal: { x: center + 4, y, w: 25, h: 10 },
-      ask: { x: centredX(shape, askW), y: y + 14, w: askW, h: 10 },
-    };
-  }
-  const w = panelW(shape);
-  const h = 83;
-  const panel = { x: centredX(shape, w), y: Math.round((shape.h - h) / 2), w, h };
-  const y = panel.y + 41;
-  const buttonW = 44;
-  const askW = textWidth(askLabel, 2) + 10;
+/** The NO MOVES LEFT notice: smaller than the win screen, since being stuck
+    isn't the end of the world and the board should stay visible around it.
+    Its buttons sit on a grid: every row has the same width, height and gap,
+    and the margin is the same on all four sides. UNDO and NEW split a row.
+    `answerOpen` (0 to 1) is how far the panel has grown to give the answer as
+    much room below as above. It only grows downwards, so the buttons don't
+    move under a finger. */
+export const stuckPanel = (shape: BoardShape, answerOpen = 0): StuckPanel => {
+  const { w, pad, gap, buttonH, lineDy, buttonsDy, answerGap, grow } = shape.readable
+    ? {
+        w: panelW(shape),
+        pad: 8,
+        gap: 6,
+        buttonH: 17,
+        lineDy: 15,
+        buttonsDy: 31,
+        answerGap: 15,
+        grow: 8,
+      }
+    : { w: 121, pad: 8, gap: 5, buttonH: 11, lineDy: 10, buttonsDy: 21, answerGap: 12, grow: 5 };
+  const h = pad + buttonsDy + 3 * buttonH + 2 * gap + pad;
+  const panel = {
+    x: centredX(shape, w),
+    y: Math.round((shape.h - h) / 2),
+    w,
+    h: h + Math.round(grow * answerOpen),
+  };
+  const x = panel.x + pad;
+  const rowW = w - 2 * pad;
+  const halfW = Math.floor((rowW - gap) / 2);
+  const rowY = (row: number): number => panel.y + pad + buttonsDy + row * (buttonH + gap);
   return {
     panel,
-    titleY: panel.y + 7,
-    lineY: panel.y + 23,
-    undo: { x: center - 4 - buttonW, y, w: buttonW, h: 15 },
-    newDeal: { x: center + 4, y, w: buttonW, h: 15 },
-    ask: { x: centredX(shape, askW), y: y + 21, w: askW, h: 15 },
+    titleY: panel.y + pad,
+    lineY: panel.y + pad + lineDy,
+    undo: { x, y: rowY(0), w: halfW, h: buttonH },
+    newDeal: { x: x + rowW - halfW, y: rowY(0), w: halfW, h: buttonH },
+    startOver: { x, y: rowY(1), w: rowW, h: buttonH },
+    ask: { x, y: rowY(2), w: rowW, h: buttonH },
+    answerY: rowY(1) + buttonH + answerGap,
   };
 };
 

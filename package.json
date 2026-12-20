@@ -1,12 +1,13 @@
 {
   "name": "solitaire-workspace",
   "version": "0.1.0",
-  "description": "Workspace for a TypeScript Solitaire library, CLI, and web front end",
+  "description": "Workspace for a TypeScript Solitaire library, CLI, web front end and usage log",
   "private": true,
   "workspaces": [
     "core",
     "cli",
-    "web"
+    "web",
+    "server"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
@@ -16,14 +17,16 @@
     "test": "npm run test --workspaces --if-present",
     "test:core": "npm --workspace @caheinz2/solitaire-core run test",
     "test:cli": "npm --workspace @caheinz2/solitaire-cli run test",
+    "build:server": "npm --workspace @caheinz2/solitaire-server run build",
     "build:web": "npm --workspace @caheinz2/solitaire-web run build",
     "web": "npm run build:core && npm --workspace @caheinz2/solitaire-web run dev",
     "test:web": "npm --workspace @caheinz2/solitaire-web run test",
+    "test:server": "npm --workspace @caheinz2/solitaire-server run test",
     "lint": "npm run build:core && eslint .",
     "lint:fix": "npm run build:core && eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "npm run build:core && tsc -p core/tsconfig.test.json && tsc -p cli/tsconfig.test.json && tsc -p web/tsconfig.test.json",
+    "typecheck": "npm run build:core && tsc -p core/tsconfig.test.json && tsc -p cli/tsconfig.test.json && tsc -p web/tsconfig.test.json && tsc -p server/tsconfig.test.json",
     "prepare": "husky"
   },
   "devDependencies": {

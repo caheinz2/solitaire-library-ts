@@ -21,5 +21,9 @@ export const PALETTE = {
   white: "#fbf6ea",
   text: "#e6d9bf",
   textDim: "#7d8f99",
+  // A disabled button's label. Its dim face says it's disabled; the label
+  // stands out from that face about as much as an enabled one does from its
+  // own, or it reads as a smaller, thinner font (issue #72).
+  textDisabled: "#b4bfc2",
   shadow: "rgba(10, 6, 16, 0.45)",
 } as const;

@@ -1,7 +1,10 @@
 import { Game } from "@caheinz2/solitaire-core";
 import type { Card, Move } from "@caheinz2/solitaire-core";
 import { hintHighlight, hintMoves, nextHintIndex, playMove } from "../src/hints";
+import { cardId } from "../src/layout";
 import type { BoardView } from "../src/layout";
+import { autoFoundationStep } from "../src/moves";
+import { mulberry32 } from "../src/rng";
 
 const card = (rank: Card["rank"], suit: Card["suit"], faceUp = true): Card => ({
   rank,
@@ -132,5 +135,59 @@ describe("playMove", () => {
       if (!move) break;
       expect(playMove(game, move)).toBe(true);
     }
+  });
+});
+
+// Issue #74: hints used to send the same cards back and forth for ever.
+describe("following the first hint", () => {
+  const boardOf = ({ stock, waste, foundations, tableau }: Game): BoardView => ({
+    stock,
+    waste,
+    foundations,
+    tableau,
+  });
+
+  // Plays first hints until there are none, sending safe cards up after each
+  // one like the app does (or not, as after an undo). False if a position
+  // comes back.
+  const getsSomewhere = (game: Game, autoPlay: boolean): boolean => {
+    const heldBack = new Set<string>();
+    const seen = new Set<string>();
+    for (;;) {
+      const view = boardOf(game);
+      const [move] = hintMoves(game.usefulMoves(), view, heldBack);
+      if (!move) return true;
+      const key = JSON.stringify([view, [...heldBack].sort()]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      const pulled =
+        move.kind === "foundationToTableau"
+          ? view.foundations[move.foundationIndex].cards.at(-1)
+          : undefined;
+      expect(playMove(game, move)).toBe(true);
+      if (pulled) heldBack.add(cardId(pulled));
+      for (let going = true; going;) {
+        const tops = new Set(game.tableau.flatMap((pile) => pile.slice(-1).map(cardId)));
+        for (const id of heldBack) if (!tops.has(id)) heldBack.delete(id);
+        going = autoPlay && autoFoundationStep(game, boardOf(game), (c) => heldBack.has(cardId(c)));
+      }
+    }
+  };
+
+  it.each([true, false])("never goes round in circles (auto-play: %s)", (autoPlay) => {
+    const loops: number[] = [];
+    for (let seed = 1; seed <= 150; seed += 1) {
+      const random = mulberry32(seed * 31 + 7);
+      const game = Game.create({ rng: mulberry32(seed) });
+      // Start from wherever some careless play leads.
+      for (let left = Math.floor(random() * 120); left > 0; left -= 1) {
+        const moves = game.usefulMoves();
+        const move = moves[Math.floor(random() * moves.length)];
+        if (!move) break;
+        playMove(game, move);
+      }
+      if (!getsSomewhere(game, autoPlay)) loops.push(seed);
+    }
+    expect(loops).toEqual([]);
   });
 });
