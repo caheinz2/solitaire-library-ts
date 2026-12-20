@@ -8,6 +8,7 @@ lofi pixel-art web app built on top of it.
 - `core/` - `@caheinz2/solitaire-core`, the rules engine (no dependencies)
 - `cli/` - private terminal app
 - `web/` - private browser app (Vite + canvas); runs the library client-side
+- `server/` - private usage log endpoint for the web app (Node, no dependencies)
 
 ## Scripts
 
@@ -16,7 +17,7 @@ lofi pixel-art web app built on top of it.
 - `npm run cli` - build and play in the terminal
 - `npm run web` - build core and start the web dev server (`--host`, port 5173)
 - `npm run build:web` - static build of the web app into `web/dist/`
-- `npm run test:core` / `test:cli` / `test:web` - test a single workspace
+- `npm run test:core` / `test:cli` / `test:web` / `test:server` - test a single workspace
 - `npm run lint` / `lint:fix` - ESLint (type-aware) over all workspaces; builds core first
 - `npm run typecheck` - type-check src and tests of every workspace (Jest doesn't); builds core first
 - `npm run format` / `format:check` - format the repo with Prettier, or only check it
@@ -116,7 +117,7 @@ that variable in the environment. Names are comma-separated, and a leading dot
   share one save, so the last one to move wins)
 
 `npm run build:web` produces a fully static `web/dist/` that can be served from
-any file host.
+any file host. The usage log below is optional: without it the game plays the same.
 
 ### Install on a phone / play offline
 
@@ -142,8 +143,8 @@ connection.
 
 ### Docker / Portainer
 
-The repo's `Dockerfile` builds the site and serves it with nginx; `compose.yaml`
-runs it as the `solitaire` stack on port 4173.
+The repo's `Dockerfile` builds the site, served by nginx, and the usage log
+server behind it; `compose.yaml` runs both as the `solitaire` stack on port 4173.
 
 ```sh
 docker compose up -d --build   # first run, and after pulling changes
@@ -154,3 +155,57 @@ Portainer lists the running stack and can start, stop, restart and show logs
 for it. Updates go through the command above, not Portainer's redeploy: the
 image is built locally from this repo, and a Portainer redeploy only pulls
 published images, so it would keep serving the old build.
+
+### Usage log
+
+The web app tells its own server when a game is played, for one reason: to know
+whether people use it. There are no accounts, ads, third-party analytics or
+tracking, and nothing is sold or shared. The STATS panel says so in the app.
+
+Each game sends two events at most (the same game open in two tabs can end
+twice; the summary counts it once):
+
+- **start**, at the first move
+- **outcome**, when the game is over: `won`, or on leaving it for another deal
+  `stuck` (no useful moves were left) or `abandoned`. START OVER carries on the
+  same game, and so does closing the page, since the save resumes it. A game
+  nobody comes back to therefore has a start and no outcome
+
+| Field              | Events  | What it is                                                |
+| ------------------ | ------- | --------------------------------------------------------- |
+| `time`             | both    | when the server got the event (UTC)                       |
+| `ip`               | both    | the client's IP address                                   |
+| `event`            | both    | `start` or `outcome`                                      |
+| `game`             | both    | random id that pairs a game's two events, new every game  |
+| `seed`             | both    | the deal number                                           |
+| `build`            | both    | which build of the app (the fingerprint in its file name) |
+| `result`           | outcome | `won`, `stuck` or `abandoned`                             |
+| `moves`, `seconds` | outcome | the move count and play time the game showed              |
+
+Events are sent in the background and never retried, so playing offline or with
+the server down logs nothing and changes nothing in the game.
+
+The server appends one JSON object per line to `usage.jsonl` on the `usage-log`
+Docker volume, which rebuilds and redeploys leave alone (`docker compose down -v`
+deletes it). A file is rotated at 10 MB and nine old ones are kept. Requests
+that don't match the fields above exactly are rejected, and each address may
+send 30 events a minute (600 for everyone together).
+
+```sh
+docker compose exec api node dist/summarise.js   # games per day, win rate, repeated deals
+docker compose exec api tail /data/usage.jsonl   # the raw log
+```
+
+**Behind a reverse proxy**, the client's address comes from `X-Forwarded-For`,
+which is only believed from the proxies in `TRUSTED_PROXIES` (comma-separated
+addresses or CIDR ranges, in the environment or an untracked `.env` next to
+`compose.yaml`; empty trusts none). The default, `172.16.0.0/12`, covers a proxy
+on the Docker host itself. For one on another machine, set that machine's address
+and keep the default range if you need both. If every event shows the proxy's
+address, it isn't in the list. Docker can make some direct connections (IPv6 ones,
+say) look like they come from its own network too, so with the default range those
+clients could claim another address.
+
+To try it in development, run `npm --workspace @caheinz2/solitaire-server run start`
+and set `DEV_API_URL=http://127.0.0.1:8787` in `web/.env.local`. The log then goes
+to `server/data/`.

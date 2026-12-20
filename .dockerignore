@@ -4,6 +4,8 @@
 .git
 cli/src
 cli/test
+server/test
+server/data
 docs
 *.md
 .agents

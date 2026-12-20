@@ -36,6 +36,16 @@ describe("createLocalStore", () => {
     expect(await store.loadGame()).toBeNull();
   });
 
+  it("keeps the usage log's game id, and loads saves from before it", async () => {
+    const store = createLocalStore(memoryStorage());
+    for (const usageId of ["a".repeat(32), null]) {
+      await store.saveGame({ ...saved, usageId });
+      expect(await store.loadGame()).toEqual({ ...saved, usageId });
+    }
+    expect(isSavedGame(saved)).toBe(true);
+    expect(isSavedGame({ ...saved, usageId: 7 })).toBe(false);
+  });
+
   it("ignores corrupt or unknown-version saves", async () => {
     const storage = memoryStorage();
     const store = createLocalStore(storage);

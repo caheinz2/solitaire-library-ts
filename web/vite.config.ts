@@ -50,11 +50,15 @@ export default defineConfig(({ mode }) => {
   // unprefixed variable here without exposing it to client code (only
   // VITE_* reach import.meta.env).
   const configDir = fileURLToPath(new URL(".", import.meta.url));
-  const allowedHosts = parseHosts(loadEnv(mode, configDir, "").DEV_ALLOWED_HOSTS);
+  const env = loadEnv(mode, configDir, "");
+  const allowedHosts = parseHosts(env.DEV_ALLOWED_HOSTS);
+  // Where the usage log server runs, to try it in development. Without it
+  // the events get a 404, which the app ignores.
+  const proxy = env.DEV_API_URL ? { "/api": { target: env.DEV_API_URL, xfwd: true } } : {};
   return {
     base: "./",
     plugins: [serviceWorker()],
-    server: allowedHosts ? { allowedHosts } : {},
-    preview: allowedHosts ? { allowedHosts } : {},
+    server: { proxy, ...(allowedHosts && { allowedHosts }) },
+    preview: { proxy, ...(allowedHosts && { allowedHosts }) },
   };
 });

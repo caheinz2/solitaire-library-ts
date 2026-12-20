@@ -21,11 +21,13 @@ import {
   fittingScale,
   hudPlan,
   mainPanel,
+  noteLineYs,
   panelButton,
   panelButtonRow,
   panelStyle,
   START_OVER_LABEL,
   STUCK_LINE,
+  USAGE_NOTE,
   stuckPanel,
   textHeight,
   textScale,
@@ -224,6 +226,18 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
           expect(inside(rect, panel)).toBe(true);
         }
       }
+      // The stats panel: its figures, then the usage note, then its buttons.
+      const statsLines = shape.readable ? 4 : 3;
+      const stats = mainPanel(shape, statsLines, USAGE_NOTE.length);
+      expect(inside(stats, board)).toBe(true);
+      const noteYs = noteLineYs(shape, stats, statsLines, USAGE_NOTE.length);
+      const statsBottom =
+        stats.y + style.linesTop + (statsLines - 1) * style.lineH + textHeight(style.scale);
+      expect(noteYs[0]).toBeGreaterThan(statsBottom);
+      for (const rect of panelButtonRow(shape, stats, 3)) {
+        expect(inside(rect, stats)).toBe(true);
+        expect(rect.y).toBeGreaterThan((noteYs.at(-1) ?? Infinity) + textHeight(style.scale));
+      }
       const stuck = stuckPanel(shape);
       expect(inside(stuck.panel, board)).toBe(true);
       const others = [stuck.undo, stuck.startOver, stuck.newDeal];
@@ -276,7 +290,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       const widest = shape.readable
         ? ["MOVES 345  TIME 12:34", "PLAYED 999  WON 999", "CLEAR ALL STATS?"]
         : ["WIN RATE 100%  BEST TIME 12:34", "WINS 999/999  BEST TIME 12:34"];
-      for (const line of widest) {
+      for (const line of [...widest, ...USAGE_NOTE]) {
         expect(textWidth(line, style.scale)).toBeLessThanOrEqual(panel.w - 4);
       }
       const stuck = stuckPanel(shape);

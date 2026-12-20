@@ -55,7 +55,8 @@ export const isSavedGame = (value: unknown): value is SavedGame => {
     typeof save.winRecorded === "boolean" &&
     typeof save.autoPlaying === "boolean" &&
     Array.isArray(save.undoGroups) &&
-    Array.isArray(save.heldBack)
+    Array.isArray(save.heldBack) &&
+    (save.usageId === undefined || save.usageId === null || typeof save.usageId === "string")
   );
 };
 
