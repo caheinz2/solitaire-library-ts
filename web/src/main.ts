@@ -61,12 +61,13 @@ import type { Stats } from "./stats";
 import {
   WIDEST_THINKING_LABEL,
   WINNABLE_LABEL,
+  answerLine,
+  answerReveal,
   runSlice,
   solveDeal,
   thinkingLabel,
   winnableAnswer,
 } from "./winnable";
-import type { WinnableAnswer } from "./winnable";
 import { displayScore, finalScore } from "./scoring";
 import {
   INSTALL_TIP,
@@ -350,6 +351,8 @@ type WinnableCheck = {
   // Dropped once there's a verdict, to free the search's memory.
   solver: DealSolver | null;
   verdict: SolveVerdict | null;
+  // When the answer first showed, for its entrance.
+  answeredAt: number | null;
 };
 let winnableCheck: WinnableCheck | null = null;
 // How long each frame may search: most of a 60 Hz frame. It only searches
@@ -1050,12 +1053,13 @@ const statsButtons = (): Button[] =>
         ["close", "CLOSE"],
       ]);
 
-const placeStuck = () =>
+const placeStuck = (answerOpen = 0) =>
   placeStuckPanel(
     shape,
     textWidth(WIDEST_THINKING_LABEL) > textWidth(WINNABLE_LABEL)
       ? WIDEST_THINKING_LABEL
       : WINNABLE_LABEL,
+    answerOpen,
   );
 
 // The WINNABLE? search for this deal, if the player has asked.
@@ -1069,36 +1073,51 @@ const askWinnable = (): void => {
     askedAt: performance.now(),
     solver: solveDeal(session.seed),
     verdict: null,
+    answeredAt: null,
   };
 };
 
 // Searches for this frame's share of time, if a search is running and the
-// notice is up. Closing the notice pauses it, so a player who carries on
-// playing doesn't get heavy frames; it picks up where it was when the notice
-// comes back.
+// notice is up, and notes when an answer is first on show. Closing the notice
+// pauses it, so a player who carries on playing doesn't get heavy frames; it
+// picks up where it was when the notice comes back.
 const winnableSlice = (now: number): void => {
   const check = currentWinnableCheck();
-  if (!check?.solver || !stuckNoticeShown(now)) return;
-  try {
-    check.verdict = runSlice(check.solver, WINNABLE_SLICE_MS, () => performance.now());
-  } catch (error) {
-    // A solver bug must not stop the frame loop: own up to not knowing.
-    console.error("winnable search failed", error);
-    check.verdict = "unknown";
+  if (!check || !stuckNoticeShown(now)) return;
+  if (check.solver) {
+    try {
+      check.verdict = runSlice(check.solver, WINNABLE_SLICE_MS, () => performance.now());
+    } catch (error) {
+      // A solver bug must not stop the frame loop: own up to not knowing.
+      console.error("winnable search failed", error);
+      check.verdict = "unknown";
+    }
+    if (check.verdict !== null) check.solver = null;
   }
-  if (check.verdict !== null) check.solver = null;
+  // Timed from when the player can see it, whichever way the answer came.
+  if (check.verdict !== null) check.answeredAt ??= now;
 };
 
 const stuckButtons = (): Button[] => {
   const placed = placeStuck();
   const check = currentWinnableCheck();
   // Once asked, the button stays a dead spot (drawn while thinking, then
-  // hidden under the answer), so a quick second tap can't close the notice
-  // on the answer it asked for.
+  // hidden once the answer is in), so a quick second tap can't close the
+  // notice on the answer it asked for. It then covers the answer too, which
+  // sits lower than the button did and can be wider.
+  const scale = panelStyle(shape).scale;
+  const answerW = check?.verdict ? textWidth(answerLine(winnableAnswer(check.verdict)), scale) : 0;
+  const askW = Math.max(placed.ask.w, answerW);
+  const answeredRect: Rect = {
+    x: Math.round((shape.w - askW) / 2),
+    y: placed.ask.y,
+    w: askW,
+    h: placed.answerY + textHeight(scale) - placed.ask.y,
+  };
   const ask: Button = {
     id: check?.verdict ? "stuckAnswer" : "stuckWinnable",
     label: check ? thinkingLabel(performance.now() - check.askedAt) : WINNABLE_LABEL,
-    rect: placed.ask,
+    rect: check?.verdict ? answeredRect : placed.ask,
     enabled: !check,
   };
   return [
@@ -1887,14 +1906,15 @@ const drawBottomBar = (): void => {
 const centredTextX = (text: string, scale: number): number =>
   Math.round((shape.w - textWidth(text, scale)) / 2);
 
-const ANSWER_COLORS: Readonly<Record<WinnableAnswer["tone"], string>> = {
-  yes: PALETTE.gold,
-  no: PALETTE.text,
-  unsure: PALETTE.textDim,
-};
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-const drawStuckNotice = (): void => {
-  const placed = placeStuck();
+const drawStuckNotice = (now: number): void => {
+  const check = currentWinnableCheck();
+  const reveal =
+    check && check.answeredAt !== null
+      ? answerReveal(now - check.answeredAt, reducedMotion.matches)
+      : null;
+  const placed = placeStuck(reveal?.open);
   const PANEL = placed.panel;
   const scale = panelStyle(shape).scale;
   ctx.fillStyle = "rgba(12, 9, 18, 0.3)";
@@ -1908,25 +1928,28 @@ const drawStuckNotice = (): void => {
 
   const title = "NO MOVES LEFT";
   drawText(ctx, title, centredTextX(title, scale), placed.titleY, PALETTE.gold, scale);
-  const line = "UNDO OR TRY A NEW DEAL";
-  const lineScale = fittingScale(line, PANEL.w - 4, scale);
-  drawText(ctx, line, centredTextX(line, lineScale), placed.lineY, PALETTE.textDim, lineScale);
+  const advice = "UNDO OR TRY A NEW DEAL";
+  const adviceScale = fittingScale(advice, PANEL.w - 4, scale);
+  drawText(
+    ctx,
+    advice,
+    centredTextX(advice, adviceScale),
+    placed.lineY,
+    PALETTE.textDim,
+    adviceScale,
+  );
   stuckButtons()
     .filter((button) => button.id !== "stuckAnswer")
     .forEach(drawButton);
-  const verdict = currentWinnableCheck()?.verdict;
-  if (verdict) {
-    const answer = winnableAnswer(verdict);
-    const answerScale = fittingScale(answer.text, PANEL.w - 4, scale);
-    const y = placed.ask.y + Math.round((placed.ask.h - textHeight(answerScale)) / 2);
-    drawText(
-      ctx,
-      answer.text,
-      centredTextX(answer.text, answerScale),
-      y,
-      ANSWER_COLORS[answer.tone],
-      answerScale,
-    );
+  if (check?.verdict && reveal) {
+    const answer = winnableAnswer(check.verdict);
+    ctx.globalAlpha = reveal.alpha;
+    const line = answerLine(answer);
+    const x = centredTextX(line, scale);
+    const answerX = x + textWidth(line, scale) - textWidth(answer, scale);
+    drawText(ctx, WINNABLE_LABEL, x, placed.answerY, PALETTE.textDim, scale);
+    drawText(ctx, answer, answerX, placed.answerY, PALETTE.text, scale);
+    ctx.globalAlpha = 1;
   }
 };
 
@@ -2070,7 +2093,7 @@ const render = (now: number): void => {
   } else if (session.finishedSeconds !== null) {
     drawWinPanel(now);
   } else if (stuckNoticeShown(now)) {
-    drawStuckNotice();
+    drawStuckNotice(now);
   }
   drawToasts(now);
 };

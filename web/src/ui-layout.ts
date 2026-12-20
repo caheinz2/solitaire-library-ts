@@ -316,21 +316,25 @@ export type StuckPanel = Readonly<{
   lineY: number;
   undo: Rect;
   newDeal: Rect;
-  /** The WINNABLE? button, and where its answer goes once there is one
-      (issue #62). Its own row, so a tap aimed at UNDO or NEW can't ask. */
+  /** The WINNABLE? button (issue #62). Its own row, so a tap aimed at UNDO
+      or NEW can't ask. */
   ask: Rect;
+  /** The top of the answer that replaces the button (issue #68). */
+  answerY: number;
 }>;
 
 /** The NO MOVES LEFT notice. `askLabel` is the widest text the WINNABLE?
-    button shows, so the button keeps one size while its label changes. */
-export const stuckPanel = (shape: BoardShape, askLabel: string): StuckPanel => {
+    button shows, so the button keeps one size while its label changes.
+    `answerOpen` (0 to 1) is how far the panel has grown to give the answer
+    room. It only grows downwards, so UNDO and NEW don't move under a finger. */
+export const stuckPanel = (shape: BoardShape, askLabel: string, answerOpen = 0): StuckPanel => {
   const center = Math.round(shape.w / 2);
   if (!shape.readable) {
     const panel = {
       x: centredX(shape, STUCK_PANEL_W),
       y: Math.round(shape.h / 2 - 39),
       w: STUCK_PANEL_W,
-      h: 62,
+      h: 62 + Math.round(6 * answerOpen),
     };
     const y = panel.y + 32;
     const askW = textWidth(askLabel, 1) + 8;
@@ -341,11 +345,17 @@ export const stuckPanel = (shape: BoardShape, askLabel: string): StuckPanel => {
       undo: { x: center - 29, y, w: 25, h: 10 },
       newDeal: { x: center + 4, y, w: 25, h: 10 },
       ask: { x: centredX(shape, askW), y: y + 14, w: askW, h: 10 },
+      answerY: y + 21,
     };
   }
   const w = panelW(shape);
   const h = 83;
-  const panel = { x: centredX(shape, w), y: Math.round((shape.h - h) / 2), w, h };
+  const panel = {
+    x: centredX(shape, w),
+    y: Math.round((shape.h - h) / 2),
+    w,
+    h: h + Math.round(12 * answerOpen),
+  };
   const y = panel.y + 41;
   const buttonW = 44;
   const askW = textWidth(askLabel, 2) + 10;
@@ -356,6 +366,7 @@ export const stuckPanel = (shape: BoardShape, askLabel: string): StuckPanel => {
     undo: { x: center - 4 - buttonW, y, w: buttonW, h: 15 },
     newDeal: { x: center + 4, y, w: buttonW, h: 15 },
     ask: { x: centredX(shape, askW), y: y + 21, w: askW, h: 15 },
+    answerY: y + 30,
   };
 };
 

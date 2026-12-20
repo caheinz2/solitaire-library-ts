@@ -90,7 +90,7 @@ that variable in the environment. Names are comma-separated, and a leading dot
 - When no useful move is left, a **NO MOVES LEFT** notice offers UNDO or NEW
   (tap elsewhere or press `Esc` to keep looking)
 - **WINNABLE?** / `W` on that notice says whether the deal, as first dealt,
-  could have been won: YES, NO or COULDN'T TELL (the search has a budget). It
+  could have been won: YES, NO or UNSURE (the search has a budget). It
   only searches once asked, so the answer never shows unless you want it
 - **SCORE** uses classic Windows "Standard" scoring: waste → tableau +5, any
   card → foundation +10, turning a tableau card over +5, foundation → tableau
