@@ -27,7 +27,12 @@ import {
   textHeight,
 } from "../src/ui-layout";
 import type { TextSpot } from "../src/ui-layout";
-import { WIDEST_THINKING_LABEL, WINNABLE_ANSWERS, WINNABLE_LABEL } from "../src/winnable";
+import {
+  WIDEST_THINKING_LABEL,
+  WINNABLE_ANSWERS,
+  WINNABLE_LABEL,
+  answerLine,
+} from "../src/winnable";
 
 const landscape = (w: number, h: number, readable: boolean): BoardShape => ({
   w,
@@ -186,6 +191,22 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       expect(right(stuck.panel) - right(startOver)).toBe(margin);
       expect(bottom(stuck.panel) - bottom(ask)).toBe(margin);
       expect(stuck.titleY - stuck.panel.y).toBe(margin);
+      // The answer gets a taller panel, with more room above it than the
+      // button had; nothing else moves.
+      const answered = stuckPanel(shape, 1);
+      expect(inside(answered.panel, board)).toBe(true);
+      expect(answered.panel.h).toBeGreaterThan(stuck.panel.h);
+      expect({ ...answered, panel: stuck.panel }).toEqual(stuck);
+      expect(answered.panel.y).toBe(stuck.panel.y);
+      const buttonsBottom = bottom(answered.startOver);
+      for (const button of barButtons(shape)) {
+        expect(overlaps(answered.panel, button.hit)).toBe(false);
+      }
+      const answerBottom = answered.answerY + textHeight(style.scale);
+      expect(answered.answerY - buttonsBottom).toBeGreaterThan(stuck.ask.y - buttonsBottom);
+      // As much room below it as above, to the half pixel text can sit on.
+      const below = bottom(answered.panel) - answerBottom;
+      expect(Math.abs(below - (answered.answerY - buttonsBottom))).toBeLessThanOrEqual(0.5);
       const deal = dealPanel(shape, 9);
       expect(inside(deal.panel, board)).toBe(true);
       for (const rect of [deal.field, deal.start, deal.cancel]) {
@@ -210,7 +231,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
         expect(textWidth(label, style.scale)).toBeLessThanOrEqual(stuck.ask.w - 4);
       }
       for (const answer of WINNABLE_ANSWERS) {
-        expect(textWidth(answer.text, style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
+        expect(textWidth(answerLine(answer), style.scale)).toBeLessThanOrEqual(stuck.ask.w);
       }
     });
   },

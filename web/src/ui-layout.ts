@@ -317,21 +317,40 @@ export type StuckPanel = Readonly<{
   newDeal: Rect;
   /** Deals the same game again (issue #67). */
   startOver: Rect;
-  /** The WINNABLE? button, and where its answer goes once there is one
-      (issue #62). Its own row, so a tap aimed at the others can't ask. */
+  /** The WINNABLE? button (issue #62). Its own row, so a tap aimed at the
+      others can't ask. */
   ask: Rect;
+  /** The top of the answer that replaces the button (issue #68). */
+  answerY: number;
 }>;
 
 /** The NO MOVES LEFT notice: smaller than the win screen, since being stuck
     isn't the end of the world and the board should stay visible around it.
     Its buttons sit on a grid: every row has the same width, height and gap,
-    and the margin is the same on all four sides. UNDO and NEW split a row. */
-export const stuckPanel = (shape: BoardShape): StuckPanel => {
-  const { w, pad, gap, buttonH, lineDy, buttonsDy } = shape.readable
-    ? { w: panelW(shape), pad: 8, gap: 6, buttonH: 17, lineDy: 15, buttonsDy: 31 }
-    : { w: 121, pad: 8, gap: 5, buttonH: 11, lineDy: 10, buttonsDy: 21 };
+    and the margin is the same on all four sides. UNDO and NEW split a row.
+    `answerOpen` (0 to 1) is how far the panel has grown to give the answer as
+    much room below as above. It only grows downwards, so the buttons don't
+    move under a finger. */
+export const stuckPanel = (shape: BoardShape, answerOpen = 0): StuckPanel => {
+  const { w, pad, gap, buttonH, lineDy, buttonsDy, answerGap, grow } = shape.readable
+    ? {
+        w: panelW(shape),
+        pad: 8,
+        gap: 6,
+        buttonH: 17,
+        lineDy: 15,
+        buttonsDy: 31,
+        answerGap: 15,
+        grow: 8,
+      }
+    : { w: 121, pad: 8, gap: 5, buttonH: 11, lineDy: 10, buttonsDy: 21, answerGap: 12, grow: 5 };
   const h = pad + buttonsDy + 3 * buttonH + 2 * gap + pad;
-  const panel = { x: centredX(shape, w), y: Math.round((shape.h - h) / 2), w, h };
+  const panel = {
+    x: centredX(shape, w),
+    y: Math.round((shape.h - h) / 2),
+    w,
+    h: h + Math.round(grow * answerOpen),
+  };
   const x = panel.x + pad;
   const rowW = w - 2 * pad;
   const halfW = Math.floor((rowW - gap) / 2);
@@ -344,6 +363,7 @@ export const stuckPanel = (shape: BoardShape): StuckPanel => {
     newDeal: { x: x + rowW - halfW, y: rowY(0), w: halfW, h: buttonH },
     startOver: { x, y: rowY(1), w: rowW, h: buttonH },
     ask: { x, y: rowY(2), w: rowW, h: buttonH },
+    answerY: rowY(1) + buttonH + answerGap,
   };
 };
 
