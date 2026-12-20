@@ -102,6 +102,7 @@ This repo uses a single-context domain docs layout. See `docs/agents/domain.md`.
 
 - `cli/` and `web/` consume `core` only through its public exports.
 - Keep game rules in `core`; front ends handle input, layout, and rendering.
+- `server/` is the web app's usage log. The owner chose its fields (issue #69): don't log anything more without asking.
 - `web/` keeps pure logic (`layout.ts`, `moves.ts`) separate from canvas/DOM code so it can be unit tested.
 
 ## Non-goals (for now)
