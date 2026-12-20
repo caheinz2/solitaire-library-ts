@@ -89,9 +89,9 @@ that variable in the environment. Names are comma-separated, and a leading dot
 - **HINT** / `H` highlights a useful move; press again for the next one
 - When no useful move is left, a **NO MOVES LEFT** notice offers UNDO, START
   OVER or NEW (tap elsewhere or press `Esc` to keep looking)
-- **START OVER** / `R` on that notice puts the cards back to the
-  original deal in the same game: the clock, score and move count carry on, and
-  nothing is recorded in the stats
+- **START OVER** / `R` on that notice puts the cards back to the original
+  deal in the same game: the clock, score and move count carry on, and nothing
+  is recorded in the stats
 - **WINNABLE?** / `W` on that notice says whether the deal, as first dealt,
   could have been won: YES, NO or UNSURE (the search has a budget). It
   only searches once asked, so the answer never shows unless you want it

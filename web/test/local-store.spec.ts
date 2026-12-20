@@ -103,6 +103,7 @@ describe("isSavedGame", () => {
     expect(isSavedGame({ ...saved, startScore: null })).toBe(false);
     expect(isSavedGame({ ...saved, startScore: { points: "35", recycles: 2 } })).toBe(false);
     expect(isSavedGame({ ...saved, startScore: { points: 35 } })).toBe(false);
+    expect(isSavedGame({ ...saved, startScore: { points: -5, recycles: 0 } })).toBe(false);
   });
 });
 
