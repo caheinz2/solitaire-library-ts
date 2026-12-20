@@ -33,16 +33,25 @@ export class RecordingGame {
   private readonly moveLog: CoreMove[] = [];
   private readonly scores: MoveScore[] = [];
 
-  private constructor(private readonly game: Game) {}
+  private constructor(
+    private readonly game: Game,
+    // The score before the first move: START OVER deals the cards again
+    // without resetting it (issue #67).
+    readonly startScore: MoveScore,
+  ) {}
 
-  static deal(seed: number): RecordingGame {
-    return new RecordingGame(dealGame(seed));
+  static deal(seed: number, startScore: MoveScore = START_SCORE): RecordingGame {
+    return new RecordingGame(dealGame(seed), startScore);
   }
 
   // Re-deals `seed` and replays `log`. Returns null if any move is rejected
   // (for example a save from an older version with different rules).
-  static replay(seed: number, log: ReadonlyArray<CoreMove>): RecordingGame | null {
-    const game = RecordingGame.deal(seed);
+  static replay(
+    seed: number,
+    log: ReadonlyArray<CoreMove>,
+    startScore: MoveScore = START_SCORE,
+  ): RecordingGame | null {
+    const game = RecordingGame.deal(seed, startScore);
     try {
       return log.every((move) => game.apply(move)) ? game : null;
     } catch {
@@ -57,7 +66,7 @@ export class RecordingGame {
 
   // Points from moves so far (before the time penalty or win bonus).
   get score(): MoveScore {
-    return this.scores.at(-1) ?? START_SCORE;
+    return this.scores.at(-1) ?? this.startScore;
   }
 
   get stock(): Stock {

@@ -395,7 +395,7 @@ function createSession(seed: number): Session {
 }
 
 function restoreSession(saved: SavedGame): Session | null {
-  const game = RecordingGame.replay(saved.seed, saved.log);
+  const game = RecordingGame.replay(saved.seed, saved.log, saved.startScore);
   if (!game) return null;
   history.replaceState(null, "", `#${saved.seed}`);
   return {
@@ -418,6 +418,7 @@ const saveGame = (): void => {
     version: 1,
     seed: session.seed,
     log: [...session.game.log],
+    startScore: session.game.startScore,
     moves: session.moves,
     elapsedMs: session.startedAt === null ? null : performance.now() - session.startedAt,
     finishedSeconds: session.finishedSeconds,
@@ -610,6 +611,22 @@ const undo = (): void => {
   }
 };
 
+// Puts `next`, whose cards are as first dealt, on the table.
+const layOutDeal = (next: Session): void => {
+  cancelDrag();
+  wasteSteps = [];
+  session = next;
+  board = readBoard();
+  layout = computeLayout(board, shape);
+  hint = null;
+  stuckDismissed = false;
+  stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
+  confetti.length = 0;
+  dealAnimation();
+  startDealAutoPlay();
+  saveGame();
+};
+
 // Deals game `seed`, a random one unless given. Stats need nothing here: the
 // game being left was counted as played at its first move, and the new one
 // will be at its own, even if it is the same deal.
@@ -619,7 +636,7 @@ const newGame = (seed = randomSeed()): void => {
   // so the reloaded page deals it rather than resuming the old one.
   if (isUpdateReady()) {
     if (seed === session.seed) {
-      // Starting the same deal over: the numbers match, so the reloaded page
+      // The same deal again: the numbers match, so the reloaded page
       // resumes the save. Make that the fresh game (this reload's pagehide
       // saves the session again, so the session itself has to change).
       session = createSession(seed);
@@ -633,24 +650,25 @@ const newGame = (seed = randomSeed()): void => {
     return;
   }
   closeDealDialog();
-  cancelDrag();
-  wasteSteps = [];
-  session = createSession(seed);
-  board = readBoard();
-  layout = computeLayout(board, shape);
-  hint = null;
-  stuckDismissed = false;
-  stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
-  // Its answer is about the deal, so starting the same one over keeps it.
+  // Its answer is about the deal, so dealing the same one again keeps it.
   if (winnableCheck?.seed !== seed) winnableCheck = null;
-  confetti.length = 0;
-  dealAnimation();
-  startDealAutoPlay();
-  saveGame();
+  layOutDeal(createSession(seed));
 };
 
-// The same deal again from the beginning (issue #67).
-const startOver = (): void => newGame(session.seed);
+// The same cards again from the beginning, in the same game (issue #67): the
+// clock, score, move count and stats carry on. With nothing new starting, it
+// doesn't reload for a waiting update either; that's left to NEW.
+const startOver = (): void => {
+  const game = RecordingGame.deal(session.seed, session.game.score);
+  layOutDeal({
+    ...session,
+    game,
+    autoPlaying: false,
+    undoGroups: new UndoGroups(),
+    heldBack: new Set(),
+    stuck: game.isStuck,
+  });
+};
 
 // Each press of HINT shows the next useful move. With none left, it brings
 // back the NO MOVES LEFT notice instead.

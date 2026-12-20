@@ -1,4 +1,5 @@
 import type { CoreMove } from "../recording-game";
+import type { MoveScore } from "../scoring";
 import type { Stats } from "../stats";
 import type { UndoGroup } from "../undo-groups";
 
@@ -7,6 +8,9 @@ export type SavedGame = Readonly<{
   version: 1;
   seed: number;
   log: ReadonlyArray<CoreMove>;
+  // The score before the log's first move, if START OVER carried one over.
+  // Saves from before that (issue #67) don't have it.
+  startScore?: MoveScore;
   moves: number;
   // Play time so far; null until the first player move starts the clock.
   elapsedMs: number | null;
