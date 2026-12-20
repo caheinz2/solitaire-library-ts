@@ -64,15 +64,16 @@ export class Game {
     return areFoundationsComplete(this.gameState.foundations);
   }
 
-  // True when no move can make progress, even after cycling through the
-  // whole stock. A won game is not stuck.
+  // True when no chain of moves, however long, can turn a card over, play a
+  // card from the stock or waste, or win. A won game is not stuck.
   public get isStuck(): boolean {
     return isStuck(this.gameState);
   }
 
   // Legal moves that make progress, best first: moves to a foundation, then
   // tableau moves that turn a card over, then building moves, and drawing
-  // last. Moves that only shuffle cards around are left out. Reads the game
+  // last. Moves that only shuffle cards around are left out, and the list is
+  // empty when the game is stuck. Reads the game
   // without changing it, and judges this position alone: a card just pulled
   // down from a foundation is listed going straight back up.
   public usefulMoves(): Move[] {

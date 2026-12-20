@@ -1,6 +1,6 @@
 import { Game } from "../src/index.js";
 import type { Card, GameState, Move } from "../src/index.js";
-import { legalMoves, reachableWasteCards } from "../src/useful-moves.js";
+import { legalMoves } from "./legal-moves.js";
 import { getStateSnapshot } from "./test-selectors.js";
 import {
   createCard,
@@ -26,6 +26,17 @@ const play = (game: Game, move: Move): boolean => {
     case "foundationToTableau":
       return game.moveFoundationToTableau(move.foundationIndex, move.tableauIndex);
   }
+};
+
+// The web app's seeded RNG.
+const mulberry32 = (seed: number): (() => number) => {
+  let state = seed | 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 };
 
 const down = (rank: Card["rank"], suit: Card["suit"]): Card => createCard(rank, suit, false);
@@ -139,7 +150,7 @@ describe("Game.usefulMoves", () => {
 
   it("skips moving part of a run unless the uncovered card can go to a foundation", () => {
     const tableau = createTableau({
-      0: [createCard("9", "hearts"), createCard("8", "spades")],
+      0: [down("2", "clubs"), createCard("9", "hearts"), createCard("8", "spades")],
       1: [createCard("9", "diamonds")],
     });
 
@@ -165,6 +176,10 @@ describe("Game.usefulMoves", () => {
       tableau: createTableau({
         ...tableau,
         2: [down("2", "clubs"), createCard("K", "hearts")],
+        3: [createCard("K", "clubs")],
+        4: [createCard("K", "diamonds")],
+        5: [createCard("K", "spades")],
+        6: [createCard("J", "spades")],
       }),
     });
     expect(game.usefulMoves()).toContainEqual<Move>({
@@ -205,6 +220,8 @@ describe("Game.usefulMoves", () => {
           createCard("5", "diamonds"),
           createCard("4", "clubs"),
         ],
+        // Goes up after 5D, which turns a card over.
+        2: [down("2", "spades"), createCard("6", "diamonds")],
       }),
     });
 
@@ -258,26 +275,72 @@ describe("Game.usefulMoves", () => {
   });
 });
 
-describe("reachableWasteCards", () => {
-  it("collects every card that comes to the top of the waste in one draw-3 cycle", () => {
-    // Stock top is the end of the array; draws take 3 at a time.
-    const game = createGameWithState({
-      stock: [1, 2, 3, 4, 5, 6, 7].map((n) => down(RANKS[n] ?? "A", "clubs")),
-      waste: [createCard("K", "hearts")],
-    });
-    const state = stateOf(game);
-
-    // K on the waste; draws show 6, 3 and 2; after the recycle, 7 and 4.
-    expect(reachableWasteCards(state).map((card) => card.rank)).toEqual([
-      "K",
-      "6",
-      "3",
-      "2",
-      "7",
-      "4",
-    ]);
+// Deal #77477 after 59 moves (issue #74): 2♥ to 3♠ and 3♣ up, then both back
+// again, for ever. The face-down cards and the order under the waste's top
+// cards are made up; neither can matter.
+const issue74 = (overrides: Partial<GameState> = {}): Game => {
+  const hidden = (count: number): Card[] =>
+    Array.from({ length: count }, (_, index) => down(RANKS[index] ?? "A", "hearts"));
+  return createGameWithState({
+    waste: [createCard("9", "hearts"), createCard("K", "diamonds"), createCard("10", "clubs")],
+    foundations: createFoundations({
+      0: createFoundation("clubs", run("clubs", "2")),
+      1: createFoundation("spades", run("spades", "2")),
+      2: createFoundation("diamonds", run("diamonds", "A")),
+    }),
+    tableau: createTableau({
+      0: [createCard("K", "spades")],
+      1: [createCard("K", "clubs"), createCard("Q", "diamonds")],
+      2: [
+        ...hidden(1),
+        createCard("5", "clubs"),
+        createCard("4", "diamonds"),
+        createCard("3", "clubs"),
+        createCard("2", "hearts"),
+      ],
+      3: [...hidden(3), createCard("3", "hearts")],
+      4: [
+        ...hidden(4),
+        createCard("5", "spades"),
+        createCard("4", "hearts"),
+        createCard("3", "spades"),
+      ],
+      5: [...hidden(4), createCard("10", "spades")],
+      6: [...hidden(6), createCard("4", "clubs"), createCard("3", "diamonds")],
+    }),
+    ...overrides,
   });
-});
+};
+
+// How many cards are face down or in the stock and waste: progress lowers it.
+const hiddenAndTalon = (state: GameState): number =>
+  state.stock.length +
+  state.waste.length +
+  state.tableau.flat().filter((card) => !card.faceUp).length;
+
+// The definition of stuck taken literally: tries every legal move, whatever it
+// is, until one turns a card over or takes one from the stock or waste. Returns
+// null if there are too many positions to try.
+const bruteForceStuck = (start: GameState, limit: number): boolean | null => {
+  const before = hiddenAndTalon(start);
+  if (before === 0) return false;
+  const seen = new Set([JSON.stringify(start)]);
+  const open = [start];
+  for (let state = open.pop(); state; state = open.pop()) {
+    for (const move of legalMoves(state)) {
+      const game = createGameWithState(state);
+      play(game, move);
+      const next = stateOf(game);
+      if (hiddenAndTalon(next) < before) return false;
+      const key = JSON.stringify(next);
+      if (seen.has(key)) continue;
+      if (seen.size >= limit) return null;
+      seen.add(key);
+      open.push(next);
+    }
+  }
+  return true;
+};
 
 describe("Game.isStuck", () => {
   it("is true when no move makes progress, even after cycling the deck", () => {
@@ -317,5 +380,119 @@ describe("Game.isStuck", () => {
     expect(game.isWon).toBe(true);
     expect(game.isStuck).toBe(false);
     expect(game.usefulMoves()).toEqual([]);
+  });
+
+  it("is true when moves only go back and forth (issue #74)", () => {
+    const game = issue74();
+    expect(bruteForceStuck(stateOf(game), 5000)).toBe(true);
+    expect(game.isStuck).toBe(true);
+    expect(game.usefulMoves()).toEqual([]);
+
+    // And all the way round the loop.
+    const loop: Move[] = [
+      { kind: "tableauToTableau", from: 2, to: 4, count: 1 },
+      { kind: "tableauToFoundation", tableauIndex: 2, foundationIndex: 0 },
+      { kind: "foundationToTableau", foundationIndex: 0, tableauIndex: 2 },
+    ];
+    for (const move of loop) {
+      expect(play(game, move)).toBe(true);
+      expect(game.isStuck).toBe(true);
+      expect(game.usefulMoves()).toEqual([]);
+    }
+  });
+
+  it("is false in the same position once the loop leads somewhere", () => {
+    // The three of clubs is now right on the face-down card, so sending it up
+    // turns that over.
+    const { tableau } = stateOf(issue74());
+    const game = issue74({
+      tableau: createTableau({
+        ...tableau,
+        2: tableau[2].filter((card) => card.rank !== "5" && card.rank !== "4"),
+      }),
+    });
+    expect(game.isStuck).toBe(false);
+    expect(game.usefulMoves()).toContainEqual<Move>({
+      kind: "tableauToTableau",
+      from: 2,
+      to: 4,
+      count: 1,
+    });
+  });
+
+  it("offers only the way out when a loop is possible too", () => {
+    // The nine of hearts on top of the waste goes on the ten of spades.
+    const game = issue74({ waste: [createCard("10", "clubs"), createCard("9", "hearts")] });
+    expect(game.isStuck).toBe(false);
+    expect(game.usefulMoves()).toEqual<Move[]>([
+      { kind: "tableauToFoundation", tableauIndex: 4, foundationIndex: 1 },
+      { kind: "wasteToTableau", tableauIndex: 5 },
+    ]);
+  });
+
+  it("does not offer sending up a card the game still depends on", () => {
+    // 4♣ has a pile to itself: once up it can't come back, and 3♥ would have
+    // nowhere left to go.
+    const game = createGameWithState({
+      foundations: createFoundations({ 0: createFoundation("clubs", run("clubs", "3")) }),
+      tableau: createTableau({
+        0: [createCard("4", "clubs")],
+        1: [down("9", "spades"), createCard("3", "hearts")],
+      }),
+    });
+    expect(game.usefulMoves()).toEqual<Move[]>([
+      { kind: "tableauToTableau", from: 1, to: 0, count: 1 },
+    ]);
+  });
+
+  it("is false when it takes two foundation pulls in a row to get going", () => {
+    // 5♥ onto 6♠, then 4♠ onto 5♥, then the 3♦ from the waste.
+    const game = createGameWithState({
+      waste: [createCard("3", "diamonds")],
+      foundations: createFoundations({
+        0: createFoundation("hearts", run("hearts", "5")),
+        1: createFoundation("spades", run("spades", "4")),
+      }),
+      tableau: createTableau({ 0: [down("Q", "hearts"), createCard("6", "spades")] }),
+    });
+    expect(game.isStuck).toBe(false);
+    expect(game.usefulMoves()).toEqual<Move[]>([
+      { kind: "foundationToTableau", foundationIndex: 0, tableauIndex: 0 },
+    ]);
+  });
+
+  it("agrees with trying every move, and hints always lead to progress", () => {
+    let stuck = 0;
+    let shuffled = 0;
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const random = mulberry32(seed);
+      const game = Game.create({ rng: random });
+      for (let step = 0; step < 150 && !game.isWon; step += 1) {
+        const state = stateOf(game);
+        const useful = game.usefulMoves();
+        expect(useful.length === 0).toBe(game.isStuck);
+        const expected = bruteForceStuck(state, 300);
+        if (expected !== null) expect(game.isStuck).toBe(expected);
+        if (game.isStuck) {
+          stuck += 1;
+          break;
+        }
+        let onlyShuffles = useful.every((move) => move.kind !== "draw");
+        for (const move of useful) {
+          const after = createGameWithState(state);
+          expect(play(after, move)).toBe(true);
+          // Progress can be a mistake, but a shuffle must not end the game.
+          const progressed = hiddenAndTalon(stateOf(after)) < hiddenAndTalon(state);
+          if (progressed) onlyShuffles = false;
+          else expect(after.isStuck).toBe(false);
+        }
+        if (onlyShuffles) shuffled += 1;
+        // Mostly sensible play, with some aimless moves to reach odd positions.
+        const moves = random() < 0.8 ? useful : legalMoves(state);
+        play(game, moves[Math.floor(random() * moves.length)]!);
+      }
+    }
+    expect(stuck).toBeGreaterThan(5);
+    expect(shuffled).toBeGreaterThan(0);
   });
 });
