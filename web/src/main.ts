@@ -29,9 +29,9 @@ import { randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
 import {
   BAR_BUTTON_LABELS,
-  PICTURE_ICON_H,
-  PICTURE_ICON_W,
+  barButtonContent,
   barButtons,
+  centredIn,
   dealLabelRect as placeDealLabel,
   dealPanel as placeDealPanel,
   dealUnderlineDy,
@@ -42,11 +42,13 @@ import {
   panelButton,
   panelButtonRow,
   panelStyle,
+  pictureIconScale,
   START_OVER_LABEL,
   STUCK_LINE,
   USAGE_NOTE,
   stuckPanel as placeStuckPanel,
   textHeight,
+  textScale,
 } from "./ui-layout";
 import type { BarButtonId, TextSpot } from "./ui-layout";
 import { UndoGroups } from "./undo-groups";
@@ -1933,30 +1935,21 @@ const drawPictureIcon = (left: number, top: number, scale: number): void => {
 
 const drawButton = (button: Button): void => {
   const { rect } = button;
-  const scale = shape.readable ? 2 : 1;
+  const scale = textScale(shape);
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(rect.x, rect.y + 1, rect.w, rect.h);
   ctx.fillStyle = button.enabled ? PALETTE.back : PALETTE.slotDim;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
   ctx.fillStyle = button.enabled ? PALETTE.backLight : PALETTE.slot;
   ctx.fillRect(rect.x, rect.y, rect.w, 1);
-  const color = button.enabled ? PALETTE.text : PALETTE.textDim;
   if (button.id === "background") {
-    drawPictureIcon(
-      rect.x + Math.round((rect.w - PICTURE_ICON_W * scale) / 2),
-      rect.y + Math.round((rect.h - PICTURE_ICON_H * scale) / 2),
-      scale,
-    );
+    const icon = centredIn(rect, barButtonContent(shape, "background"));
+    drawPictureIcon(icon.x, icon.y, pictureIconScale(shape));
     return;
   }
-  drawText(
-    ctx,
-    button.label,
-    rect.x + Math.round((rect.w - textWidth(button.label, scale)) / 2),
-    rect.y + Math.round((rect.h - (scale === 1 ? 5 : 9)) / 2),
-    color,
-    scale,
-  );
+  const label = centredIn(rect, { w: textWidth(button.label, scale), h: textHeight(scale) });
+  const color = button.enabled ? PALETTE.text : PALETTE.textDisabled;
+  drawText(ctx, button.label, label.x, label.y, color, scale);
 };
 
 const drawBottomBar = (): void => {
