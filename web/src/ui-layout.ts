@@ -134,9 +134,14 @@ export const BAR_BUTTON_LABELS: Readonly<Record<BarButtonId, string>> = {
   background: "",
 };
 
-/** The picture icon's size in board pixels at text scale 1. */
+/** The picture icon's size in its own pixels. */
 export const PICTURE_ICON_W = 9;
 export const PICTURE_ICON_H = 7;
+
+/** How many board pixels one of the icon's pixels takes. Less than double in
+    the readable style: the icon is taller than a letter, and doubled it would
+    fill its button from edge to edge (issue #72). */
+export const pictureIconScale = (shape: BoardShape): number => (shape.readable ? 1.5 : 1);
 
 export type ButtonSpot<Id extends string> = Readonly<{
   id: Id;
@@ -149,25 +154,42 @@ export type ButtonSpot<Id extends string> = Readonly<{
 /** How tall a button is for a text scale. */
 export const buttonHeight = (scale: number): number => (scale === 1 ? 10 : 15);
 
-const BUTTON_PAD = 8;
-const barButtonW = (id: BarButtonId, scale: number): number =>
-  id === "background"
-    ? PICTURE_ICON_W * scale + BUTTON_PAD
-    : textWidth(BAR_BUTTON_LABELS[id], scale) + BUTTON_PAD;
+// The render buffer has two pixels to each board pixel, so half a board pixel
+// is the finest step that stays crisp.
+const snap = (value: number): number => Math.round(value * 2) / 2;
 
-// The buttons along the bottom bar of the normal portrait board, as they have
-// always been. They are only 10px tall (about 18 CSS px on a phone), so taps
-// count anywhere in the bar's full height above or below them.
-const NORMAL_BAR: ReadonlyArray<readonly [BarButtonId, number, number]> = [
-  ["undo", 7, 25],
-  ["new", 36, 21],
-  ["stats", 61, 27],
-  ["hint", 92, 25],
-];
+/** Where a button's label or icon goes: in the middle of it, the same way for
+    every button. */
+export const centredIn = (
+  rect: Rect,
+  content: Readonly<{ w: number; h: number }>,
+): Readonly<{ x: number; y: number }> => ({
+  x: snap(rect.x + (rect.w - content.w) / 2),
+  y: snap(rect.y + (rect.h - content.h) / 2),
+});
+
+/** The size of what a bar button shows: its label's ink, or the icon. */
+export const barButtonContent = (
+  shape: BoardShape,
+  id: BarButtonId,
+): Readonly<{ w: number; h: number }> => {
+  if (id === "background") {
+    const scale = pictureIconScale(shape);
+    return { w: PICTURE_ICON_W * scale, h: PICTURE_ICON_H * scale };
+  }
+  const scale = textScale(shape);
+  return { w: textWidth(BAR_BUTTON_LABELS[id], scale), h: textHeight(scale) };
+};
+
+// An upright board's bar: every button has the same room either side of its
+// label and the same gap to the next. The two together fill the bar, leaving
+// about the margin the counters in the top bar have.
+type BarStyle = Readonly<{ barH: number; top: number; pad: number; gap: number }>;
+const NORMAL_BAR: BarStyle = { barH: BAR_H, top: 3, pad: 10, gap: 4 };
+const READABLE_BAR: BarStyle = { barH: READABLE_BAR_H, top: 4, pad: 4, gap: 3 };
 
 export const barButtons = (shape: BoardShape): ReadonlyArray<ButtonSpot<BarButtonId>> => {
-  const scale = textScale(shape);
-  const h = buttonHeight(scale);
+  const h = buttonHeight(textScale(shape));
   if (shape.landscape) {
     // Stacked under the waste, as wide as the column, ending at its foot.
     const { right } = landscapeColumns(shape);
@@ -180,42 +202,18 @@ export const barButtons = (shape: BoardShape): ReadonlyArray<ButtonSpot<BarButto
       return { id, rect, hit: { x: rect.x, y: y - 1, w: rect.w, h: step } };
     });
   }
-  if (shape.readable) {
-    // Sized to their labels and spread across the bar.
-    const barTop = shape.h - READABLE_BAR_H;
-    const y = barTop + 4;
-    const widths = BAR_BUTTON_IDS.map((id) => barButtonW(id, scale));
-    const margin = 3;
-    const total = widths.reduce((sum, w) => sum + w, 0);
-    const gap = Math.floor((shape.w - margin * 2 - total) / (widths.length - 1));
-    let x = margin;
-    return BAR_BUTTON_IDS.map((id, index) => {
-      const w = widths[index] ?? 0;
-      // The last one keeps to the right edge whatever the rounding.
-      const left = index === BAR_BUTTON_IDS.length - 1 ? shape.w - margin - w : x;
-      x += w + gap;
-      const rect = { x: left, y, w, h };
-      return {
-        id,
-        rect,
-        hit: { x: left - gap / 2, y: barTop, w: w + gap, h: READABLE_BAR_H },
-      };
-    });
-  }
-  const y = shape.h - BAR_H + 3;
-  const spots: ButtonSpot<BarButtonId>[] = NORMAL_BAR.map(([id, x, w]) => ({
-    id,
-    rect: { x, y, w, h },
-    hit: { x: x - 1, y: shape.h - BAR_H, w: w + 2, h: BAR_H },
-  }));
-  // The picture icon at the far right.
-  const bgRect = { x: shape.w - 7 - 15, y, w: 15, h };
-  spots.push({
-    id: "background",
-    rect: bgRect,
-    hit: { x: bgRect.x - 1, y: shape.h - BAR_H, w: bgRect.w + 2, h: BAR_H },
+  const { barH, top, pad, gap } = shape.readable ? READABLE_BAR : NORMAL_BAR;
+  const barTop = shape.h - barH;
+  const widths = BAR_BUTTON_IDS.map((id) => barButtonContent(shape, id).w + pad * 2);
+  const total = widths.reduce((sum, w) => sum + w, 0) + gap * (widths.length - 1);
+  let x = snap((shape.w - total) / 2);
+  return BAR_BUTTON_IDS.map((id, index) => {
+    const rect = { x, y: barTop + top, w: widths[index] ?? 0, h };
+    x += rect.w + gap;
+    // The buttons are small on a phone, so taps count for the bar's full
+    // height and up to halfway to the next button.
+    return { id, rect, hit: { x: rect.x - gap / 2, y: barTop, w: rect.w + gap, h: barH } };
   });
-  return spots;
 };
 
 // ---------------------------------------------------------------------------

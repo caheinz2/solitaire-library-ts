@@ -12,7 +12,10 @@ import {
 import type { BoardShape, Rect } from "../src/layout";
 import { textWidth } from "../src/pixel-font";
 import {
+  BAR_BUTTON_LABELS,
+  barButtonContent,
   barButtons,
+  centredIn,
   dealLabelRect,
   dealPanel,
   fittingScale,
@@ -25,6 +28,7 @@ import {
   STUCK_LINE,
   stuckPanel,
   textHeight,
+  textScale,
 } from "../src/ui-layout";
 import type { TextSpot } from "../src/ui-layout";
 import {
@@ -136,12 +140,56 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       );
     });
 
-    it("fits each label inside its button", () => {
-      const scale = shape.readable ? 2 : 1;
-      for (const button of barButtons(shape)) {
-        if (button.id === "background") continue;
-        const label = button.id.toUpperCase();
-        expect(textWidth(label, scale)).toBeLessThanOrEqual(button.rect.w - 2);
+    // Issue #72: one button looked smaller than the rest.
+    it("gives every bar button the same height, label size and padding", () => {
+      const buttons = barButtons(shape).map(({ id, rect }) => {
+        const content = barButtonContent(shape, id);
+        const at = centredIn(rect, content);
+        return {
+          id,
+          rect,
+          content,
+          left: at.x - rect.x,
+          right: rect.x + rect.w - at.x - content.w,
+          above: at.y - rect.y,
+          below: rect.y + rect.h - at.y - content.h,
+        };
+      });
+      const same = (values: ReadonlyArray<number>): void => expect(new Set(values).size).toBe(1);
+      same(buttons.map(({ rect }) => rect.h));
+      for (const { left, right, above, below } of buttons) {
+        // In the middle, to the half pixel that text and icons can sit on.
+        expect(Math.abs(left - right)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(above - below)).toBeLessThanOrEqual(0.5);
+        expect(Math.min(left, right)).toBeGreaterThanOrEqual(1);
+        expect(Math.min(above, below)).toBeGreaterThanOrEqual(1);
+      }
+      const labels = buttons.filter(({ id }) => id !== "background");
+      for (const { id, content } of labels) {
+        expect(content).toEqual({
+          w: textWidth(BAR_BUTTON_LABELS[id], textScale(shape)),
+          h: textHeight(textScale(shape)),
+        });
+      }
+      same(labels.map(({ above }) => above));
+      const gaps = buttons.slice(1).map(({ rect }, index) => {
+        const before = buttons[index]?.rect ?? rect;
+        return shape.landscape ? rect.y - before.y - before.h : rect.x - before.x - before.w;
+      });
+      same(gaps);
+      if (shape.landscape) {
+        // A column: the buttons share their edges, and labels are centred.
+        same(buttons.map(({ rect }) => rect.x));
+        same(buttons.map(({ rect }) => rect.w));
+      } else {
+        // A row: the same room either side of every label, and the row fills
+        // the bar with even margins.
+        same(buttons.flatMap(({ left, right }) => [left, right]));
+        same(buttons.map(({ rect }) => rect.y));
+        const first = buttons[0]?.rect ?? board;
+        const last = buttons.at(-1)?.rect ?? board;
+        expect(Math.abs(first.x - (shape.w - last.x - last.w))).toBeLessThanOrEqual(0.5);
+        expect(first.x).toBeLessThanOrEqual(4);
       }
     });
 
@@ -261,14 +309,14 @@ describe("the normal portrait board's text and buttons", () => {
     expect(plan.sceneLabel.toast).toBe(false);
   });
 
-  it("keeps the buttons where they were", () => {
+  it("spreads the buttons across the bar (issue #72)", () => {
     const rects = barButtons(portraitShape(356)).map((button) => button.rect);
     expect(rects).toEqual([
-      { x: 7, y: 343, w: 25, h: 10 },
-      { x: 36, y: 343, w: 21, h: 10 },
-      { x: 61, y: 343, w: 27, h: 10 },
-      { x: 92, y: 343, w: 25, h: 10 },
-      { x: 171, y: 343, w: 15, h: 10 },
+      { x: 4, y: 343, w: 35, h: 10 },
+      { x: 43, y: 343, w: 31.5, h: 10 },
+      { x: 78.5, y: 343, w: 39, h: 10 },
+      { x: 121.5, y: 343, w: 35, h: 10 },
+      { x: 160.5, y: 343, w: 29, h: 10 },
     ]);
   });
 });

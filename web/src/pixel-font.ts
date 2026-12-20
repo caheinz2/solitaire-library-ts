@@ -103,7 +103,8 @@ export const textWidth = (text: string, scale = 1): number => {
 };
 
 // Draws onto a context whose transform maps board pixels to SUBPIXELS buffer
-// pixels each; x and y are in board pixels. Runs of ink in a row become one
+// pixels each; x and y are in board pixels, and snap to the nearest buffer
+// pixel. Runs of ink in a row become one
 // rect, which keeps the per-frame fill count down.
 export const drawText = (
   ctx: CanvasRenderingContext2D,
@@ -115,8 +116,8 @@ export const drawText = (
 ): void => {
   ctx.fillStyle = color;
   const unit = scale / SUBPIXELS;
-  const top = Math.round(y);
-  let cursorX = Math.round(x);
+  const top = Math.round(y * SUBPIXELS) / SUBPIXELS;
+  let cursorX = Math.round(x * SUBPIXELS) / SUBPIXELS;
 
   for (const char of text.toUpperCase()) {
     glyphFor(char).forEach((row, rowIndex) => {
