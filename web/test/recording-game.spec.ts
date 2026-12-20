@@ -1,4 +1,5 @@
 import { RecordingGame } from "../src/recording-game";
+import { FREE_PASSES, POINTS } from "../src/scoring";
 
 const snapshot = (game: RecordingGame) =>
   JSON.stringify({
@@ -39,6 +40,25 @@ describe("RecordingGame", () => {
       expect(snapshot(replayed!)).toBe(snapshot(game));
     }
     expect(replayed!.canUndo).toBe(false);
+  });
+
+  it("carries a score over to the same cards dealt again", () => {
+    const carried = { points: 35, recycles: FREE_PASSES - 1 };
+    const again = RecordingGame.deal(7, carried);
+
+    expect(snapshot(again)).toBe(snapshot(RecordingGame.deal(7)));
+    expect(again.log).toEqual([]);
+    expect(again.canUndo).toBe(false);
+    expect(again.score).toEqual(carried);
+
+    // Scoring goes on from there: the first recycle already costs, as the
+    // free passes were used up before the cards went back.
+    while (again.score.recycles === carried.recycles) again.draw();
+    expect(again.score).toEqual({ points: 35 + POINTS.recycle, recycles: FREE_PASSES });
+
+    expect(RecordingGame.replay(7, again.log, carried)!.score).toEqual(again.score);
+    while (again.undo());
+    expect(again.score).toEqual(carried);
   });
 
   it("refuses a log with a move the deal doesn't allow", () => {

@@ -96,6 +96,15 @@ describe("isSavedGame", () => {
     expect(isSavedGame({ ...saved, moves: undefined })).toBe(false);
     expect(isSavedGame({ ...saved, autoPlaying: undefined })).toBe(false);
   });
+
+  it("takes saves with or without a carried-over score", () => {
+    expect(isSavedGame({ ...saved, startScore: undefined })).toBe(true);
+    expect(isSavedGame({ ...saved, startScore: { points: 35, recycles: 2 } })).toBe(true);
+    expect(isSavedGame({ ...saved, startScore: null })).toBe(false);
+    expect(isSavedGame({ ...saved, startScore: { points: "35", recycles: 2 } })).toBe(false);
+    expect(isSavedGame({ ...saved, startScore: { points: 35 } })).toBe(false);
+    expect(isSavedGame({ ...saved, startScore: { points: -5, recycles: 0 } })).toBe(false);
+  });
 });
 
 describe("shouldResume", () => {
