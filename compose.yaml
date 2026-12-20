@@ -24,9 +24,10 @@ services:
     read_only: true
     environment:
       # Reverse proxies whose X-Forwarded-For is believed. The default is the
-      # range Docker gives its networks, which is where a proxy running on this
-      # machine appears to call from. Set it in the environment or in .env.
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12}
+      # range Docker normally gives its networks, which is where a proxy running
+      # on this machine appears to call from. Set it in the environment or in
+      # .env; empty trusts none.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES-172.16.0.0/12}
     volumes:
       - usage-log:/data
 

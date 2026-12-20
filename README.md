@@ -162,7 +162,8 @@ The web app tells its own server when a game is played, for one reason: to know
 whether people use it. There are no accounts, ads, third-party analytics or
 tracking, and nothing is sold or shared. The STATS panel says so in the app.
 
-Each game sends at most two events:
+Each game sends two events at most (the same game open in two tabs can end
+twice; the summary counts it once):
 
 - **start**, at the first move
 - **outcome**, when the game is over: `won`, or on leaving it for another deal
@@ -188,7 +189,7 @@ The server appends one JSON object per line to `usage.jsonl` on the `usage-log`
 Docker volume, which rebuilds and redeploys leave alone (`docker compose down -v`
 deletes it). A file is rotated at 10 MB and nine old ones are kept. Requests
 that don't match the fields above exactly are rejected, and each address may
-send 30 events a minute.
+send 30 events a minute (600 for everyone together).
 
 ```sh
 docker compose exec api node dist/summarise.js   # games per day, win rate, repeated deals
@@ -198,10 +199,12 @@ docker compose exec api tail /data/usage.jsonl   # the raw log
 **Behind a reverse proxy**, the client's address comes from `X-Forwarded-For`,
 which is only believed from the proxies in `TRUSTED_PROXIES` (comma-separated
 addresses or CIDR ranges, in the environment or an untracked `.env` next to
-`compose.yaml`). The default, `172.16.0.0/12`, covers a proxy on the Docker host
-itself. For one on another machine, set that machine's address and keep the
-default range if you need both. If every event shows the proxy's address, it
-isn't in the list.
+`compose.yaml`; empty trusts none). The default, `172.16.0.0/12`, covers a proxy
+on the Docker host itself. For one on another machine, set that machine's address
+and keep the default range if you need both. If every event shows the proxy's
+address, it isn't in the list. Docker can make some direct connections (IPv6 ones,
+say) look like they come from its own network too, so with the default range those
+clients could claim another address.
 
 To try it in development, run `npm --workspace @caheinz2/solitaire-server run start`
 and set `DEV_API_URL=http://127.0.0.1:8787` in `web/.env.local`. The log then goes
