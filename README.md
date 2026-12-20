@@ -90,8 +90,8 @@ that variable in the environment. Names are comma-separated, and a leading dot
 - When no useful move is left, a **NO MOVES LEFT** notice offers UNDO, START
   OVER or NEW (tap elsewhere or press `Esc` to keep looking)
 - **START OVER** / `R` on that notice deals the same game again from the
-  beginning. In the stats it counts like NEW: the attempt you leave stays a
-  loss, and the new one counts as played from its first move
+  beginning. In the stats it counts like NEW: an attempt you made a move in
+  stays counted, and the new one counts as played from its first move
 - **WINNABLE?** / `W` on that notice says whether the deal, as first dealt,
   could have been won: YES, NO or COULDN'T TELL (the search has a budget). It
   only searches once asked, so the answer never shows unless you want it

@@ -60,14 +60,7 @@ import {
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
-import {
-  WIDEST_THINKING_LABEL,
-  WINNABLE_LABEL,
-  runSlice,
-  solveDeal,
-  thinkingLabel,
-  winnableAnswer,
-} from "./winnable";
+import { WINNABLE_LABEL, runSlice, solveDeal, thinkingLabel, winnableAnswer } from "./winnable";
 import type { WinnableAnswer } from "./winnable";
 import { displayScore, finalScore } from "./scoring";
 import {
@@ -621,6 +614,8 @@ const newGame = (seed = randomSeed()): void => {
       // resumes the save. Make that the fresh game (this reload's pagehide
       // saves the session again, so the session itself has to change).
       session = createSession(seed);
+      board = readBoard();
+      relayout();
       startDealAutoPlay();
       saveGame();
     }
@@ -1068,14 +1063,6 @@ const statsButtons = (): Button[] =>
         ["close", "CLOSE"],
       ]);
 
-const placeStuck = () =>
-  placeStuckPanel(
-    shape,
-    textWidth(WIDEST_THINKING_LABEL) > textWidth(WINNABLE_LABEL)
-      ? WIDEST_THINKING_LABEL
-      : WINNABLE_LABEL,
-  );
-
 // The WINNABLE? search for this deal, if the player has asked.
 const currentWinnableCheck = (): WinnableCheck | null =>
   winnableCheck?.seed === session.seed ? winnableCheck : null;
@@ -1108,7 +1095,7 @@ const winnableSlice = (now: number): void => {
 };
 
 const stuckButtons = (): Button[] => {
-  const placed = placeStuck();
+  const placed = placeStuckPanel(shape);
   const check = currentWinnableCheck();
   // Once asked, the button stays a dead spot (drawn while thinking, then
   // hidden under the answer), so a quick second tap can't close the notice
@@ -1126,8 +1113,8 @@ const stuckButtons = (): Button[] => {
       rect: placed.undo,
       enabled: session.undoGroups.canUndo,
     },
-    { id: "stuckStartOver", label: START_OVER_LABEL, rect: placed.startOver, enabled: true },
     { id: "stuckNew", label: "NEW", rect: placed.newDeal, enabled: true },
+    { id: "stuckStartOver", label: START_OVER_LABEL, rect: placed.startOver, enabled: true },
     ask,
   ];
 };
@@ -1916,7 +1903,7 @@ const ANSWER_COLORS: Readonly<Record<WinnableAnswer["tone"], string>> = {
 };
 
 const drawStuckNotice = (): void => {
-  const placed = placeStuck();
+  const placed = placeStuckPanel(shape);
   const PANEL = placed.panel;
   const scale = panelStyle(shape).scale;
   ctx.fillStyle = "rgba(12, 9, 18, 0.3)";

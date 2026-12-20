@@ -306,9 +306,6 @@ export const panelButtonRow = (shape: BoardShape, panel: Rect, slots: number): R
   }));
 };
 
-// A smaller panel than the win screen: being stuck isn't the end of the
-// world, and the board stays visible around it.
-const STUCK_PANEL_W = 151;
 export const STUCK_LINE = "UNDO OR TRY AGAIN";
 export const START_OVER_LABEL = "START OVER";
 
@@ -317,57 +314,36 @@ export type StuckPanel = Readonly<{
   titleY: number;
   lineY: number;
   undo: Rect;
-  /** Deals the same game again (issue #67). Between UNDO and NEW, or on a
-      row of its own in the readable style, whose text is too wide for that. */
-  startOver: Rect;
   newDeal: Rect;
+  /** Deals the same game again (issue #67). */
+  startOver: Rect;
   /** The WINNABLE? button, and where its answer goes once there is one
       (issue #62). Its own row, so a tap aimed at the others can't ask. */
   ask: Rect;
 }>;
 
-/** The NO MOVES LEFT notice. `askLabel` is the widest text the WINNABLE?
-    button shows, so the button keeps one size while its label changes. */
-export const stuckPanel = (shape: BoardShape, askLabel: string): StuckPanel => {
-  if (!shape.readable) {
-    const panel = {
-      x: centredX(shape, STUCK_PANEL_W),
-      y: Math.round(shape.h / 2 - 39),
-      w: STUCK_PANEL_W,
-      h: 62,
-    };
-    const y = panel.y + 32;
-    const askW = textWidth(askLabel, 1) + 8;
-    const startOverW = textWidth(START_OVER_LABEL, 1) + 8;
-    const startOver = { x: centredX(shape, startOverW), y, w: startOverW, h: 10 };
-    const buttonW = 25;
-    const gap = 6;
-    return {
-      panel,
-      titleY: panel.y + 9,
-      lineY: panel.y + 19,
-      undo: { x: startOver.x - gap - buttonW, y, w: buttonW, h: 10 },
-      startOver,
-      newDeal: { x: startOver.x + startOver.w + gap, y, w: buttonW, h: 10 },
-      ask: { x: centredX(shape, askW), y: y + 14, w: askW, h: 10 },
-    };
-  }
-  const center = Math.round(shape.w / 2);
-  const w = panelW(shape);
-  const h = 104;
+/** The NO MOVES LEFT notice: smaller than the win screen, since being stuck
+    isn't the end of the world and the board should stay visible around it.
+    Its buttons sit on a grid: every row has the same width, height and gap,
+    and the margin is the same on all four sides. UNDO and NEW split a row. */
+export const stuckPanel = (shape: BoardShape): StuckPanel => {
+  const { w, pad, gap, buttonH, lineDy, buttonsDy } = shape.readable
+    ? { w: panelW(shape), pad: 8, gap: 6, buttonH: 17, lineDy: 15, buttonsDy: 31 }
+    : { w: 121, pad: 8, gap: 5, buttonH: 11, lineDy: 10, buttonsDy: 21 };
+  const h = pad + buttonsDy + 3 * buttonH + 2 * gap + pad;
   const panel = { x: centredX(shape, w), y: Math.round((shape.h - h) / 2), w, h };
-  const y = panel.y + 41;
-  const buttonW = 44;
-  const askW = textWidth(askLabel, 2) + 10;
-  const startOverW = textWidth(START_OVER_LABEL, 2) + 10;
+  const x = panel.x + pad;
+  const rowW = w - 2 * pad;
+  const halfW = Math.floor((rowW - gap) / 2);
+  const rowY = (row: number): number => panel.y + pad + buttonsDy + row * (buttonH + gap);
   return {
     panel,
-    titleY: panel.y + 7,
-    lineY: panel.y + 23,
-    undo: { x: center - 4 - buttonW, y, w: buttonW, h: 15 },
-    newDeal: { x: center + 4, y, w: buttonW, h: 15 },
-    startOver: { x: centredX(shape, startOverW), y: y + 21, w: startOverW, h: 15 },
-    ask: { x: centredX(shape, askW), y: y + 42, w: askW, h: 15 },
+    titleY: panel.y + pad,
+    lineY: panel.y + pad + lineDy,
+    undo: { x, y: rowY(0), w: halfW, h: buttonH },
+    newDeal: { x: x + rowW - halfW, y: rowY(0), w: halfW, h: buttonH },
+    startOver: { x, y: rowY(1), w: rowW, h: buttonH },
+    ask: { x, y: rowY(2), w: rowW, h: buttonH },
   };
 };
 

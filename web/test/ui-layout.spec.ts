@@ -164,7 +164,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
           expect(inside(rect, panel)).toBe(true);
         }
       }
-      const stuck = stuckPanel(shape, WIDEST_THINKING_LABEL);
+      const stuck = stuckPanel(shape);
       expect(inside(stuck.panel, board)).toBe(true);
       const others = [stuck.undo, stuck.startOver, stuck.newDeal];
       for (const rect of [...others, stuck.ask]) expect(inside(rect, stuck.panel)).toBe(true);
@@ -173,6 +173,19 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       expect(overlaps(stuck.startOver, stuck.newDeal)).toBe(false);
       // Its own row, below the others.
       for (const rect of others) expect(stuck.ask.y).toBeGreaterThan(rect.y + rect.h);
+      // A grid: rows share their edges, height and gap, with even margins.
+      const right = (rect: Rect): number => rect.x + rect.w;
+      const bottom = (rect: Rect): number => rect.y + rect.h;
+      const { undo, newDeal, startOver, ask } = stuck;
+      expect([undo.x, ask.x]).toEqual([startOver.x, startOver.x]);
+      expect([right(newDeal), right(ask)]).toEqual([right(startOver), right(startOver)]);
+      expect(newDeal.w).toBe(undo.w);
+      expect([undo.h, newDeal.h, ask.h]).toEqual(Array(3).fill(startOver.h));
+      expect(startOver.y - bottom(undo)).toBe(ask.y - bottom(startOver));
+      const margin = startOver.x - stuck.panel.x;
+      expect(right(stuck.panel) - right(startOver)).toBe(margin);
+      expect(bottom(stuck.panel) - bottom(ask)).toBe(margin);
+      expect(stuck.titleY - stuck.panel.y).toBe(margin);
       const deal = dealPanel(shape, 9);
       expect(inside(deal.panel, board)).toBe(true);
       for (const rect of [deal.field, deal.start, deal.cancel]) {
@@ -190,7 +203,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       for (const line of widest) {
         expect(textWidth(line, style.scale)).toBeLessThanOrEqual(panel.w - 4);
       }
-      const stuck = stuckPanel(shape, WIDEST_THINKING_LABEL);
+      const stuck = stuckPanel(shape);
       expect(textWidth(STUCK_LINE, style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
       expect(textWidth(START_OVER_LABEL, style.scale)).toBeLessThanOrEqual(stuck.startOver.w - 4);
       for (const label of [WINNABLE_LABEL, WIDEST_THINKING_LABEL]) {
