@@ -104,8 +104,8 @@ export const textWidth = (text: string, scale = 1): number => {
 
 // Draws onto a context whose transform maps board pixels to SUBPIXELS buffer
 // pixels each; x and y are in board pixels, and snap to the nearest buffer
-// pixel. Runs of ink in a row become one
-// rect, which keeps the per-frame fill count down.
+// pixel. Runs of ink in a row become one rect, which keeps the per-frame fill
+// count down.
 export const drawText = (
   ctx: CanvasRenderingContext2D,
   text: string,

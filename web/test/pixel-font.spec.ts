@@ -1,4 +1,4 @@
-import { glyphTable, textWidth } from "../src/pixel-font";
+import { drawText, glyphTable, textWidth } from "../src/pixel-font";
 
 describe("glyphTable", () => {
   const glyphs = Object.entries(glyphTable);
@@ -48,5 +48,25 @@ describe("textWidth", () => {
 
   it("scales", () => {
     expect(textWidth("MOVES", 2)).toBe(2 * textWidth("MOVES"));
+  });
+});
+
+describe("drawText", () => {
+  // The top left corner of what it draws: an E's ink starts in its corner.
+  const drawnAt = (x: number, y: number): readonly [number, number] => {
+    const rects: (readonly [number, number])[] = [];
+    const ctx = {
+      fillStyle: "",
+      fillRect: (left: number, top: number) => rects.push([left, top]),
+    } as unknown as CanvasRenderingContext2D;
+    drawText(ctx, "E", x, y, "#fff");
+    return [Math.min(...rects.map(([left]) => left)), Math.min(...rects.map(([, top]) => top))];
+  };
+
+  // Labels centred on a half pixel must stay there (issue #72).
+  it("snaps to the nearest half board pixel", () => {
+    expect(drawnAt(88.5, 3)).toEqual([88.5, 3]);
+    expect(drawnAt(88.3, 2.6)).toEqual([88.5, 2.5]);
+    expect(drawnAt(88.1, 2.9)).toEqual([88, 3]);
   });
 });

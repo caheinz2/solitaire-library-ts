@@ -2,12 +2,21 @@
 // the buttons, and the panels drawn over the board. Pure, so every shape can
 // be checked in unit tests; main.ts draws what this places.
 //
-// The portrait board keeps the places it has always had. The readable style
+// The normal portrait board's counters and panels keep the places they have
+// always had; its buttons fill the bar (issue #72). The readable style
 // (issue #57) doubles every text size, which needs a two-row top bar, wider
 // buttons and taller panels. A landscape board has no bars: the score and
 // clock stand under the foundations and the buttons under the waste.
 
-import { BAR_H, CARD_H, HUD_H, READABLE_BAR_H, READABLE_HUD_H, landscapeColumns } from "./layout";
+import {
+  BAR_H,
+  BUFFER_SCALE,
+  CARD_H,
+  HUD_H,
+  READABLE_BAR_H,
+  READABLE_HUD_H,
+  landscapeColumns,
+} from "./layout";
 import type { BoardShape, Rect } from "./layout";
 import { textWidth } from "./pixel-font";
 
@@ -135,8 +144,8 @@ export const BAR_BUTTON_LABELS: Readonly<Record<BarButtonId, string>> = {
 };
 
 /** The picture icon's size in its own pixels. */
-export const PICTURE_ICON_W = 9;
-export const PICTURE_ICON_H = 7;
+const PICTURE_ICON_W = 9;
+const PICTURE_ICON_H = 7;
 
 /** How many board pixels one of the icon's pixels takes. Less than double in
     the readable style: the icon is taller than a letter, and doubled it would
@@ -154,9 +163,9 @@ export type ButtonSpot<Id extends string> = Readonly<{
 /** How tall a button is for a text scale. */
 export const buttonHeight = (scale: number): number => (scale === 1 ? 10 : 15);
 
-// The render buffer has two pixels to each board pixel, so half a board pixel
-// is the finest step that stays crisp.
-const snap = (value: number): number => Math.round(value * 2) / 2;
+// To the nearest pixel of the render buffer (half a board pixel), the finest
+// step that stays crisp.
+const snap = (value: number): number => Math.round(value * BUFFER_SCALE) / BUFFER_SCALE;
 
 /** Where a button's label or icon goes: in the middle of it, the same way for
     every button. */
@@ -211,8 +220,10 @@ export const barButtons = (shape: BoardShape): ReadonlyArray<ButtonSpot<BarButto
     const rect = { x, y: barTop + top, w: widths[index] ?? 0, h };
     x += rect.w + gap;
     // The buttons are small on a phone, so taps count for the bar's full
-    // height and up to halfway to the next button.
-    return { id, rect, hit: { x: rect.x - gap / 2, y: barTop, w: rect.w + gap, h: barH } };
+    // height, up to halfway to the next button or all the way to the edge.
+    const left = index === 0 ? 0 : rect.x - gap / 2;
+    const right = index === BAR_BUTTON_IDS.length - 1 ? shape.w : rect.x + rect.w + gap / 2;
+    return { id, rect, hit: { x: left, y: barTop, w: right - left, h: barH } };
   });
 };
 

@@ -190,6 +190,13 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
         const last = buttons.at(-1)?.rect ?? board;
         expect(Math.abs(first.x - (shape.w - last.x - last.w))).toBeLessThanOrEqual(0.5);
         expect(first.x).toBeLessThanOrEqual(4);
+        // Taps count all along the bar, with no dead strips.
+        let edge = 0;
+        for (const { hit } of barButtons(shape)) {
+          expect(hit.x).toBe(edge);
+          edge = hit.x + hit.w;
+        }
+        expect(edge).toBe(shape.w);
       }
     });
 
