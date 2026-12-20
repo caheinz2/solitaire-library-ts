@@ -426,6 +426,53 @@ describe("Game.isStuck", () => {
     ]);
   });
 
+  it("does not offer a swap when a card can be turned over without it", () => {
+    // Moving 4D to 5S would free 5C to go up, but then 5S is the one covered:
+    // following that hint went round in circles.
+    const game = createGameWithState({
+      foundations: createFoundations({
+        0: createFoundation("clubs", run("clubs", "4")),
+        1: createFoundation("spades", run("spades", "4")),
+      }),
+      tableau: createTableau({
+        0: [down("9", "hearts"), ...cards("5C 4D")],
+        1: [down("9", "diamonds"), ...cards("5S")],
+        2: cards("KC"),
+      }),
+    });
+    expect(game.usefulMoves()).toEqual<Move[]>([
+      { kind: "tableauToFoundation", tableauIndex: 1, foundationIndex: 1 },
+    ]);
+  });
+
+  it("looks no further than the cards that can go up once the win is certain", () => {
+    // With every card face up, looking for progress would take in a huge
+    // number of arrangements and find none.
+    const game = createGameWithState({
+      foundations: createFoundations({
+        0: createFoundation("clubs", run("clubs", "4")),
+        1: createFoundation("diamonds", run("diamonds", "2")),
+        2: createFoundation("hearts", run("hearts", "2")),
+        3: createFoundation("spades", run("spades", "3")),
+      }),
+      tableau: createTableau({
+        0: cards("KD QS JH"),
+        1: cards("KC QH JC 10H 9C 8D 7C 6D 5C 4H"),
+        2: cards("KH QC JD 10S 9H 8C 7H 6S 5H 4S 3D"),
+        3: cards("10C 9D 8S 7D 6C 5D"),
+        4: cards("8H 7S 6H 5S 4D"),
+        5: cards("KS QD JS 10D 9S"),
+        6: cards("3H"),
+      }),
+    });
+    const started = performance.now();
+    expect(game.usefulMoves()).toEqual<Move[]>([
+      { kind: "tableauToFoundation", tableauIndex: 2, foundationIndex: 1 },
+      { kind: "tableauToFoundation", tableauIndex: 6, foundationIndex: 2 },
+    ]);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
   it("does not offer sending up a card the game still depends on", () => {
     // 4♣ has a pile to itself: once up it can't come back, and 3♥ would have
     // nowhere left to go.
@@ -458,6 +505,7 @@ describe("Game.isStuck", () => {
   });
 
   it("agrees with trying every move, and hints always lead to progress", () => {
+    let compared = 0;
     let stuck = 0;
     let shuffled = 0;
     for (let seed = 1; seed <= 20; seed += 1) {
@@ -468,7 +516,10 @@ describe("Game.isStuck", () => {
         const useful = game.usefulMoves();
         expect(useful.length === 0).toBe(game.isStuck);
         const expected = bruteForceStuck(state, 300);
-        if (expected !== null) expect(game.isStuck).toBe(expected);
+        if (expected !== null) {
+          expect(game.isStuck).toBe(expected);
+          compared += 1;
+        }
         if (game.isStuck) {
           stuck += 1;
           break;
@@ -488,6 +539,8 @@ describe("Game.isStuck", () => {
         play(game, moves[Math.floor(random() * moves.length)]!);
       }
     }
+    // Few positions are too big for the brute force.
+    expect(compared).toBeGreaterThan(500);
     expect(stuck).toBeGreaterThan(5);
     expect(shuffled).toBeGreaterThan(0);
   });

@@ -55,29 +55,30 @@ export const isStuck = (state: GameState): boolean => {
   return !canProgress(optionsOf(arrangementOf(state)), optionsOf);
 };
 
-// How many arrangements to look through for more useful moves once there is at
-// least one. Without any, the search goes on until it finds one or has seen
-// everything, so an empty list always means the game is stuck.
-const ENOUGH_ARRANGEMENTS = 200;
-
-// The steps possible at `start` that begin a shortest way to some progress,
-// including those that make it at once. Each brings that progress closer, so a
-// shuffle that only leads back around is never among them. Progress that is
-// far off may be left out when there is something nearer.
+// The steps possible at `start` that begin a shortest way to the nearest
+// progress; if some can be made at once, those that make it. Empty when there
+// is none to be had.
 //
-// Steps that turn over the same card, or play the same stock or waste card,
-// make the same progress, so progress is told apart by the card that moves.
+// Steps that need a swap first are left out if any other will do, so each step
+// brings the nearest progress closer: either it is fewer steps away, or it no
+// longer takes a swap to get going. That is what keeps anyone who follows them
+// from going round in circles. Ways to progress further off are left out for
+// the same reason: the way to one can be the way back from another.
 const stepsTowardProgress = (
   start: Options,
   optionsOf: (arrangement: Arrangement) => Options,
-): Set<Step> => {
-  type Node = { options: Options; firsts: Set<Step> };
-  const useful = new Set(start.progress());
-  const made = new Set([...useful].map((step) => step.card));
-  const seen = new Set([start.swapKey()]);
+): Step[] => {
+  const withoutNeedlessSwaps = (steps: ReadonlyArray<Step>): Step[] => {
+    const direct = steps.filter((step) => !step.swap);
+    return direct.length > 0 ? direct : [...steps];
+  };
+  const atOnce = start.progress();
+  if (atOnce.length > 0) return withoutNeedlessSwaps(atOnce);
 
-  // Breadth first, a whole layer at a time, so that every shortest way to an
-  // arrangement or to some progress counts.
+  // Breadth first, a whole layer at a time, so that every shortest way counts.
+  // `firsts` are the steps from `start` that begin one to an arrangement.
+  type Node = { options: Options; firsts: Set<Step> };
+  const seen = new Set([start.swapKey()]);
   let layer = new Map<string, Node>();
   const reach = (arrangement: Arrangement, firsts: Iterable<Step>, into: typeof layer): void => {
     const options = optionsOf(arrangement);
@@ -88,22 +89,19 @@ const stepsTowardProgress = (
     into.set(key, node);
   };
   for (const step of start.shuffles()) reach(start.after(step), [step], layer);
-  while (layer.size > 0 && (useful.size === 0 || seen.size < ENOUGH_ARRANGEMENTS)) {
-    for (const key of layer.keys()) seen.add(key);
-    const madeHere = new Set<number>();
-    const nextLayer: typeof layer = new Map<string, Node>();
-    for (const { options, firsts } of layer.values()) {
-      for (const { card } of options.progress()) {
-        if (made.has(card)) continue;
-        madeHere.add(card);
-        for (const first of firsts) useful.add(first);
-      }
-      for (const step of options.shuffles()) reach(options.after(step), firsts, nextLayer);
+  while (layer.size > 0) {
+    const nodes = [...layer.values()];
+    const there = nodes.filter(({ options }) => options.progress().length > 0);
+    if (there.length > 0) {
+      return withoutNeedlessSwaps([...new Set(there.flatMap(({ firsts }) => [...firsts]))]);
     }
-    for (const card of madeHere) made.add(card);
-    layer = nextLayer;
+    for (const key of layer.keys()) seen.add(key);
+    layer = new Map();
+    for (const { options, firsts } of nodes) {
+      for (const step of options.shuffles()) reach(options.after(step), firsts, layer);
+    }
   }
-  return useful;
+  return [];
 };
 
 // The first move of a step: a draw if its card isn't on top of the waste yet,
@@ -182,24 +180,24 @@ const tierOf = (move: Move, state: GameState): number => {
 // that turn a card over, then building moves, then drawing. Empty when the
 // game is won, and otherwise exactly when it is stuck.
 //
-// Sending a card up is listed as long as there is still progress to be made
-// afterwards. Any other shuffle has to begin a shortest way to some progress. The list judges
-// this position alone, with no memory of earlier moves: a card just pulled
-// down from a foundation is listed going straight back up. Callers that act on
-// the first move repeatedly should remember what they pulled down (the web app
-// does).
+// These are the moves toward the nearest progress, plus sending up any card
+// that leaves progress possible. The list judges this position alone, with no
+// memory of earlier moves: a card just pulled down from a foundation is listed
+// going straight back up. Callers that act on the first move repeatedly should
+// remember what they pulled down (the web app does).
 export const usefulMoves = (state: GameState): Move[] => {
   if (areFoundationsComplete(state.foundations)) return [];
   const optionsOf = optionsIn(state);
   const start = optionsOf(arrangementOf(state));
-  const steps = stepsTowardProgress(start, optionsOf);
+  // A certain win has no progress left to look for, only cards to send up.
   const certainWin = isCertainWin(state);
-  if (steps.size === 0 && !certainWin) return [];
+  const steps = certainWin ? [] : stepsTowardProgress(start, optionsOf);
+  if (steps.length === 0 && !certainWin) return [];
   for (const step of start.shuffles()) {
     if (step.to !== "foundation" || step.swap) continue;
     // A card that had a pile to itself may have nowhere to come back to, so
     // sending it up can be what ends the game.
-    if (certainWin || canProgress(optionsOf(start.after(step)), optionsOf)) steps.add(step);
+    if (certainWin || canProgress(optionsOf(start.after(step)), optionsOf)) steps.push(step);
   }
 
   // Different steps can begin with the same move (drawing, above all), and

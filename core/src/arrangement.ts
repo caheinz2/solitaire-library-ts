@@ -136,7 +136,8 @@ export class Options {
   }
 
   // The steps that lead to another arrangement. Where a card could go on
-  // either twin only one is listed, since they come to the same thing.
+  // either twin only one is listed: what can be done next depends only on
+  // which cards lie on the pair, not on which twin each is on.
   public shuffles(): Step[] {
     const steps: Step[] = [];
     this.upCount.forEach((count, suit) => {
