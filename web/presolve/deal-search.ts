@@ -33,9 +33,17 @@
 //
 // Positions whose only difference is the order of the piles are the same. So
 // are positions where a run lies on one of two such cards and the other is
-// free (`runOnTwin`). Skipping one for the other can't go round in circles: by
-// the swapping in rule 1, a win from either is a win from both in as many
-// steps. dead-end.ts cuts off positions that are visibly lost.
+// free (`runOnTwin`).
+//
+// Skipping one for the other can't go round in circles, with each left out
+// because of the other. Two positions that differ only in which of two like
+// cards each run lies on have the same next steps: a run can move exactly when
+// one of its two places is free, and where one position sends a card straight
+// up, the other does it with a RUN_UP. That holds when both like cards are
+// covered too, though those two positions can't reach each other directly. So
+// a win from either is a win from both, and searching one is enough.
+//
+// dead-end.ts cuts off positions that are visibly lost.
 //
 // Positions are recognised by a 64-bit hash. Two different positions with the
 // same hash could hide a win, but even the largest search here, with some 30

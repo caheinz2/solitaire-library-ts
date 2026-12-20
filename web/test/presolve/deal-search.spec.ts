@@ -1,5 +1,5 @@
 import { Game } from "@caheinz2/solitaire-core";
-import { Board, packStep, randomBits, RUN } from "../../presolve/board.ts";
+import { Board, packStep, randomBits, RUN, STRIDE } from "../../presolve/board.ts";
 import { layoutOf } from "../../presolve/cards.ts";
 import type { Layout } from "../../presolve/cards.ts";
 import { DealSearch } from "../../presolve/deal-search.ts";
@@ -119,6 +119,82 @@ describe("DealSearch on real deals", () => {
     const { talon, piles } = layoutOf(dealGame(1));
     expect(piles.map((pile) => pile.length)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(new Set([...talon, ...piles.flat()]).size).toBe(52);
+  });
+});
+
+// The small decks above don't notice a wrong merge, so this looks at the keys
+// themselves: positions must share one exactly when moving runs between two
+// like cards, one of them free, leads from one to the other.
+describe("positions counted as the same", () => {
+  type Pile = { cards: number[]; down: number };
+  type Insides = {
+    isNew(pending: number): boolean;
+    seen: { add(hashA: number, hashB: number, drawn: number, talonSize: number): boolean };
+  };
+  const ANYTHING = -1;
+  const twinOf = (card: number): number => (3 - Math.floor(card / 13)) * 13 + (card % 13);
+  const nameOf = (piles: Pile[]): string =>
+    piles
+      .map(({ cards, down }) => `${down}:${cards.join()}`)
+      .sort()
+      .join("/");
+
+  // One name for all the positions such moves lead to.
+  const groupOf = (start: Pile[]): string => {
+    const names = new Set([nameOf(start)]);
+    const open = [start];
+    for (let piles = open.pop(); piles; piles = open.pop()) {
+      for (const [to, target] of piles.entries()) {
+        const top = target.cards.at(-1);
+        if (top === undefined) continue;
+        for (const [from, source] of piles.entries()) {
+          const index = source.cards.indexOf(twinOf(top));
+          if (from === to || index < source.down || index === source.cards.length - 1) continue;
+          const next = piles.map(({ cards, down }) => ({ cards: [...cards], down }));
+          next[to]!.cards.push(...next[from]!.cards.splice(index + 1));
+          if (names.has(nameOf(next))) continue;
+          names.add(nameOf(next));
+          open.push(next);
+        }
+      }
+    }
+    return [...names].sort()[0]!;
+  };
+
+  it("are those that moving a run between like cards connects", () => {
+    const spied = new DealSearch(14);
+    const { board } = spied;
+    const insides = spied as unknown as Insides;
+    const groups = new Map<string, string>();
+    const keys = new Map<string, string>();
+    const plain = new Set<string>();
+    let pending = ANYTHING;
+    const isNew = insides.isNew.bind(spied);
+    insides.isNew = (value) => isNew((pending = value));
+    const add = insides.seen.add.bind(insides.seen);
+    let mistakes = 0;
+    insides.seen.add = (hashA, hashB, drawn, talonSize) => {
+      if (pending === ANYTHING) {
+        const piles = Array.from({ length: board.piles }, (_, p) => ({
+          cards: [...board.cards.subarray(p * STRIDE, p * STRIDE + board.height[p]!)],
+          down: board.down[p]!,
+        }));
+        const talon = board.talon.subarray(0, talonSize).join();
+        const group = `${groupOf(piles)}|${talon}`;
+        const key = `${hashA},${hashB}`;
+        if ((groups.get(key) ?? group) !== group || (keys.get(group) ?? key) !== key) mistakes += 1;
+        groups.set(key, group);
+        keys.set(group, key);
+        plain.add(`${nameOf(piles)}|${talon}`);
+      }
+      return add(hashA, hashB, drawn, talonSize);
+    };
+    for (let seed = 1; seed <= 4; seed += 1) {
+      spied.solve(layoutOf(dealGame(seed)), { maxNodes: 6_000 });
+    }
+    expect(mistakes).toBe(0);
+    // Enough positions were merged for that to mean something.
+    expect(plain.size - groups.size).toBeGreaterThan(100);
   });
 });
 
