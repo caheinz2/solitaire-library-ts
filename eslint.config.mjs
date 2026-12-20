@@ -1,4 +1,4 @@
-// Workspace-wide lint config for core, cli and web.
+// Workspace-wide lint config for core, cli, web and server.
 // Type-aware rules need each file to belong to a tsconfig; the per-package
 // tsconfig.test.json files are used because they cover both src and test.
 import js from "@eslint/js";
@@ -17,7 +17,7 @@ export default defineConfig(
     extends: [tseslint.configs.recommendedTypeChecked, tseslint.configs.stylisticTypeChecked],
     languageOptions: {
       parserOptions: {
-        project: ["core/tsconfig.test.json", "cli/tsconfig.test.json", "web/tsconfig.test.json"],
+        project: ["core", "cli", "web", "server"].map((name) => `${name}/tsconfig.test.json`),
         tsconfigRootDir: import.meta.dirname,
       },
     },
