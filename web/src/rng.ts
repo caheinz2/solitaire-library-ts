@@ -10,4 +10,7 @@ export const mulberry32 = (seed: number): (() => number) => {
   };
 };
 
-export const randomSeed = (): number => 1 + Math.floor(Math.random() * 99999);
+// Random deals are numbers 1 to this. web/presolve solves every one of them.
+export const MAX_RANDOM_SEED = 99999;
+
+export const randomSeed = (): number => 1 + Math.floor(Math.random() * MAX_RANDOM_SEED);

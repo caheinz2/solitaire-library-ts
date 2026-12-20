@@ -6,3 +6,6 @@ coverage
 server/data
 .env.local
 .env.*.local
+
+# Working notes of a pre-solve run (web/presolve/presolve.mjs).
+web/presolve/progress.log

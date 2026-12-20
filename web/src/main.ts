@@ -73,6 +73,7 @@ import {
   thinkingLabel,
   winnableAnswer,
 } from "./winnable";
+import { PRESOLVED_FILE, createPresolvedLoader } from "./presolved";
 import { displayScore, finalScore } from "./scoring";
 import {
   INSTALL_TIP,
@@ -348,21 +349,26 @@ const STUCK_DELAY_MS = 600;
 let stuckDismissed = false;
 let stuckVisibleAt = 0;
 
-// WINNABLE? on the NO MOVES LEFT notice (issue #62): a search of the deal as
-// first dealt, started only when the player asks. It runs a slice each frame
-// (see winnableSlice); a Web Worker would add a second script to the build,
-// which the offline cache doesn't allow (see assertSingleBundle). The answer
-// belongs to one deal and is kept until the next.
+// WINNABLE? on the NO MOVES LEFT notice (issue #62), about the deal as first
+// dealt, and only when the player asks. Every random deal was solved ahead of
+// time (issue #63), so the answer is nearly always looked up. A live search is
+// the fallback, for a typed deal number above the random ones or if the
+// answers can't be loaded. It runs a slice each frame (see winnableSlice); a
+// Web Worker would add a second script to the build, which the offline cache
+// doesn't allow (see assertSingleBundle). The answer belongs to one deal and
+// is kept until the next.
 type WinnableCheck = {
   seed: number;
   askedAt: number;
-  // Dropped once there's a verdict, to free the search's memory.
+  // Null while the answer is being looked up, and dropped once there's a
+  // verdict, to free the search's memory.
   solver: DealSolver | null;
   verdict: SolveVerdict | null;
   // When the answer first showed, for its entrance.
   answeredAt: number | null;
 };
 let winnableCheck: WinnableCheck | null = null;
+const loadPresolved = createPresolvedLoader(PRESOLVED_FILE);
 // How long each frame may search: most of a 60 Hz frame. It only searches
 // while the notice is up and the board is still, so play never pays for it.
 const WINNABLE_SLICE_MS = 10;
@@ -1128,19 +1134,29 @@ const statsButtons = (): Button[] =>
         ["close", "CLOSE"],
       ]);
 
-// The WINNABLE? search for this deal, if the player has asked.
+// The WINNABLE? question for this deal, if the player has asked.
 const currentWinnableCheck = (): WinnableCheck | null =>
   winnableCheck?.seed === session.seed ? winnableCheck : null;
 
 const askWinnable = (): void => {
   if (currentWinnableCheck()) return;
-  winnableCheck = {
-    seed: session.seed,
+  const { seed } = session;
+  const check: WinnableCheck = {
+    seed,
     askedAt: performance.now(),
-    solver: solveDeal(session.seed),
+    solver: null,
     verdict: null,
     answeredAt: null,
   };
+  winnableCheck = check;
+  void loadPresolved().then((deals) => {
+    // The player may have moved on to another deal.
+    if (winnableCheck !== check) return;
+    // A stored "unknown" stands: the pre-solve looked much harder than the
+    // live search can.
+    check.verdict = deals?.verdictFor(seed) ?? null;
+    if (check.verdict === null) check.solver = solveDeal(seed);
+  });
 };
 
 // Searches for this frame's share of time, if a search is running and the
