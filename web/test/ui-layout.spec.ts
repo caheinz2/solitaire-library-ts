@@ -21,6 +21,8 @@ import {
   panelButton,
   panelButtonRow,
   panelStyle,
+  START_OVER_LABEL,
+  STUCK_LINE,
   stuckPanel,
   textHeight,
 } from "../src/ui-layout";
@@ -167,31 +169,44 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
           expect(inside(rect, panel)).toBe(true);
         }
       }
-      const stuck = stuckPanel(shape, WIDEST_THINKING_LABEL);
+      const stuck = stuckPanel(shape);
       expect(inside(stuck.panel, board)).toBe(true);
-      expect(inside(stuck.undo, stuck.panel)).toBe(true);
-      expect(inside(stuck.newDeal, stuck.panel)).toBe(true);
-      expect(inside(stuck.ask, stuck.panel)).toBe(true);
+      const others = [stuck.undo, stuck.startOver, stuck.newDeal];
+      for (const rect of [...others, stuck.ask]) expect(inside(rect, stuck.panel)).toBe(true);
       expect(overlaps(stuck.undo, stuck.newDeal)).toBe(false);
-      // Its own row, below UNDO and NEW.
-      expect(stuck.ask.y).toBeGreaterThan(stuck.undo.y + stuck.undo.h);
+      expect(overlaps(stuck.undo, stuck.startOver)).toBe(false);
+      expect(overlaps(stuck.startOver, stuck.newDeal)).toBe(false);
+      // Its own row, below the others.
+      for (const rect of others) expect(stuck.ask.y).toBeGreaterThan(rect.y + rect.h);
+      // A grid: rows share their edges, height and gap, with even margins.
+      const right = (rect: Rect): number => rect.x + rect.w;
+      const bottom = (rect: Rect): number => rect.y + rect.h;
+      const { undo, newDeal, startOver, ask } = stuck;
+      expect([undo.x, ask.x]).toEqual([startOver.x, startOver.x]);
+      expect([right(newDeal), right(ask)]).toEqual([right(startOver), right(startOver)]);
+      expect(newDeal.w).toBe(undo.w);
+      expect([undo.h, newDeal.h, ask.h]).toEqual(Array(3).fill(startOver.h));
+      expect(startOver.y - bottom(undo)).toBe(ask.y - bottom(startOver));
+      const margin = startOver.x - stuck.panel.x;
+      expect(right(stuck.panel) - right(startOver)).toBe(margin);
+      expect(bottom(stuck.panel) - bottom(ask)).toBe(margin);
+      expect(stuck.titleY - stuck.panel.y).toBe(margin);
       // The answer gets a taller panel, with more room above it than the
       // button had; nothing else moves.
-      const answered = stuckPanel(shape, WIDEST_THINKING_LABEL, 1);
+      const answered = stuckPanel(shape, 1);
       expect(inside(answered.panel, board)).toBe(true);
       expect(answered.panel.h).toBeGreaterThan(stuck.panel.h);
       expect({ ...answered, panel: stuck.panel }).toEqual(stuck);
       expect(answered.panel.y).toBe(stuck.panel.y);
-      const buttonsBottom = answered.undo.y + answered.undo.h;
+      const buttonsBottom = bottom(answered.startOver);
       for (const button of barButtons(shape)) {
         expect(overlaps(answered.panel, button.hit)).toBe(false);
       }
       const answerBottom = answered.answerY + textHeight(style.scale);
       expect(answered.answerY - buttonsBottom).toBeGreaterThan(stuck.ask.y - buttonsBottom);
-      // About as much room below it as above.
-      expect(answered.panel.y + answered.panel.h - answerBottom).toBeGreaterThanOrEqual(
-        answered.answerY - buttonsBottom - 2,
-      );
+      // As much room below it as above, to the half pixel text can sit on.
+      const below = bottom(answered.panel) - answerBottom;
+      expect(Math.abs(below - (answered.answerY - buttonsBottom))).toBeLessThanOrEqual(0.5);
       const deal = dealPanel(shape, 9);
       expect(inside(deal.panel, board)).toBe(true);
       for (const rect of [deal.field, deal.start, deal.cancel]) {
@@ -209,15 +224,14 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       for (const line of widest) {
         expect(textWidth(line, style.scale)).toBeLessThanOrEqual(panel.w - 4);
       }
-      const stuck = stuckPanel(shape, WIDEST_THINKING_LABEL);
-      expect(textWidth("UNDO OR TRY A NEW DEAL", style.scale)).toBeLessThanOrEqual(
-        stuck.panel.w - 4,
-      );
+      const stuck = stuckPanel(shape);
+      expect(textWidth(STUCK_LINE, style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
+      expect(textWidth(START_OVER_LABEL, style.scale)).toBeLessThanOrEqual(stuck.startOver.w - 4);
       for (const label of [WINNABLE_LABEL, WIDEST_THINKING_LABEL]) {
         expect(textWidth(label, style.scale)).toBeLessThanOrEqual(stuck.ask.w - 4);
       }
       for (const answer of WINNABLE_ANSWERS) {
-        expect(textWidth(answerLine(answer), style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
+        expect(textWidth(answerLine(answer), style.scale)).toBeLessThanOrEqual(stuck.ask.w);
       }
     });
   },
