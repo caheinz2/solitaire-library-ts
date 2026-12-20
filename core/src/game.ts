@@ -72,8 +72,9 @@ export class Game {
 
   // Moves toward the nearest progress, best first: moves to a foundation, then
   // tableau moves that turn a card over, then building moves, and drawing
-  // last. Moves that only shuffle cards around are left out, and the list is
-  // empty when the game is stuck. Reads the game without changing it, and
+  // last. Any other card that can go up is listed too, unless that would end
+  // the game. Moves that only shuffle cards around are left out, and the list
+  // is empty when the game is stuck. Reads the game without changing it, and
   // judges this position alone: a card just pulled down from a foundation is
   // listed going straight back up.
   public usefulMoves(): Move[] {

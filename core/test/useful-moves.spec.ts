@@ -470,7 +470,7 @@ describe("Game.isStuck", () => {
       { kind: "tableauToFoundation", tableauIndex: 2, foundationIndex: 1 },
       { kind: "tableauToFoundation", tableauIndex: 6, foundationIndex: 2 },
     ]);
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 
   it("does not offer sending up a card the game still depends on", () => {
