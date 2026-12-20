@@ -36,14 +36,14 @@ const QUICK_SHARE = 0.5;
 // Cards are numbers: suit index (SUITS order) * 13 + rank index (RANKS order).
 const RANK_COUNT = RANKS.length;
 const KING = RANK_COUNT - 1;
-const suitOf = (card: number): number => Math.floor(card / RANK_COUNT);
-const rankOf = (card: number): number => card % RANK_COUNT;
+export const suitOf = (card: number): number => Math.floor(card / RANK_COUNT);
+export const rankOf = (card: number): number => card % RANK_COUNT;
 // Diamonds and hearts, in SUITS order.
 const isRed = (card: number): boolean => {
   const suit = suitOf(card);
   return suit === 1 || suit === 2;
 };
-const cardId = (card: Card): number =>
+export const cardId = (card: Card): number =>
   SUITS.indexOf(card.suit) * RANK_COUNT + RANKS.indexOf(card.rank);
 
 // True when `card` can be placed on `target` in the tableau.
@@ -96,7 +96,7 @@ const topOf = (pile: Pile): number | undefined => pile.up[pile.up.length - 1];
 
 // The talon positions drawing can bring to the top of the waste, the current
 // one first: draw on to the end, then recycle and draw through again.
-const reachableTalonPositions = (talonSize: number, drawn: number): number[] => {
+export const reachableTalonPositions = (talonSize: number, drawn: number): number[] => {
   const positions: number[] = [];
   const add = (at: number): void => {
     if (at > 0 && !positions.includes(at)) positions.push(at);

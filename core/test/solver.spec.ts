@@ -7,7 +7,7 @@ import { moveTableauCardsToTableau } from "../src/moves/move-tableau-to-tableau.
 import { moveWasteCardToFoundation } from "../src/moves/move-waste-to-foundation.js";
 import { moveWasteCardToTableau } from "../src/moves/move-waste-to-tableau.js";
 import { DealSearch } from "../src/solver.js";
-import { legalMoves } from "../src/useful-moves.js";
+import { legalMoves } from "./legal-moves.js";
 import { getStateSnapshot } from "./test-selectors.js";
 import { createCard, createFoundations, createGameWithState, createTableau } from "./test-setup.js";
 

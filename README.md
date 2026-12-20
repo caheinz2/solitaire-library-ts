@@ -41,7 +41,7 @@ game.moveTableauToTableau(3, 5, 2);  // move a 2-card run
 game.undo();                         // revert the last applied move
 game.canUndo; game.isWon;
 game.usefulMoves();                  // legal moves that make progress, best first
-game.isStuck;                        // true when none are left, even after cycling the deck
+game.isStuck;                        // true when no chain of moves leads to any progress
 game.solve();                        // "winnable" | "unwinnable" | "unknown" (node budget)
 game.createSolver().step(1000);      // the same search in slices; null until it has a verdict
 game.stock; game.waste; game.foundations; game.tableau; // defensive copies
