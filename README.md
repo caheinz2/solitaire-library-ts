@@ -160,7 +160,7 @@ published images, so it would keep serving the old build.
 
 The web app tells its own server when a game is played, for one reason: to know
 whether people use it. There are no accounts, ads, third-party analytics or
-tracking, and nothing is sold or shared. The STATS panel says so in the app.
+tracking, and nothing is sold or shared.
 
 Each game sends two events at most (the same game open in two tabs can end
 twice; the summary counts it once):
