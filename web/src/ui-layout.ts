@@ -309,22 +309,26 @@ export const panelButtonRow = (shape: BoardShape, panel: Rect, slots: number): R
 // A smaller panel than the win screen: being stuck isn't the end of the
 // world, and the board stays visible around it.
 const STUCK_PANEL_W = 151;
+export const STUCK_LINE = "UNDO OR TRY AGAIN";
+export const START_OVER_LABEL = "START OVER";
 
 export type StuckPanel = Readonly<{
   panel: Rect;
   titleY: number;
   lineY: number;
   undo: Rect;
+  /** Deals the same game again (issue #67). Between UNDO and NEW, or on a
+      row of its own in the readable style, whose text is too wide for that. */
+  startOver: Rect;
   newDeal: Rect;
   /** The WINNABLE? button, and where its answer goes once there is one
-      (issue #62). Its own row, so a tap aimed at UNDO or NEW can't ask. */
+      (issue #62). Its own row, so a tap aimed at the others can't ask. */
   ask: Rect;
 }>;
 
 /** The NO MOVES LEFT notice. `askLabel` is the widest text the WINNABLE?
     button shows, so the button keeps one size while its label changes. */
 export const stuckPanel = (shape: BoardShape, askLabel: string): StuckPanel => {
-  const center = Math.round(shape.w / 2);
   if (!shape.readable) {
     const panel = {
       x: centredX(shape, STUCK_PANEL_W),
@@ -334,28 +338,36 @@ export const stuckPanel = (shape: BoardShape, askLabel: string): StuckPanel => {
     };
     const y = panel.y + 32;
     const askW = textWidth(askLabel, 1) + 8;
+    const startOverW = textWidth(START_OVER_LABEL, 1) + 8;
+    const startOver = { x: centredX(shape, startOverW), y, w: startOverW, h: 10 };
+    const buttonW = 25;
+    const gap = 6;
     return {
       panel,
       titleY: panel.y + 9,
       lineY: panel.y + 19,
-      undo: { x: center - 29, y, w: 25, h: 10 },
-      newDeal: { x: center + 4, y, w: 25, h: 10 },
+      undo: { x: startOver.x - gap - buttonW, y, w: buttonW, h: 10 },
+      startOver,
+      newDeal: { x: startOver.x + startOver.w + gap, y, w: buttonW, h: 10 },
       ask: { x: centredX(shape, askW), y: y + 14, w: askW, h: 10 },
     };
   }
+  const center = Math.round(shape.w / 2);
   const w = panelW(shape);
-  const h = 83;
+  const h = 104;
   const panel = { x: centredX(shape, w), y: Math.round((shape.h - h) / 2), w, h };
   const y = panel.y + 41;
   const buttonW = 44;
   const askW = textWidth(askLabel, 2) + 10;
+  const startOverW = textWidth(START_OVER_LABEL, 2) + 10;
   return {
     panel,
     titleY: panel.y + 7,
     lineY: panel.y + 23,
     undo: { x: center - 4 - buttonW, y, w: buttonW, h: 15 },
     newDeal: { x: center + 4, y, w: buttonW, h: 15 },
-    ask: { x: centredX(shape, askW), y: y + 21, w: askW, h: 15 },
+    startOver: { x: centredX(shape, startOverW), y: y + 21, w: startOverW, h: 15 },
+    ask: { x: centredX(shape, askW), y: y + 42, w: askW, h: 15 },
   };
 };
 

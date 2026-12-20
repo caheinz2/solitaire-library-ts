@@ -41,6 +41,8 @@ import {
   panelButton,
   panelButtonRow,
   panelStyle,
+  START_OVER_LABEL,
+  STUCK_LINE,
   stuckPanel as placeStuckPanel,
   textHeight,
 } from "./ui-layout";
@@ -606,11 +608,22 @@ const undo = (): void => {
   }
 };
 
+// Deals game `seed`, a random one unless given. Stats need nothing here: the
+// game being left was counted as played at its first move, and the new one
+// will be at its own, even if it is the same deal.
 const newGame = (seed = randomSeed()): void => {
   // A new deploy took over while this game was open: start the new deal on
   // the new build. The deal number in the URL differs from the saved game,
   // so the reloaded page deals it rather than resuming the old one.
   if (isUpdateReady()) {
+    if (seed === session.seed) {
+      // Starting the same deal over: the numbers match, so the reloaded page
+      // resumes the save. Make that the fresh game (this reload's pagehide
+      // saves the session again, so the session itself has to change).
+      session = createSession(seed);
+      startDealAutoPlay();
+      saveGame();
+    }
     history.replaceState(null, "", `#${seed}`);
     location.reload();
     return;
@@ -624,12 +637,16 @@ const newGame = (seed = randomSeed()): void => {
   hint = null;
   stuckDismissed = false;
   stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
-  winnableCheck = null;
+  // Its answer is about the deal, so starting the same one over keeps it.
+  if (winnableCheck?.seed !== seed) winnableCheck = null;
   confetti.length = 0;
   dealAnimation();
   startDealAutoPlay();
   saveGame();
 };
+
+// The same deal again from the beginning (issue #67).
+const startOver = (): void => newGame(session.seed);
 
 // Each press of HINT shows the next useful move. With none left, it brings
 // back the NO MOVES LEFT notice instead.
@@ -930,6 +947,7 @@ type Button = {
     | "start"
     | "cancel"
     | "stuckUndo"
+    | "stuckStartOver"
     | "stuckNew"
     | "stuckWinnable"
     | "stuckAnswer";
@@ -1108,6 +1126,7 @@ const stuckButtons = (): Button[] => {
       rect: placed.undo,
       enabled: session.undoGroups.canUndo,
     },
+    { id: "stuckStartOver", label: START_OVER_LABEL, rect: placed.startOver, enabled: true },
     { id: "stuckNew", label: "NEW", rect: placed.newDeal, enabled: true },
     ask,
   ];
@@ -1129,6 +1148,7 @@ const pressButton = (button: Button): void => {
   if (button.id === "undo" || button.id === "stuckUndo") undo();
   if (button.id === "stuckWinnable") askWinnable();
   if (button.id === "new" || button.id === "again" || button.id === "stuckNew") newGame();
+  if (button.id === "stuckStartOver") startOver();
   if (button.id === "stats") openStats();
   if (button.id === "close") closeStats();
   if (button.id === "info") {
@@ -1568,6 +1588,8 @@ window.addEventListener("keydown", (event) => {
     stuckDismissed = true;
   } else if (key === "w" && stuckNoticeShown(performance.now())) {
     askWinnable();
+  } else if (key === "r" && stuckNoticeShown(performance.now())) {
+    startOver();
   } else if (key === "b") {
     // Holding the key would rebuild a full background every repeat.
     if (!event.repeat) cycleScene();
@@ -1908,9 +1930,15 @@ const drawStuckNotice = (): void => {
 
   const title = "NO MOVES LEFT";
   drawText(ctx, title, centredTextX(title, scale), placed.titleY, PALETTE.gold, scale);
-  const line = "UNDO OR TRY A NEW DEAL";
-  const lineScale = fittingScale(line, PANEL.w - 4, scale);
-  drawText(ctx, line, centredTextX(line, lineScale), placed.lineY, PALETTE.textDim, lineScale);
+  const lineScale = fittingScale(STUCK_LINE, PANEL.w - 4, scale);
+  drawText(
+    ctx,
+    STUCK_LINE,
+    centredTextX(STUCK_LINE, lineScale),
+    placed.lineY,
+    PALETTE.textDim,
+    lineScale,
+  );
   stuckButtons()
     .filter((button) => button.id !== "stuckAnswer")
     .forEach(drawButton);

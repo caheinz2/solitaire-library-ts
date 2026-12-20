@@ -21,6 +21,8 @@ import {
   panelButton,
   panelButtonRow,
   panelStyle,
+  START_OVER_LABEL,
+  STUCK_LINE,
   stuckPanel,
   textHeight,
 } from "../src/ui-layout";
@@ -164,12 +166,13 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       }
       const stuck = stuckPanel(shape, WIDEST_THINKING_LABEL);
       expect(inside(stuck.panel, board)).toBe(true);
-      expect(inside(stuck.undo, stuck.panel)).toBe(true);
-      expect(inside(stuck.newDeal, stuck.panel)).toBe(true);
-      expect(inside(stuck.ask, stuck.panel)).toBe(true);
+      const others = [stuck.undo, stuck.startOver, stuck.newDeal];
+      for (const rect of [...others, stuck.ask]) expect(inside(rect, stuck.panel)).toBe(true);
       expect(overlaps(stuck.undo, stuck.newDeal)).toBe(false);
-      // Its own row, below UNDO and NEW.
-      expect(stuck.ask.y).toBeGreaterThan(stuck.undo.y + stuck.undo.h);
+      expect(overlaps(stuck.undo, stuck.startOver)).toBe(false);
+      expect(overlaps(stuck.startOver, stuck.newDeal)).toBe(false);
+      // Its own row, below the others.
+      for (const rect of others) expect(stuck.ask.y).toBeGreaterThan(rect.y + rect.h);
       const deal = dealPanel(shape, 9);
       expect(inside(deal.panel, board)).toBe(true);
       for (const rect of [deal.field, deal.start, deal.cancel]) {
@@ -188,9 +191,8 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
         expect(textWidth(line, style.scale)).toBeLessThanOrEqual(panel.w - 4);
       }
       const stuck = stuckPanel(shape, WIDEST_THINKING_LABEL);
-      expect(textWidth("UNDO OR TRY A NEW DEAL", style.scale)).toBeLessThanOrEqual(
-        stuck.panel.w - 4,
-      );
+      expect(textWidth(STUCK_LINE, style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
+      expect(textWidth(START_OVER_LABEL, style.scale)).toBeLessThanOrEqual(stuck.startOver.w - 4);
       for (const label of [WINNABLE_LABEL, WIDEST_THINKING_LABEL]) {
         expect(textWidth(label, style.scale)).toBeLessThanOrEqual(stuck.ask.w - 4);
       }

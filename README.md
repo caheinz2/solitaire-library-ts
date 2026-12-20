@@ -87,8 +87,11 @@ that variable in the environment. Names are comma-separated, and a leading dot
   sent up; **NEW** / `N`; draw with `Space` or `D`
 - A card you pull down from a foundation stays put until it is covered or moved
 - **HINT** / `H` highlights a useful move; press again for the next one
-- When no useful move is left, a **NO MOVES LEFT** notice offers UNDO or NEW
-  (tap elsewhere or press `Esc` to keep looking)
+- When no useful move is left, a **NO MOVES LEFT** notice offers UNDO, START
+  OVER or NEW (tap elsewhere or press `Esc` to keep looking)
+- **START OVER** / `R` on that notice deals the same game again from the
+  beginning. In the stats it counts like NEW: the attempt you leave stays a
+  loss, and the new one counts as played from its first move
 - **WINNABLE?** / `W` on that notice says whether the deal, as first dealt,
   could have been won: YES, NO or COULDN'T TELL (the search has a budget). It
   only searches once asked, so the answer never shows unless you want it
