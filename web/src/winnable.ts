@@ -29,6 +29,10 @@ export const winnableAnswer = (verdict: SolveVerdict): string => {
   }
 };
 
+// The question stays in front of the answer: the button that asked it has
+// gone, and a bare YES under UNDO and NEW doesn't say what it's about.
+export const answerLine = (answer: string): string => `${WINNABLE_LABEL} ${answer}`;
+
 export const WINNABLE_ANSWERS: ReadonlyArray<string> = (
   ["winnable", "unwinnable", "unknown"] as const
 ).map(winnableAnswer);

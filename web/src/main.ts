@@ -61,6 +61,7 @@ import type { Stats } from "./stats";
 import {
   WIDEST_THINKING_LABEL,
   WINNABLE_LABEL,
+  answerLine,
   answerReveal,
   runSlice,
   solveDeal,
@@ -1077,9 +1078,9 @@ const askWinnable = (): void => {
 };
 
 // Searches for this frame's share of time, if a search is running and the
-// notice is up, and notes when an answer is first on show. Closing the notice pauses it, so a player who carries on
-// playing doesn't get heavy frames; it picks up where it was when the notice
-// comes back.
+// notice is up, and notes when an answer is first on show. Closing the notice
+// pauses it, so a player who carries on playing doesn't get heavy frames; it
+// picks up where it was when the notice comes back.
 const winnableSlice = (now: number): void => {
   const check = currentWinnableCheck();
   if (!check || !stuckNoticeShown(now)) return;
@@ -1102,13 +1103,21 @@ const stuckButtons = (): Button[] => {
   const check = currentWinnableCheck();
   // Once asked, the button stays a dead spot (drawn while thinking, then
   // hidden once the answer is in), so a quick second tap can't close the
-  // notice on the answer it asked for. It then reaches down over the answer,
-  // which sits lower than the button did.
-  const answerBottom = placed.answerY + textHeight(panelStyle(shape).scale);
+  // notice on the answer it asked for. It then covers the answer too, which
+  // sits lower than the button did and can be wider.
+  const scale = panelStyle(shape).scale;
+  const answerW = check?.verdict ? textWidth(answerLine(winnableAnswer(check.verdict)), scale) : 0;
+  const askW = Math.max(placed.ask.w, answerW);
+  const answeredRect: Rect = {
+    x: Math.round((shape.w - askW) / 2),
+    y: placed.ask.y,
+    w: askW,
+    h: placed.answerY + textHeight(scale) - placed.ask.y,
+  };
   const ask: Button = {
     id: check?.verdict ? "stuckAnswer" : "stuckWinnable",
     label: check ? thinkingLabel(performance.now() - check.askedAt) : WINNABLE_LABEL,
-    rect: check?.verdict ? { ...placed.ask, h: answerBottom - placed.ask.y } : placed.ask,
+    rect: check?.verdict ? answeredRect : placed.ask,
     enabled: !check,
   };
   return [
@@ -1919,16 +1928,27 @@ const drawStuckNotice = (now: number): void => {
 
   const title = "NO MOVES LEFT";
   drawText(ctx, title, centredTextX(title, scale), placed.titleY, PALETTE.gold, scale);
-  const line = "UNDO OR TRY A NEW DEAL";
-  const lineScale = fittingScale(line, PANEL.w - 4, scale);
-  drawText(ctx, line, centredTextX(line, lineScale), placed.lineY, PALETTE.textDim, lineScale);
+  const advice = "UNDO OR TRY A NEW DEAL";
+  const adviceScale = fittingScale(advice, PANEL.w - 4, scale);
+  drawText(
+    ctx,
+    advice,
+    centredTextX(advice, adviceScale),
+    placed.lineY,
+    PALETTE.textDim,
+    adviceScale,
+  );
   stuckButtons()
     .filter((button) => button.id !== "stuckAnswer")
     .forEach(drawButton);
   if (check?.verdict && reveal) {
     const answer = winnableAnswer(check.verdict);
     ctx.globalAlpha = reveal.alpha;
-    drawText(ctx, answer, centredTextX(answer, scale), placed.answerY, PALETTE.text, scale);
+    const line = answerLine(answer);
+    const x = centredTextX(line, scale);
+    const answerX = x + textWidth(line, scale) - textWidth(answer, scale);
+    drawText(ctx, WINNABLE_LABEL, x, placed.answerY, PALETTE.textDim, scale);
+    drawText(ctx, answer, answerX, placed.answerY, PALETTE.text, scale);
     ctx.globalAlpha = 1;
   }
 };

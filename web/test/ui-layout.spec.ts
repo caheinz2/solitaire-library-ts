@@ -25,7 +25,12 @@ import {
   textHeight,
 } from "../src/ui-layout";
 import type { TextSpot } from "../src/ui-layout";
-import { WIDEST_THINKING_LABEL, WINNABLE_ANSWERS, WINNABLE_LABEL } from "../src/winnable";
+import {
+  WIDEST_THINKING_LABEL,
+  WINNABLE_ANSWERS,
+  WINNABLE_LABEL,
+  answerLine,
+} from "../src/winnable";
 
 const landscape = (w: number, h: number, readable: boolean): BoardShape => ({
   w,
@@ -212,7 +217,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
         expect(textWidth(label, style.scale)).toBeLessThanOrEqual(stuck.ask.w - 4);
       }
       for (const answer of WINNABLE_ANSWERS) {
-        expect(textWidth(answer, style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
+        expect(textWidth(answerLine(answer), style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
       }
     });
   },

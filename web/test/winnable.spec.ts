@@ -4,6 +4,7 @@ import {
   PANEL_GROW_MS,
   WIDEST_THINKING_LABEL,
   WINNABLE_ANSWERS,
+  answerLine,
   answerReveal,
   runSlice,
   solveDeal,
@@ -33,6 +34,14 @@ describe("winnableAnswer", () => {
     expect(winnableAnswer("unwinnable")).toBe("NO");
     expect(winnableAnswer("unknown")).toBe("UNSURE");
     expect(new Set(WINNABLE_ANSWERS).size).toBe(3);
+  });
+
+  it("is shown with the question it answers", () => {
+    expect(WINNABLE_ANSWERS.map(answerLine)).toEqual([
+      "WINNABLE? YES",
+      "WINNABLE? NO",
+      "WINNABLE? UNSURE",
+    ]);
   });
 });
 
