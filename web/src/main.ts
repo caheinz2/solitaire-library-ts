@@ -38,11 +38,13 @@ import {
   fittingScale,
   hudPlan,
   mainPanel,
+  noteLineYs,
   panelButton,
   panelButtonRow,
   panelStyle,
   START_OVER_LABEL,
   STUCK_LINE,
+  USAGE_NOTE,
   stuckPanel as placeStuckPanel,
   textHeight,
 } from "./ui-layout";
@@ -60,6 +62,8 @@ import {
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
+import { newGameId, resultOnLeaving, sendUsage } from "./usage";
+import type { GameResult } from "./usage";
 import {
   WINNABLE_LABEL,
   answerLine,
@@ -326,6 +330,9 @@ type Session = {
   heldBack: Set<string>;
   // No move can make progress any more (see Game.isStuck).
   stuck: boolean;
+  // Set while the usage log has this game's start but not its outcome, so
+  // each is logged once however often the game is resumed, undone or won.
+  usageId: string | null;
 };
 
 // The hint cycle: the useful moves when HINT was first pressed, and which
@@ -373,6 +380,9 @@ const resumed = wantsResume && savedGame ? restoreSession(savedGame) : null;
 // A save that can't be restored is dropped, so it can't break every reload.
 if (wantsResume && !resumed) void store.clearGame();
 const resumeAutoPlay = resumed !== null && savedGame?.autoPlaying === true;
+// A link to another deal leaves the saved game for good: its outcome is logged
+// once everything here is set up.
+const leftSession = savedGame && !wantsResume ? restoreSession(savedGame) : null;
 let session: Session = resumed ?? createSession(linkedSeed ?? randomSeed());
 let board: BoardView = readBoard();
 let layout: Layout = computeLayout(board, shape);
@@ -391,6 +401,7 @@ function createSession(seed: number): Session {
     undoGroups: new UndoGroups(),
     heldBack: new Set(),
     stuck: game.isStuck,
+    usageId: null,
   };
 }
 
@@ -410,6 +421,7 @@ function restoreSession(saved: SavedGame): Session | null {
     undoGroups: new UndoGroups(saved.undoGroups),
     heldBack: new Set(saved.heldBack),
     stuck: game.isStuck,
+    usageId: saved.usageId ?? null,
   };
 }
 
@@ -426,8 +438,32 @@ const saveGame = (): void => {
     autoPlaying: session.autoPlaying,
     undoGroups: session.undoGroups.toJSON(),
     heldBack: [...session.heldBack],
+    usageId: session.usageId,
   });
 };
+
+// The usage log's two events per game (see usage.ts). A game starts at its
+// first move, like PLAYED in the stats, and is over when it is won or left
+// for another deal. Closing the page ends nothing: the save resumes it.
+const logGameStart = (): void => {
+  session.usageId = newGameId();
+  sendUsage({ event: "start", game: session.usageId, seed: session.seed });
+};
+
+const logGameOutcome = (game: Session, result: GameResult): void => {
+  if (game.usageId === null) return;
+  sendUsage({
+    event: "outcome",
+    game: game.usageId,
+    seed: game.seed,
+    result,
+    moves: game.moves,
+    seconds: elapsedSeconds(game),
+  });
+  game.usageId = null;
+};
+
+const logGameLeft = (game: Session): void => logGameOutcome(game, resultOnLeaving(game.stuck));
 
 const updateStats = (next: Stats): void => {
   stats = next;
@@ -467,13 +503,11 @@ const currentScore = (): number => {
     : finalScore(points, session.finishedSeconds);
 };
 
-const elapsedSeconds = (): number => {
-  if (session.finishedSeconds !== null) {
-    return session.finishedSeconds;
+const elapsedSeconds = (game = session): number => {
+  if (game.finishedSeconds !== null) {
+    return game.finishedSeconds;
   }
-  return session.startedAt === null
-    ? 0
-    : Math.floor((performance.now() - session.startedAt) / 1000);
+  return game.startedAt === null ? 0 : Math.floor((performance.now() - game.startedAt) / 1000);
 };
 
 // Called after every successful game action. delta is the change in the
@@ -482,6 +516,7 @@ const afterMove = (delta: number): void => {
   if (session.startedAt === null && delta > 0) {
     session.startedAt = performance.now();
     updateStats(recordGameStarted(stats));
+    logGameStart();
   }
   session.moves = Math.max(0, session.moves + delta);
   wasteSteps = [];
@@ -504,6 +539,7 @@ const afterMove = (delta: number): void => {
       session.winRecorded = true;
       const seconds = session.finishedSeconds;
       updateStats(recordWin(stats, seconds, finalScore(session.game.score.points, seconds)));
+      logGameOutcome(session, "won");
     }
     startConfetti();
   }
@@ -631,6 +667,7 @@ const layOutDeal = (next: Session): void => {
 // game being left was counted as played at its first move, and the new one
 // will be at its own, even if it is the same deal.
 const newGame = (seed = randomSeed()): void => {
+  logGameLeft(session);
   // A new deploy took over while this game was open: start the new deal on
   // the new build. The deal number in the URL differs from the saved game,
   // so the reloaded page deals it rather than resuming the old one.
@@ -1031,12 +1068,12 @@ const winLines = (): string[] => {
       ];
 };
 
+const resetLines = (): string[] =>
+  shape.readable
+    ? ["CLEAR ALL STATS?", "THIS CAN'T", "BE UNDONE"]
+    : ["CLEAR ALL STATS?", "THIS CAN'T BE UNDONE"];
+
 const statsLines = (): string[] => {
-  if (resetConfirming) {
-    return shape.readable
-      ? ["CLEAR ALL STATS?", "THIS CAN'T", "BE UNDONE"]
-      : ["CLEAR ALL STATS?", "THIS CAN'T BE UNDONE"];
-  }
   const rate = winRate(stats);
   const rateText = rate === null ? "--" : `${rate}%`;
   return shape.readable
@@ -1054,7 +1091,8 @@ const statsLines = (): string[] => {
 };
 
 const winPanel = (): Rect => mainPanel(shape, winLines().length);
-const statsPanel = (): Rect => mainPanel(shape, statsLines().length);
+// The same size while it asks about RESET, so its buttons stay put.
+const statsPanel = (): Rect => mainPanel(shape, statsLines().length, USAGE_NOTE.length);
 
 const againButton = (): Button => ({
   id: "again",
@@ -2023,7 +2061,18 @@ const drawWinPanel = (now: number): void => {
 };
 
 const drawStatsPanel = (): void => {
-  drawPanel(resetConfirming ? "RESET?" : "STATS", 0, statsLines(), statsButtons(), statsPanel());
+  const panel = statsPanel();
+  if (resetConfirming) {
+    drawPanel("RESET?", 0, resetLines(), statsButtons(), panel);
+    return;
+  }
+  const lines = statsLines();
+  drawPanel("STATS", 0, lines, statsButtons(), panel);
+  const ys = noteLineYs(shape, panel, lines.length, USAGE_NOTE.length);
+  const { scale } = panelStyle(shape);
+  for (const [index, line] of USAGE_NOTE.entries()) {
+    drawText(ctx, line, centredTextX(line, scale), ys[index] ?? 0, PALETTE.textDim, scale);
+  }
 };
 
 const drawDealDialog = (now: number): void => {
@@ -2173,6 +2222,7 @@ if (resumed) {
   // Cards appear in place; finish any auto-play the refresh interrupted.
   if (resumeAutoPlay && session.finishedSeconds === null) startAutoPlay(AUTO_START_MS);
 } else {
+  if (leftSession) logGameLeft(leftSession);
   dealAnimation();
   startDealAutoPlay();
   saveGame();

@@ -266,16 +266,37 @@ const centredX = (shape: BoardShape, w: number): number => Math.round((shape.w -
 const panelW = (shape: BoardShape): number =>
   shape.readable ? Math.min(READABLE_PANEL_W, shape.w - 6) : PANEL_W;
 
+/** What the app says about the usage log (issue #69), on the stats panel.
+    The README has the details. */
+export const USAGE_NOTE: ReadonlyArray<string> = ["WE LOG GAMES PLAYED", "AND YOUR IP ADDRESS"];
+/** Space between a panel's lines and the note under them. */
+const NOTE_GAP = 4;
+
 /** The win and stats panel, for `lines` lines of text above one row of
-    buttons. The normal one is the same height whatever it holds. */
-export const mainPanel = (shape: BoardShape, lines: number): Rect => {
+    buttons, with `noteLines` more set apart under them. Without a note, the
+    normal one is the same height whatever it holds. */
+export const mainPanel = (shape: BoardShape, lines: number, noteLines = 0): Rect => {
   const w = panelW(shape);
-  if (!shape.readable) {
-    return { x: centredX(shape, w), y: Math.round(shape.h / 2 - 50), w, h: 81 };
-  }
   const style = panelStyle(shape);
-  const h = style.linesTop + lines * style.lineH + 4 + style.buttonH + 6;
+  const noteH = noteLines === 0 ? 0 : NOTE_GAP + noteLines * style.lineH;
+  if (!shape.readable) {
+    const y = Math.round(shape.h / 2 - 50 - noteH / 2);
+    return { x: centredX(shape, w), y, w, h: 81 + noteH };
+  }
+  const h = style.linesTop + lines * style.lineH + noteH + 4 + style.buttonH + 6;
   return { x: centredX(shape, w), y: Math.round((shape.h - h) / 2), w, h };
+};
+
+/** Top of each of a note's lines, on a panel with `lines` lines above it. */
+export const noteLineYs = (
+  shape: BoardShape,
+  panel: Rect,
+  lines: number,
+  noteLines: number,
+): number[] => {
+  const { linesTop, lineH } = panelStyle(shape);
+  const top = panel.y + linesTop + lines * lineH + NOTE_GAP;
+  return Array.from({ length: noteLines }, (_, index) => top + index * lineH);
 };
 
 /** One button centred at the foot of a panel, sized to its label. */
