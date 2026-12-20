@@ -275,42 +275,35 @@ describe("Game.usefulMoves", () => {
   });
 });
 
-// Deal #77477 after 59 moves (issue #74): 2♥ to 3♠ and 3♣ up, then both back
-// again, for ever. The face-down cards and the order under the waste's top
-// cards are made up; neither can matter.
-const issue74 = (overrides: Partial<GameState> = {}): Game => {
-  const hidden = (count: number): Card[] =>
-    Array.from({ length: count }, (_, index) => down(RANKS[index] ?? "A", "hearts"));
-  return createGameWithState({
-    waste: [createCard("9", "hearts"), createCard("K", "diamonds"), createCard("10", "clubs")],
+// "10H 5C" as cards.
+const SUIT_LETTERS = { C: "clubs", D: "diamonds", H: "hearts", S: "spades" } as const;
+const cards = (names: string, faceUp = true): Card[] =>
+  names.split(" ").map((name) => {
+    const suit = SUIT_LETTERS[name.slice(-1) as keyof typeof SUIT_LETTERS];
+    return createCard(name.slice(0, -1) as Card["rank"], suit, faceUp);
+  });
+
+// Deal #77477 as the owner left it (issue #74): 2H to 3S and 3C up, then both
+// back again, for ever. Only the last three waste cards showed on screen.
+const issue74 = (overrides: Partial<GameState> = {}): Game =>
+  createGameWithState({
+    waste: cards("10H 10D 8C 9S 6C 7D KH 8S 5D 4S QS JD 9H KD 10C"),
     foundations: createFoundations({
       0: createFoundation("clubs", run("clubs", "2")),
       1: createFoundation("spades", run("spades", "2")),
       2: createFoundation("diamonds", run("diamonds", "A")),
     }),
     tableau: createTableau({
-      0: [createCard("K", "spades")],
-      1: [createCard("K", "clubs"), createCard("Q", "diamonds")],
-      2: [
-        ...hidden(1),
-        createCard("5", "clubs"),
-        createCard("4", "diamonds"),
-        createCard("3", "clubs"),
-        createCard("2", "hearts"),
-      ],
-      3: [...hidden(3), createCard("3", "hearts")],
-      4: [
-        ...hidden(4),
-        createCard("5", "spades"),
-        createCard("4", "hearts"),
-        createCard("3", "spades"),
-      ],
-      5: [...hidden(4), createCard("10", "spades")],
-      6: [...hidden(6), createCard("4", "clubs"), createCard("3", "diamonds")],
+      0: cards("KS"),
+      1: cards("KC QD"),
+      2: [...cards("7S", false), ...cards("5C 4D 3C 2H")],
+      3: [...cards("AH 7C JC", false), ...cards("3H")],
+      4: [...cards("6D 5H 8D 7H", false), ...cards("5S 4H 3S")],
+      5: [...cards("2D JS 8H 6H", false), ...cards("10S")],
+      6: [...cards("QH 6S JH 9C QC 9D", false), ...cards("4C 3D")],
     }),
     ...overrides,
   });
-};
 
 // How many cards are face down or in the stock and waste: progress lowers it.
 const hiddenAndTalon = (state: GameState): number =>
@@ -384,7 +377,10 @@ describe("Game.isStuck", () => {
 
   it("is true when moves only go back and forth (issue #74)", () => {
     const game = issue74();
-    expect(bruteForceStuck(stateOf(game), 5000)).toBe(true);
+    const dealt = stateOf(Game.create({ rng: mulberry32(77477) }));
+    expect(stateOf(game).tableau.map((pile) => pile.filter((card) => !card.faceUp))).toEqual(
+      [0, 0, 1, 3, 4, 4, 6].map((count, index) => dealt.tableau[index]!.slice(0, count)),
+    );
     expect(game.isStuck).toBe(true);
     expect(game.usefulMoves()).toEqual([]);
 
