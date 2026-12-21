@@ -396,8 +396,9 @@ const savedGame = await store.loadGame();
 // while it is on screen. A game opened out of sight starts paused.
 let clockPausedAt: number | null = document.visibilityState === "hidden" ? performance.now() : null;
 const playClockNow = (): number => clockNow(clockPausedAt, performance.now());
-// A deal number in the URL that differs from the saved game starts that deal;
-// otherwise (no number, or the same one after a refresh) the game resumes.
+// A deal number in the URL that differs from the saved game starts that deal,
+// asking first if the saved game is in progress; otherwise (no number, or the
+// same one after a refresh) the game resumes.
 const linkedSeed = seedFromHash();
 const startup = startupPlan(savedGame, linkedSeed);
 const wantsResume = startup !== "deal";
@@ -557,6 +558,9 @@ const afterMove = (delta: number): void => {
   if (session.game.isWon && session.finishedSeconds === null) {
     session.finishedSeconds = elapsedSeconds();
     session.autoPlaying = false;
+    // Auto-play can finish the game under the LEAVE GAME? question. Nothing
+    // is lost by leaving a won game, so the question goes and the win shows.
+    if (leaveConfirm) answerLeave(false);
     // Like the best time, the best score counts only the deal's first win:
     // undoing a win and winning again doesn't update stats.
     if (!session.winRecorded) {
@@ -696,20 +700,15 @@ const newGame = (seed = randomSeed()): void => {
   lastDealAt = performance.now();
   logGameLeft(session);
   // A new deploy took over while this game was open: start the new deal on
-  // the new build. The deal number in the URL differs from the saved game,
-  // so the reloaded page deals it rather than resuming the old one.
+  // the new build. The new deal becomes the saved game first, so the
+  // reloaded page resumes it. (Left as the old game, this reload's pagehide
+  // would save that again, and a link over a game in progress asks first.)
   if (isUpdateReady()) {
-    if (seed === session.seed) {
-      // The same deal again: the numbers match, so the reloaded page
-      // resumes the save. Make that the fresh game (this reload's pagehide
-      // saves the session again, so the session itself has to change).
-      session = createSession(seed);
-      board = readBoard();
-      relayout();
-      startDealAutoPlay();
-      saveGame();
-    }
-    history.replaceState(null, "", `#${seed}`);
+    session = createSession(seed);
+    board = readBoard();
+    relayout();
+    startDealAutoPlay();
+    saveGame();
     location.reload();
     return;
   }
@@ -1741,9 +1740,12 @@ window.addEventListener("keydown", (event) => {
   }
   // The LEAVE GAME? question is modal: Y or Enter leaves, N or Esc stays, so
   // pressing N twice keeps the game. Holding N doesn't answer it.
+  // Other keys, and browser shortcuts, keep their usual meaning.
   if (leaveConfirm) {
-    if (!event.repeat && (key === "y" || key === "enter")) answerLeave(true);
-    else if (!event.repeat && (key === "n" || key === "escape")) answerLeave(false);
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const leave = key === "y" || key === "enter";
+    if (!leave && key !== "n" && key !== "escape") return;
+    if (!event.repeat) answerLeave(leave);
     event.preventDefault();
     return;
   }
@@ -1798,7 +1800,10 @@ window.addEventListener("keydown", (event) => {
 
 window.addEventListener("hashchange", () => {
   const seed = seedFromHash();
-  if (seed !== null && seed !== session.seed) requestNewGame(seed);
+  // Back to this game's own number (the Back button, say) answers a link's
+  // question with NO.
+  if (seed === session.seed && leaveConfirm) answerLeave(false);
+  else if (seed !== null && seed !== session.seed) requestNewGame(seed);
 });
 
 // ---------------------------------------------------------------------------

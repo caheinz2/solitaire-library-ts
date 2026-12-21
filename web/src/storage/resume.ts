@@ -1,3 +1,4 @@
+import { gameInProgress } from "../leave-guard";
 import type { SavedGame } from "./game-store";
 
 // What to do at startup: resume the saved game, deal a new one (the URL's
@@ -10,5 +11,10 @@ export type StartupPlan = "resume" | "deal" | "askToLeave";
 export const startupPlan = (saved: SavedGame | null, linkedSeed: number | null): StartupPlan => {
   if (saved === null) return "deal";
   if (linkedSeed === null || linkedSeed === saved.seed) return "resume";
-  return saved.elapsedMs !== null && saved.finishedSeconds === null ? "askToLeave" : "deal";
+  // The saved play time is null exactly while the session's startedAt is.
+  const inProgress = gameInProgress({
+    startedAt: saved.elapsedMs,
+    finishedSeconds: saved.finishedSeconds,
+  });
+  return inProgress ? "askToLeave" : "deal";
 };
