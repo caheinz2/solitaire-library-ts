@@ -62,6 +62,7 @@ import {
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
+import { noticeShownSince, noticeTapsReady } from "./notice-guard";
 import { newGameId, resultOnLeaving, sendUsage } from "./usage";
 import type { GameResult } from "./usage";
 import {
@@ -739,6 +740,15 @@ const stuckNoticeShown = (now: number): boolean =>
   !dealDialogOpen &&
   now >= stuckVisibleAt;
 
+// When the notice last came on screen, for the tap guard on its buttons.
+let stuckShownSince: number | null = null;
+
+// Brings stuckShownSince up to date. Also called on a tap, so a notice that
+// is due but not drawn yet counts as appearing now.
+const trackStuckNotice = (now: number): void => {
+  stuckShownSince = noticeShownSince(stuckShownSince, stuckNoticeShown(now), now);
+};
+
 // Aces showing in a fresh deal go up once the deal has landed.
 function startDealAutoPlay(): void {
   session.undoGroups.startDeal();
@@ -1177,6 +1187,14 @@ const winnableSlice = (now: number): void => {
   if (check.verdict !== null) check.answeredAt ??= now;
 };
 
+const stuckButtonIds: ReadonlySet<Button["id"]> = new Set([
+  "stuckUndo",
+  "stuckNew",
+  "stuckStartOver",
+  "stuckWinnable",
+  "stuckAnswer",
+]);
+
 const stuckButtons = (): Button[] => {
   const placed = placeStuckPanel(shape);
   const check = currentWinnableCheck();
@@ -1424,8 +1442,13 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   const { x, y } = toLogical(event);
+  const now = performance.now();
+  trackStuckNotice(now);
   const button = activeButtons().find((candidate) => pointInRect(hitRect(candidate), x, y));
   if (button) {
+    // Just after the notice appears, a tap on its buttons was most likely
+    // meant for the card underneath: it does nothing, and the notice stays.
+    if (stuckButtonIds.has(button.id) && !noticeTapsReady(stuckShownSince, now)) return;
     pressButton(button);
     return;
   }
@@ -2122,6 +2145,7 @@ const drawParticles = (now: number): void => {
 };
 
 const render = (now: number): void => {
+  trackStuckNotice(now);
   frameHint = computeFrameHint(now);
   // Time of day goes stale each minute; rebuild it when the clock moves on,
   // or if the system clock is set back past the minute it was drawn for.
