@@ -53,6 +53,7 @@ import { UndoGroups } from "./undo-groups";
 import type { GameStore, SavedGame } from "./storage/game-store";
 import { createBrowserStore } from "./storage/local-store";
 import { shouldResume } from "./storage/resume";
+import { clockNow, playedMs, resumedStart } from "./play-clock";
 import {
   formatTime,
   recordGameStarted,
@@ -380,6 +381,10 @@ const WINNABLE_SLICE_MS = 10;
 const store: GameStore = createBrowserStore();
 let stats: Stats = await store.loadStats();
 const savedGame = await store.loadGame();
+// When the play clock stopped because the game went out of sight, or null
+// while it is on screen. A game opened out of sight starts paused.
+let clockPausedAt: number | null = document.visibilityState === "hidden" ? performance.now() : null;
+const playClockNow = (): number => clockNow(clockPausedAt, performance.now());
 // A deal number in the URL that differs from the saved game starts that deal;
 // otherwise (no number, or the same one after a refresh) the game resumes.
 const linkedSeed = seedFromHash();
@@ -422,7 +427,7 @@ function restoreSession(saved: SavedGame): Session | null {
     seed: saved.seed,
     moves: saved.moves,
     // The clock carries on from where it stopped when the page was closed.
-    startedAt: saved.elapsedMs === null ? null : performance.now() - saved.elapsedMs,
+    startedAt: saved.elapsedMs === null ? null : playClockNow() - saved.elapsedMs,
     finishedSeconds: saved.finishedSeconds,
     winRecorded: saved.winRecorded,
     autoPlaying: false,
@@ -440,7 +445,7 @@ const saveGame = (): void => {
     log: [...session.game.log],
     startScore: session.game.startScore,
     moves: session.moves,
-    elapsedMs: session.startedAt === null ? null : performance.now() - session.startedAt,
+    elapsedMs: playedMs(session.startedAt, clockPausedAt, performance.now()),
     finishedSeconds: session.finishedSeconds,
     winRecorded: session.winRecorded,
     autoPlaying: session.autoPlaying,
@@ -511,13 +516,14 @@ const currentScore = (): number => {
     : finalScore(points, session.finishedSeconds);
 };
 
-const elapsedSeconds = (game = session): number => elapsedSecondsAt(game, performance.now());
+// Read on the play clock, which stands still while the game is out of sight.
+const elapsedSeconds = (game = session): number => elapsedSecondsAt(game, playClockNow());
 
 // Called after every successful game action. delta is the change in the
 // player's move count (0 for auto-play moves).
 const afterMove = (delta: number): void => {
   if (session.startedAt === null && delta > 0) {
-    session.startedAt = performance.now();
+    session.startedAt = playClockNow();
     updateStats(recordGameStarted(stats));
     logGameStart();
   }
@@ -642,7 +648,7 @@ const undo = (): void => {
   while (undone < group.coreMoves && session.game.undo()) undone += 1;
   if (undone > 0) {
     if (session.finishedSeconds !== null) {
-      session.startedAt = resumedStartedAt(session.finishedSeconds, performance.now());
+      session.startedAt = resumedStartedAt(session.finishedSeconds, playClockNow());
       session.finishedSeconds = null;
       confetti.length = 0;
     }
@@ -2199,6 +2205,9 @@ let lastFrame = performance.now();
 const tick = (now: number): void => {
   const dt = Math.min(64, now - lastFrame);
   lastFrame = now;
+  // Frames run only while the page is shown, so this catches a pause that no
+  // show event ended.
+  if (clockPausedAt !== null) resumeClock();
 
   autoPlayStep(now);
   winnableSlice(now);
@@ -2245,11 +2254,30 @@ if (resumed) {
   startDealAutoPlay();
   saveGame();
 }
-// Keep the clock right when the page is closed or put in the background.
-window.addEventListener("pagehide", saveGame);
+// The play clock runs only while the game is on screen (issue #82): it stops
+// when the page is hidden, frozen or put in the back/forward cache, and
+// carries on from there when the game is seen again. Each stop also saves,
+// so the clock is right if the page is then closed.
+const pauseClock = (): void => {
+  clockPausedAt ??= performance.now();
+  saveGame();
+};
+const resumeClock = (): void => {
+  if (clockPausedAt === null || document.visibilityState !== "visible") return;
+  session.startedAt = resumedStart(session.startedAt, clockPausedAt, performance.now());
+  clockPausedAt = null;
+};
+window.addEventListener("pagehide", pauseClock);
+window.addEventListener("pageshow", resumeClock);
+document.addEventListener("freeze", pauseClock);
+document.addEventListener("resume", resumeClock);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") saveGame();
-  else refit("visible");
+  if (document.visibilityState === "hidden") {
+    pauseClock();
+  } else {
+    resumeClock();
+    refit("visible");
+  }
 });
 requestAnimationFrame(tick);
 registerServiceWorker();
@@ -2262,6 +2290,12 @@ if (import.meta.env.DEV) {
     // The seconds on the clock, as the HUD shows them.
     elapsedSeconds: () => elapsedSeconds(),
     score: () => ({ ...session.game.score, shown: currentScore() }),
+    // Play time in milliseconds (null before the first move), and whether the
+    // clock is paused because the game is out of sight.
+    clock: () => ({
+      ms: playedMs(session.startedAt, clockPausedAt, performance.now()),
+      paused: clockPausedAt !== null,
+    }),
     hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
     stuck: () => session.stuck,
     stuckNotice: () => stuckNoticeShown(performance.now()),
