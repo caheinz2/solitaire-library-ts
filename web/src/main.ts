@@ -54,7 +54,7 @@ import type { BarButtonId, TextSpot } from "./ui-layout";
 import { UndoGroups } from "./undo-groups";
 import type { GameStore, SavedGame } from "./storage/game-store";
 import { createBrowserStore } from "./storage/local-store";
-import { shouldResume } from "./storage/resume";
+import { startupPlan } from "./storage/resume";
 import { clockNow, playedMs, resumedStart } from "./play-clock";
 import {
   formatTime,
@@ -67,6 +67,7 @@ import {
 import type { Stats } from "./stats";
 import { noticeShownSince, noticeTapsReady } from "./notice-guard";
 import { newGameId, resultOnLeaving, sendUsage } from "./usage";
+import { gameInProgress, repeatedNew } from "./leave-guard";
 import type { GameResult } from "./usage";
 import {
   WINNABLE_LABEL,
@@ -398,10 +399,14 @@ const playClockNow = (): number => clockNow(clockPausedAt, performance.now());
 // A deal number in the URL that differs from the saved game starts that deal;
 // otherwise (no number, or the same one after a refresh) the game resumes.
 const linkedSeed = seedFromHash();
-const wantsResume = savedGame !== null && shouldResume(savedGame, linkedSeed);
+const startup = startupPlan(savedGame, linkedSeed);
+const wantsResume = startup !== "deal";
 const resumed = wantsResume && savedGame ? restoreSession(savedGame) : null;
 // A save that can't be restored is dropped, so it can't break every reload.
 if (wantsResume && !resumed) void store.clearGame();
+// The linked deal to ask about over the resumed game. If the save couldn't be
+// restored there is nothing to lose, and the link is dealt below.
+const linkToAskAbout = startup === "askToLeave" && resumed ? linkedSeed : null;
 const resumeAutoPlay = resumed !== null && savedGame?.autoPlaying === true;
 // A link to another deal leaves the saved game for good: its outcome is logged
 // once everything here is set up.
@@ -687,6 +692,8 @@ const layOutDeal = (next: Session): void => {
 // game being left was counted as played at its first move, and the new one
 // will be at its own, even if it is the same deal.
 const newGame = (seed = randomSeed()): void => {
+  leaveConfirm = null;
+  lastDealAt = performance.now();
   logGameLeft(session);
   // A new deploy took over while this game was open: start the new deal on
   // the new build. The deal number in the URL differs from the saved game,
@@ -754,6 +761,7 @@ const stuckNoticeShown = (now: number): boolean =>
   session.finishedSeconds === null &&
   !statsOpen &&
   !dealDialogOpen &&
+  !leaveConfirm &&
   now >= stuckVisibleAt;
 
 // When the notice last came on screen, for the tap guard on its buttons.
@@ -1032,6 +1040,8 @@ type Button = {
     | "reset"
     | "resetYes"
     | "resetNo"
+    | "leaveYes"
+    | "leaveNo"
     | "start"
     | "cancel"
     | "stuckUndo"
@@ -1050,6 +1060,42 @@ type Button = {
 // in the same panel, because it can't be undone.
 let statsOpen = false;
 let resetConfirming = false;
+
+// The LEAVE GAME? question NEW and links to another deal ask while a game is
+// in progress (issue #86): the deal YES starts (null for a random one), and
+// when it was asked, for its tap guard.
+let leaveConfirm: { seed: number | null; askedAt: number } | null =
+  linkToAskAbout === null ? null : { seed: linkToAskAbout, askedAt: performance.now() };
+// When newGame last dealt, so a double tap on NEW deals only once.
+let lastDealAt: number | null = null;
+
+// NEW from the bottom bar or the keyboard (seed null), or a link to deal
+// `seed`. A game in progress asks first; a fresh one has nothing to lose.
+const requestNewGame = (seed: number | null): void => {
+  const now = performance.now();
+  if (seed === null && repeatedNew(lastDealAt, now)) return;
+  if (!gameInProgress(session)) {
+    newGame(seed ?? undefined);
+    return;
+  }
+  // A link can arrive with a panel or a drag open; the question replaces them.
+  cancelDrag();
+  closeStats();
+  closeDealDialog();
+  leaveConfirm = { seed, askedAt: leaveConfirm?.askedAt ?? now };
+};
+
+const answerLeave = (leave: boolean): void => {
+  if (!leaveConfirm) return;
+  const { seed } = leaveConfirm;
+  leaveConfirm = null;
+  if (leave) {
+    newGame(seed ?? undefined);
+  } else {
+    // A link put its own deal number in the URL; the game kept is this one.
+    history.replaceState(null, "", `#${session.seed}`);
+  }
+};
 
 const openStats = (): void => {
   statsOpen = true;
@@ -1157,6 +1203,19 @@ const statsButtons = (): Button[] =>
         ["close", "CLOSE"],
       ]);
 
+const leaveLines = (seed: number | null): string[] => {
+  const question = seed === null ? "DEAL A NEW GAME?" : `START DEAL #${seed}?`;
+  return shape.readable
+    ? [question, "THIS GAME", "WILL BE LOST"]
+    : [question, "THIS GAME WILL BE LOST"];
+};
+// Sized for the longer readable text either way, so it doesn't jump about.
+const leavePanel = (): Rect => mainPanel(shape, leaveLines(null).length);
+// NO on the left, as in RESET?, with the middle slot left empty so the two
+// answers sit well apart.
+const leaveButtons = (): Button[] =>
+  panelButtons(leavePanel(), [["leaveNo", "NO"], null, ["leaveYes", "YES"]]);
+
 // The WINNABLE? question for this deal, if the player has asked.
 const currentWinnableCheck = (): WinnableCheck | null =>
   winnableCheck?.seed === session.seed ? winnableCheck : null;
@@ -1242,6 +1301,7 @@ const stuckButtons = (): Button[] => {
 };
 
 const activeButtons = (): Button[] => {
+  if (leaveConfirm) return leaveButtons();
   if (dealDialogOpen) return dealDialogButtons();
   if (statsOpen) return statsButtons();
   if (session.finishedSeconds !== null) return [againButton(), ...bottomButtons()];
@@ -1256,7 +1316,12 @@ const pressButton = (button: Button): void => {
   if (!button.enabled) return;
   if (button.id === "undo" || button.id === "stuckUndo") undo();
   if (button.id === "stuckWinnable") askWinnable();
-  if (button.id === "new" || button.id === "again" || button.id === "stuckNew") newGame();
+  // DEAL AGAIN follows a win, and the stuck notice's NEW is already an answer
+  // to a question, so neither asks again.
+  if (button.id === "again" || button.id === "stuckNew") newGame();
+  if (button.id === "new") requestNewGame(null);
+  if (button.id === "leaveYes") answerLeave(true);
+  if (button.id === "leaveNo") answerLeave(false);
   if (button.id === "stuckStartOver") startOver();
   if (button.id === "stats") openStats();
   if (button.id === "close") closeStats();
@@ -1460,6 +1525,16 @@ canvas.addEventListener("pointerdown", (event) => {
   const { x, y } = toLogical(event);
   const now = performance.now();
   trackStuckNotice(now);
+  // The LEAVE GAME? question is modal. Just after it appears, a tap is most
+  // likely the second half of a double tap on NEW: it does nothing, so the
+  // question stays up to be read. After that, a tap outside it is a NO.
+  if (leaveConfirm) {
+    if (!noticeTapsReady(leaveConfirm.askedAt, now)) return;
+    const answer = leaveButtons().find((candidate) => pointInRect(hitRect(candidate), x, y));
+    if (answer) pressButton(answer);
+    else if (!pointInRect(leavePanel(), x, y)) answerLeave(false);
+    return;
+  }
   const button = activeButtons().find((candidate) => pointInRect(hitRect(candidate), x, y));
   if (button) {
     // Just after the notice appears, a tap on its buttons was most likely
@@ -1664,6 +1739,14 @@ window.addEventListener("keydown", (event) => {
     }
     return;
   }
+  // The LEAVE GAME? question is modal: Y or Enter leaves, N or Esc stays, so
+  // pressing N twice keeps the game. Holding N doesn't answer it.
+  if (leaveConfirm) {
+    if (!event.repeat && (key === "y" || key === "enter")) answerLeave(true);
+    else if (!event.repeat && (key === "n" || key === "escape")) answerLeave(false);
+    event.preventDefault();
+    return;
+  }
   // The deal dialog is modal too. Its field handles Enter and Esc; this
   // catches them when focus has wandered off the field.
   if (dealDialogOpen) {
@@ -1695,7 +1778,7 @@ window.addEventListener("keydown", (event) => {
   } else if (key === "u" || key === "backspace") {
     undo();
   } else if (key === "n") {
-    newGame();
+    if (!event.repeat) requestNewGame(null);
   } else if (key === "h") {
     showHint();
   } else if (key === "escape" && stuckNoticeShown(performance.now())) {
@@ -1715,7 +1798,7 @@ window.addEventListener("keydown", (event) => {
 
 window.addEventListener("hashchange", () => {
   const seed = seedFromHash();
-  if (seed !== null && seed !== session.seed) newGame(seed);
+  if (seed !== null && seed !== session.seed) requestNewGame(seed);
 });
 
 // ---------------------------------------------------------------------------
@@ -2195,7 +2278,9 @@ const render = (now: number): void => {
   if (frameHint) drawHintOutlines(frameHint);
 
   drawBottomBar();
-  if (dealDialogOpen) {
+  if (leaveConfirm) {
+    drawPanel("LEAVE GAME?", 0, leaveLines(leaveConfirm.seed), leaveButtons(), leavePanel());
+  } else if (dealDialogOpen) {
     drawDealDialog(now);
   } else if (statsOpen) {
     drawStatsPanel();
