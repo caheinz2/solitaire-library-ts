@@ -28,10 +28,18 @@ export type SavedGame = Readonly<{
 // Where games and stats are kept. The app only talks to this interface, so
 // localStorage can later be swapped for (or mirrored to) a server or DB.
 // Methods are async for that reason, even though localStorage is not.
+//
+// The game may be open in several tabs at once (issue #84), each with its own
+// game but one set of stats.
 export type GameStore = {
+  // This tab's own game if it has saved one (it is being refreshed), else
+  // the game any tab saved last.
   loadGame(): Promise<SavedGame | null>;
   saveGame(game: SavedGame): Promise<void>;
+  // Drops the game loadGame returns, as one that can't be restored.
   clearGame(): Promise<void>;
   loadStats(): Promise<Stats>;
-  saveStats(stats: Stats): Promise<void>;
+  // Applies `change` to the stats as stored now, not to a copy read earlier,
+  // so another tab's changes in between aren't lost. Resolves to the result.
+  updateStats(change: (stats: Stats) => Stats): Promise<Stats>;
 };
