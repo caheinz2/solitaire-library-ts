@@ -1,6 +1,6 @@
 import type { Card, DealSolver, Move, SolveVerdict } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
-import { MAX_FIELD_DIGITS, parseDealNumber, sanitizeDealInput } from "./deal-number";
+import { MAX_FIELD_DIGITS, parseDealNumber, readDealLink, sanitizeDealInput } from "./deal-number";
 import { FrameRecorder } from "./frame-recorder";
 import type { Painter } from "./frame-recorder";
 import {
@@ -398,8 +398,10 @@ let clockPausedAt: number | null = document.visibilityState === "hidden" ? perfo
 const playClockNow = (): number => clockNow(clockPausedAt, performance.now());
 // A deal number in the URL that differs from the saved game starts that deal,
 // asking first if the saved game is in progress; otherwise (no number, or the
-// same one after a refresh) the game resumes.
-const linkedSeed = seedFromHash();
+// same one after a refresh) the game resumes. A link that isn't a valid deal
+// number resumes too, and opens the deal dialog below so it can be fixed.
+const startupLink = readDealLink(location.hash);
+const linkedSeed = startupLink.kind === "deal" ? startupLink.seed : null;
 const startup = startupPlan(savedGame, linkedSeed);
 const wantsResume = startup !== "deal";
 const resumed = wantsResume && savedGame ? restoreSession(savedGame) : null;
@@ -507,11 +509,6 @@ const resetAllStats = (): void => {
   updateStats(() => fresh);
   resetConfirming = false;
 };
-
-// Same rules as the deal dialog, so any deal the URL names can be edited.
-function seedFromHash(): number | null {
-  return parseDealNumber(location.hash.slice(1));
-}
 
 function relayout(): void {
   layout = computeLayout(board, shape);
@@ -1369,6 +1366,9 @@ const pressButton = (button: Button): void => {
 // Deal dialog: tap "#n" in the top bar to type a deal number and start it.
 
 let dealDialogOpen = false;
+// Opened by a link that isn't a valid deal number; titled to say so until the
+// player edits the field.
+let dealLinkInvalid = false;
 let dealFieldShakeUntil = 0;
 
 // The tappable "#n" deal label, padded out so it is a reasonable target on
@@ -1406,12 +1406,14 @@ function positionDealInput(): void {
   dealInput.style.height = `${(field.h / shape.h) * 100}%`;
 }
 
-// Must run inside the tap's event handler: phones only open the keyboard for
-// a focus() that comes straight from a user gesture.
-const openDealDialog = (): void => {
+// From a tap, run it inside the tap's event handler: phones only open the
+// keyboard for a focus() that comes straight from a user gesture. (Opened by a
+// link, the field is focused but the keypad waits for a tap on it.)
+const openDealDialog = (field = String(session.seed), fromInvalidLink = false): void => {
   dealDialogOpen = true;
+  dealLinkInvalid = fromInvalidLink;
   closeStats();
-  dealInput.value = String(session.seed);
+  dealInput.value = field;
   positionDealInput();
   dealInput.style.display = "block";
   dealInput.focus();
@@ -1422,6 +1424,7 @@ const openDealDialog = (): void => {
 function closeDealDialog(): void {
   if (!dealDialogOpen) return;
   dealDialogOpen = false;
+  dealLinkInvalid = false;
   dealInput.blur();
   dealInput.style.display = "none";
   // iOS scrolls the page to show a focused input and can leave it scrolled
@@ -1454,6 +1457,7 @@ dealInput.addEventListener("beforeinput", (event) => {
 });
 
 dealInput.addEventListener("input", () => {
+  dealLinkInvalid = false;
   const clean = sanitizeDealInput(dealInput.value);
   if (clean !== dealInput.value) dealInput.value = clean;
 });
@@ -1480,6 +1484,11 @@ dealInput.addEventListener("keydown", (event) => {
   }
   event.preventDefault();
 });
+
+// A link that isn't a valid deal number was opened: show it in the dialog
+// rather than silently ignoring it (issue #87). Without a tap, phones won't
+// raise the keypad yet; tapping the field does.
+if (startupLink.kind === "invalid") openDealDialog(startupLink.field, true);
 
 // ---------------------------------------------------------------------------
 // Input: drag to move, tap to auto-play, tap stock to draw.
@@ -1828,7 +1837,17 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("hashchange", () => {
-  const seed = seedFromHash();
+  const link = readDealLink(location.hash);
+  if (link.kind === "invalid") {
+    // Like a link to another deal, it takes over from whatever was open; the
+    // URL goes back to this game's number while the player fixes it.
+    history.replaceState(null, "", `#${session.seed}`);
+    cancelDrag();
+    leaveConfirm = null;
+    openDealDialog(link.field, true);
+    return;
+  }
+  const seed = link.kind === "deal" ? link.seed : null;
   // Back to this game's own number (the Back button, say) answers a link's
   // question with NO.
   if (seed === session.seed && leaveConfirm) answerLeave(false);
@@ -2225,9 +2244,14 @@ const drawStatsPanel = (): void => {
   drawPanel(resetConfirming ? "RESET?" : "STATS", 0, lines, statsButtons(), statsPanel());
 };
 
+// A link with full-width or percent-encoded digits can still hold a valid
+// number; that one isn't "no such deal".
+const dealTitle = (): string =>
+  dealLinkInvalid && parseDealNumber(dealInput.value) === null ? "NO SUCH DEAL" : "NEW DEAL";
+
 const drawDealDialog = (now: number): void => {
   const placed = placeDealPanel(shape, MAX_FIELD_DIGITS);
-  drawPanel("NEW DEAL", 0, [], dealDialogButtons(), placed.panel);
+  drawPanel(dealTitle(), 0, [], dealDialogButtons(), placed.panel);
   const scale = panelStyle(shape).scale;
   const field = placed.field;
   const shaking = now < dealFieldShakeUntil;

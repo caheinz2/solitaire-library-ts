@@ -27,3 +27,28 @@ export const parseDealNumber = (text: string): number | null => {
   if (digits.length === 0 || digits.length > MAX_DEAL_DIGITS) return null;
   return Number(digits);
 };
+
+// What a deal link's URL hash asks for. "invalid" carries what the deal
+// dialog's field should show, so a mistyped link can be fixed there rather
+// than ignored (issue #87).
+export type DealLink =
+  | { readonly kind: "none" }
+  | { readonly kind: "deal"; readonly seed: number }
+  | { readonly kind: "invalid"; readonly field: string };
+
+export const readDealLink = (hash: string): DealLink => {
+  const raw = hash.replace(/^#/, "");
+  if (raw === "") return { kind: "none" };
+  const seed = parseDealNumber(raw);
+  if (seed !== null) return { kind: "deal", seed };
+  // Links are percent-encoded, so full-width digits arrive as %EF%BC%91 and
+  // the like.
+  let text: string;
+  try {
+    text = decodeURIComponent(raw);
+  } catch {
+    // Malformed encoding: drop the escapes, whose hex would read as digits.
+    text = raw.replace(/%[0-9a-f]{2}/gi, "");
+  }
+  return { kind: "invalid", field: sanitizeDealInput(text) };
+};
