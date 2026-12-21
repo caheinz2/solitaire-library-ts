@@ -2235,6 +2235,8 @@ if (import.meta.env.DEV) {
   (window as unknown as { __solitaire: unknown }).__solitaire = {
     board: () => board,
     moves: () => session.moves,
+    // The seconds on the clock, as the HUD shows them.
+    elapsedSeconds: () => elapsedSeconds(),
     score: () => ({ ...session.game.score, shown: currentScore() }),
     hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
     stuck: () => session.stuck,
