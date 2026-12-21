@@ -55,6 +55,7 @@ import { UndoGroups } from "./undo-groups";
 import type { GameStore, SavedGame } from "./storage/game-store";
 import { createBrowserStore } from "./storage/local-store";
 import { shouldResume } from "./storage/resume";
+import { clockNow, playedMs, resumedStart } from "./play-clock";
 import {
   formatTime,
   recordGameStarted,
@@ -64,6 +65,7 @@ import {
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
+import { noticeShownSince, noticeTapsReady } from "./notice-guard";
 import { newGameId, resultOnLeaving, sendUsage } from "./usage";
 import type { GameResult } from "./usage";
 import {
@@ -77,6 +79,7 @@ import {
 } from "./winnable";
 import { PRESOLVED_FILE, createPresolvedLoader } from "./presolved";
 import { displayScore, finalScore } from "./scoring";
+import { elapsedSecondsAt, resumedStartedAt } from "./game-clock";
 import {
   INSTALL_TIP,
   shouldEnterFullscreen,
@@ -388,6 +391,10 @@ const WINNABLE_SLICE_MS = 10;
 const store: GameStore = createBrowserStore();
 let stats: Stats = await store.loadStats();
 const savedGame = await store.loadGame();
+// When the play clock stopped because the game went out of sight, or null
+// while it is on screen. A game opened out of sight starts paused.
+let clockPausedAt: number | null = document.visibilityState === "hidden" ? performance.now() : null;
+const playClockNow = (): number => clockNow(clockPausedAt, performance.now());
 // A deal number in the URL that differs from the saved game starts that deal;
 // otherwise (no number, or the same one after a refresh) the game resumes.
 const linkedSeed = seedFromHash();
@@ -430,7 +437,7 @@ function restoreSession(saved: SavedGame): Session | null {
     seed: saved.seed,
     moves: saved.moves,
     // The clock carries on from where it stopped when the page was closed.
-    startedAt: saved.elapsedMs === null ? null : performance.now() - saved.elapsedMs,
+    startedAt: saved.elapsedMs === null ? null : playClockNow() - saved.elapsedMs,
     finishedSeconds: saved.finishedSeconds,
     winRecorded: saved.winRecorded,
     autoPlaying: false,
@@ -448,7 +455,7 @@ const saveGame = (): void => {
     log: [...session.game.log],
     startScore: session.game.startScore,
     moves: session.moves,
-    elapsedMs: session.startedAt === null ? null : performance.now() - session.startedAt,
+    elapsedMs: playedMs(session.startedAt, clockPausedAt, performance.now()),
     finishedSeconds: session.finishedSeconds,
     winRecorded: session.winRecorded,
     autoPlaying: session.autoPlaying,
@@ -519,18 +526,14 @@ const currentScore = (): number => {
     : finalScore(points, session.finishedSeconds);
 };
 
-const elapsedSeconds = (game = session): number => {
-  if (game.finishedSeconds !== null) {
-    return game.finishedSeconds;
-  }
-  return game.startedAt === null ? 0 : Math.floor((performance.now() - game.startedAt) / 1000);
-};
+// Read on the play clock, which stands still while the game is out of sight.
+const elapsedSeconds = (game = session): number => elapsedSecondsAt(game, playClockNow());
 
 // Called after every successful game action. delta is the change in the
 // player's move count (0 for auto-play moves).
 const afterMove = (delta: number): void => {
   if (session.startedAt === null && delta > 0) {
-    session.startedAt = performance.now();
+    session.startedAt = playClockNow();
     updateStats(recordGameStarted(stats));
     logGameStart();
   }
@@ -655,6 +658,7 @@ const undo = (): void => {
   while (undone < group.coreMoves && session.game.undo()) undone += 1;
   if (undone > 0) {
     if (session.finishedSeconds !== null) {
+      session.startedAt = resumedStartedAt(session.finishedSeconds, playClockNow());
       session.finishedSeconds = null;
       confetti.length = 0;
     }
@@ -751,6 +755,15 @@ const stuckNoticeShown = (now: number): boolean =>
   !statsOpen &&
   !dealDialogOpen &&
   now >= stuckVisibleAt;
+
+// When the notice last came on screen, for the tap guard on its buttons.
+let stuckShownSince: number | null = null;
+
+// Brings stuckShownSince up to date. Also called on a tap, so a notice that
+// is due but not drawn yet counts as appearing now.
+const trackStuckNotice = (now: number): void => {
+  stuckShownSince = noticeShownSince(stuckShownSince, stuckNoticeShown(now), now);
+};
 
 // Aces showing in a fresh deal go up once the deal has landed.
 function startDealAutoPlay(): void {
@@ -1190,6 +1203,14 @@ const winnableSlice = (now: number): void => {
   if (check.verdict !== null) check.answeredAt ??= now;
 };
 
+const stuckButtonIds: ReadonlySet<Button["id"]> = new Set([
+  "stuckUndo",
+  "stuckNew",
+  "stuckStartOver",
+  "stuckWinnable",
+  "stuckAnswer",
+]);
+
 const stuckButtons = (): Button[] => {
   const placed = placeStuckPanel(shape);
   const check = currentWinnableCheck();
@@ -1437,8 +1458,13 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   const { x, y } = toLogical(event);
+  const now = performance.now();
+  trackStuckNotice(now);
   const button = activeButtons().find((candidate) => pointInRect(hitRect(candidate), x, y));
   if (button) {
+    // Just after the notice appears, a tap on its buttons was most likely
+    // meant for the card underneath: it does nothing, and the notice stays.
+    if (stuckButtonIds.has(button.id) && !noticeTapsReady(stuckShownSince, now)) return;
     pressButton(button);
     return;
   }
@@ -2135,6 +2161,7 @@ const drawParticles = (now: number): void => {
 };
 
 const render = (now: number): void => {
+  trackStuckNotice(now);
   frameHint = computeFrameHint(now);
   // Time of day goes stale each minute; rebuild it when the clock moves on,
   // or if the system clock is set back past the minute it was drawn for.
@@ -2188,6 +2215,9 @@ let lastFrame = performance.now();
 const tick = (now: number): void => {
   const dt = Math.min(64, now - lastFrame);
   lastFrame = now;
+  // Frames run only while the page is shown, so this catches a pause that no
+  // show event ended.
+  if (clockPausedAt !== null) resumeClock();
 
   autoPlayStep(now);
   winnableSlice(now);
@@ -2243,8 +2273,6 @@ if (resumed) {
   startDealAutoPlay();
   saveGame();
 }
-// Keep the clock right when the page is closed or put in the background.
-window.addEventListener("pagehide", saveGame);
 // A canvas the browser dropped (to free GPU memory, say) comes back blank,
 // with its context reset to defaults: set it up again and redraw, even though
 // the frame has not changed. Either canvas can be dropped on its own.
@@ -2255,10 +2283,28 @@ const restoreCanvases = (): void => {
 };
 canvas.addEventListener("contextrestored", restoreCanvases);
 buffer.addEventListener("contextrestored", restoreCanvases);
+// The play clock runs only while the game is on screen (issue #82): it stops
+// when the page is hidden, frozen or put in the back/forward cache, and
+// carries on from there when the game is seen again. Each stop also saves,
+// so the clock is right if the page is then closed.
+const pauseClock = (): void => {
+  clockPausedAt ??= performance.now();
+  saveGame();
+};
+const resumeClock = (): void => {
+  if (clockPausedAt === null || document.visibilityState !== "visible") return;
+  session.startedAt = resumedStart(session.startedAt, clockPausedAt, performance.now());
+  clockPausedAt = null;
+};
+window.addEventListener("pagehide", pauseClock);
+window.addEventListener("pageshow", resumeClock);
+document.addEventListener("freeze", pauseClock);
+document.addEventListener("resume", resumeClock);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
-    saveGame();
+    pauseClock();
   } else {
+    resumeClock();
     // A browser may drop a background page's canvas without telling it.
     frameRecorder.invalidate();
     refit("visible");
@@ -2272,7 +2318,15 @@ if (import.meta.env.DEV) {
   (window as unknown as { __solitaire: unknown }).__solitaire = {
     board: () => board,
     moves: () => session.moves,
+    // The seconds on the clock, as the HUD shows them.
+    elapsedSeconds: () => elapsedSeconds(),
     score: () => ({ ...session.game.score, shown: currentScore() }),
+    // Play time in milliseconds (null before the first move), and whether the
+    // clock is paused because the game is out of sight.
+    clock: () => ({
+      ms: playedMs(session.startedAt, clockPausedAt, performance.now()),
+      paused: clockPausedAt !== null,
+    }),
     hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
     stuck: () => session.stuck,
     stuckNotice: () => stuckNoticeShown(performance.now()),
