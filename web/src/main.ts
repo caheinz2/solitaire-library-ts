@@ -2263,6 +2263,12 @@ if (import.meta.env.DEV) {
     board: () => board,
     moves: () => session.moves,
     score: () => ({ ...session.game.score, shown: currentScore() }),
+    // Play time in milliseconds (null before the first move), and whether the
+    // clock is paused because the game is out of sight.
+    clock: () => ({
+      ms: playedMs(session.startedAt, clockPausedAt, performance.now()),
+      paused: clockPausedAt !== null,
+    }),
     hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
     stuck: () => session.stuck,
     stuckNotice: () => stuckNoticeShown(performance.now()),
