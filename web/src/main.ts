@@ -2220,7 +2220,10 @@ const refit = (trigger: string): void => {
 window.addEventListener("resize", () => refit("resize"));
 window.addEventListener("orientationchange", () => refit("orientation"));
 window.visualViewport?.addEventListener("resize", () => refit("visual resize"));
-window.addEventListener("pageshow", () => refit("pageshow"));
+window.addEventListener("pageshow", () => {
+  frameRecorder.invalidate();
+  refit("pageshow");
+});
 // Two observers: the probe's content box changes with the insets alone, and
 // its border box with the viewport, even when the top inset changes by the
 // same amount (starting below the status bar or drawing under it moves both
@@ -2242,12 +2245,24 @@ if (resumed) {
 }
 // Keep the clock right when the page is closed or put in the background.
 window.addEventListener("pagehide", saveGame);
-// A canvas the browser dropped (to free GPU memory, say) comes back blank, so
-// redraw it even though its frame has not changed.
-canvas.addEventListener("contextrestored", () => frameRecorder.invalidate());
+// A canvas the browser dropped (to free GPU memory, say) comes back blank,
+// with its context reset to defaults: set it up again and redraw, even though
+// the frame has not changed. Either canvas can be dropped on its own.
+const restoreCanvases = (): void => {
+  sizeBuffer(shape.w, shape.h);
+  screenCtx.imageSmoothingEnabled = false;
+  frameRecorder.invalidate();
+};
+canvas.addEventListener("contextrestored", restoreCanvases);
+buffer.addEventListener("contextrestored", restoreCanvases);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") saveGame();
-  else refit("visible");
+  if (document.visibilityState === "hidden") {
+    saveGame();
+  } else {
+    // A browser may drop a background page's canvas without telling it.
+    frameRecorder.invalidate();
+    refit("visible");
+  }
 });
 requestAnimationFrame(tick);
 registerServiceWorker();

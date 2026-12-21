@@ -29,7 +29,7 @@ const loggingPainter = (): Painter & { calls: string[] } => {
   return painter as unknown as Painter & { calls: string[] };
 };
 
-const image = (name: string): CanvasImageSource => ({ name }) as unknown as CanvasImageSource;
+const image = (name: string): HTMLCanvasElement => ({ name }) as unknown as HTMLCanvasElement;
 const SPRITE = image("sprite");
 const OTHER = image("other");
 
@@ -109,11 +109,34 @@ describe("FrameRecorder", () => {
       (painter) => {
         painter.imageSmoothingEnabled = true;
       },
+      (painter) => {
+        drawFrame(painter, 1);
+        painter.strokeStyle = "#abcdee";
+      },
+      (painter) => {
+        drawFrame(painter, 1);
+        painter.lineWidth = 3;
+      },
+      // A sign flip in two places, and an integer against a float just off it.
+      (painter) => {
+        drawFrame(painter, -1);
+        painter.globalAlpha = -1;
+      },
+      (painter) => drawFrame(painter, 1.0000001),
     ];
     for (const [index, draw] of variants.entries()) {
       shown((painter) => drawFrame(painter, 1));
       expect([index, record(recorder, draw)]).toEqual([index, false]);
     }
+  });
+
+  it("compares with the frame shown last, not any earlier one", () => {
+    const recorder = new FrameRecorder();
+    record(recorder, (painter) => drawFrame(painter, 1));
+    recorder.replay(loggingPainter());
+    record(recorder, (painter) => drawFrame(painter, 2));
+    recorder.replay(loggingPainter());
+    expect(record(recorder, (painter) => drawFrame(painter, 1))).toBe(false);
   });
 
   it("replays the next frame after invalidate, even if it matches", () => {
