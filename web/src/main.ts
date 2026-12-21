@@ -77,6 +77,7 @@ import {
 } from "./winnable";
 import { PRESOLVED_FILE, createPresolvedLoader } from "./presolved";
 import { displayScore, finalScore } from "./scoring";
+import { elapsedSecondsAt, resumedStartedAt } from "./game-clock";
 import {
   INSTALL_TIP,
   shouldEnterFullscreen,
@@ -515,12 +516,8 @@ const currentScore = (): number => {
     : finalScore(points, session.finishedSeconds);
 };
 
-const elapsedSeconds = (game = session): number => {
-  if (game.finishedSeconds !== null) {
-    return game.finishedSeconds;
-  }
-  return Math.floor((playedMs(game.startedAt, clockPausedAt, performance.now()) ?? 0) / 1000);
-};
+// Read on the play clock, which stands still while the game is out of sight.
+const elapsedSeconds = (game = session): number => elapsedSecondsAt(game, playClockNow());
 
 // Called after every successful game action. delta is the change in the
 // player's move count (0 for auto-play moves).
@@ -651,6 +648,7 @@ const undo = (): void => {
   while (undone < group.coreMoves && session.game.undo()) undone += 1;
   if (undone > 0) {
     if (session.finishedSeconds !== null) {
+      session.startedAt = resumedStartedAt(session.finishedSeconds, playClockNow());
       session.finishedSeconds = null;
       confetti.length = 0;
     }
@@ -2289,6 +2287,8 @@ if (import.meta.env.DEV) {
   (window as unknown as { __solitaire: unknown }).__solitaire = {
     board: () => board,
     moves: () => session.moves,
+    // The seconds on the clock, as the HUD shows them.
+    elapsedSeconds: () => elapsedSeconds(),
     score: () => ({ ...session.game.score, shown: currentScore() }),
     // Play time in milliseconds (null before the first move), and whether the
     // clock is paused because the game is out of sight.
