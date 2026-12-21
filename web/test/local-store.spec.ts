@@ -100,6 +100,10 @@ describe("createLocalStore", () => {
     expect((await createLocalStore(shared, tab1).loadGame())?.seed).toBe(1);
     expect((await createLocalStore(shared, memoryStorage()).loadGame())?.seed).toBe(1);
 
+    // Clearing drops only the save that was loaded: tab 2's own, so the
+    // shared one (tab 1's game) stays and is what tab 2 loads next.
+    await createLocalStore(shared, tab2).clearGame();
+    expect((await createLocalStore(shared, tab2).loadGame())?.seed).toBe(1);
     await createLocalStore(shared, tab2).clearGame();
     expect(await createLocalStore(shared, tab2).loadGame()).toBeNull();
   });

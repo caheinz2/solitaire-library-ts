@@ -36,6 +36,7 @@ export type GameStore = {
   // the game any tab saved last.
   loadGame(): Promise<SavedGame | null>;
   saveGame(game: SavedGame): Promise<void>;
+  // Drops the game loadGame returns, as one that can't be restored.
   clearGame(): Promise<void>;
   loadStats(): Promise<Stats>;
   // Applies `change` to the stats as stored now, not to a copy read earlier,

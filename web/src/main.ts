@@ -387,7 +387,7 @@ const loadPresolved = createPresolvedLoader(PRESOLVED_FILE);
 const WINNABLE_SLICE_MS = 10;
 
 // Games and stats survive a refresh. The store is the only thing that knows
-// where they live (localStorage for now).
+// where they live (localStorage, and sessionStorage for each tab's own game).
 const store: GameStore = createBrowserStore();
 let stats: Stats = await store.loadStats();
 const savedGame = await store.loadGame();

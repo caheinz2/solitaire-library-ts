@@ -94,9 +94,10 @@ export const createLocalStore = (shared: KeyValue, tab?: KeyValue): GameStore =>
       if (tab) writeJson(tab, GAME_KEY, game);
       writeJson(shared, GAME_KEY, game);
     },
+    // Drops the save loadGame returns: when the tab's own can't be restored,
+    // the shared one may be another tab's game, still good.
     async clearGame() {
-      if (tab) clearGame(tab);
-      clearGame(shared);
+      clearGame(tab && loadGame(tab) ? tab : shared);
     },
     async loadStats() {
       return loadStats();
