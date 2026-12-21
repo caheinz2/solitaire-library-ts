@@ -65,7 +65,7 @@ import {
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
-import { noticeShownSince, noticeTapsReady } from "./notice-guard";
+import { noticeShownSince, noticeTapsReady, winShownSince } from "./notice-guard";
 import { newGameId, resultOnLeaving, sendUsage } from "./usage";
 import { gameInProgress, repeatedNew } from "./leave-guard";
 import type { GameResult } from "./usage";
@@ -388,7 +388,7 @@ const loadPresolved = createPresolvedLoader(PRESOLVED_FILE);
 const WINNABLE_SLICE_MS = 10;
 
 // Games and stats survive a refresh. The store is the only thing that knows
-// where they live (localStorage for now).
+// where they live (localStorage, and sessionStorage for each tab's own game).
 const store: GameStore = createBrowserStore();
 let stats: Stats = await store.loadStats();
 const savedGame = await store.loadGame();
@@ -494,13 +494,17 @@ const logGameOutcome = (game: Session, result: GameResult): void => {
 
 const logGameLeft = (game: Session): void => logGameOutcome(game, resultOnLeaving(game.stuck));
 
-const updateStats = (next: Stats): void => {
-  stats = next;
-  void store.saveStats(stats);
+// Changes go to the stats as stored, which another tab may have changed since
+// this one read them (issue #84).
+const updateStats = (change: (stats: Stats) => Stats): void => {
+  void store.updateStats(change).then((next) => {
+    stats = next;
+  });
 };
 
 const resetAllStats = (): void => {
-  updateStats(resetStats(countsAsInProgress(session)));
+  const fresh = resetStats(countsAsInProgress(session));
+  updateStats(() => fresh);
   resetConfirming = false;
 };
 
@@ -540,7 +544,7 @@ const elapsedSeconds = (game = session): number => elapsedSecondsAt(game, playCl
 const afterMove = (delta: number): void => {
   if (session.startedAt === null && delta > 0) {
     session.startedAt = playClockNow();
-    updateStats(recordGameStarted(stats));
+    updateStats(recordGameStarted);
     logGameStart();
   }
   session.moves = Math.max(0, session.moves + delta);
@@ -566,10 +570,12 @@ const afterMove = (delta: number): void => {
     if (!session.winRecorded) {
       session.winRecorded = true;
       const seconds = session.finishedSeconds;
-      updateStats(recordWin(stats, seconds, finalScore(session.game.score.points, seconds)));
+      const score = finalScore(session.game.score.points, seconds);
+      updateStats((stored) => recordWin(stored, seconds, score));
       logGameOutcome(session, "won");
     }
-    startConfetti();
+    // The confetti waits for the panel, which waits for the cards to land.
+    confettiDue = true;
   }
   saveGame();
 };
@@ -670,6 +676,7 @@ const undo = (): void => {
       session.startedAt = resumedStartedAt(session.finishedSeconds, playClockNow());
       session.finishedSeconds = null;
       confetti.length = 0;
+      confettiDue = false;
     }
     // Undo doesn't start auto-play, or it would replay what was just undone.
     afterMove(group.counted ? -1 : 0);
@@ -687,6 +694,7 @@ const layOutDeal = (next: Session): void => {
   stuckDismissed = false;
   stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
   confetti.length = 0;
+  confettiDue = false;
   dealAnimation();
   startDealAutoPlay();
   saveGame();
@@ -765,6 +773,23 @@ const stuckNoticeShown = (now: number): boolean =>
 
 // When the notice last came on screen, for the tap guard on its buttons.
 let stuckShownSince: number | null = null;
+
+// When the YOU WIN! panel came up, or null while it isn't showing (see
+// winShownSince). Kept up to date by trackWinPanel, once a frame and on a tap.
+let winSince: number | null = null;
+
+const cardsAtRest = (now: number): boolean =>
+  !layout.cards.some((placement) => isFloating(placement, now));
+
+const trackWinPanel = (now: number): void => {
+  winSince = winShownSince(winSince, session.finishedSeconds !== null, cardsAtRest(now), now);
+  if (winSince !== null && confettiDue) {
+    confettiDue = false;
+    startConfetti();
+  }
+};
+
+const winPanelShown = (): boolean => winSince !== null;
 
 // Brings stuckShownSince up to date. Also called on a tap, so a notice that
 // is due but not drawn yet counts as appearing now.
@@ -997,6 +1022,9 @@ const shakeOffset = (id: string, now: number): number => {
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; color: string };
 
 const confetti: Particle[] = [];
+// Set by the winning move, and spent when the YOU WIN! panel comes up. A won
+// game reopened after a refresh shows the panel without it, as before.
+let confettiDue = false;
 const CONFETTI_COLORS = [PALETTE.gold, PALETTE.red, PALETTE.backLight, PALETTE.cardFace];
 
 function startConfetti(): void {
@@ -1303,7 +1331,7 @@ const activeButtons = (): Button[] => {
   if (leaveConfirm) return leaveButtons();
   if (dealDialogOpen) return dealDialogButtons();
   if (statsOpen) return statsButtons();
-  if (session.finishedSeconds !== null) return [againButton(), ...bottomButtons()];
+  if (winPanelShown()) return [againButton(), ...bottomButtons()];
   if (stuckNoticeShown(performance.now())) return [...stuckButtons(), ...bottomButtons()];
   return bottomButtons();
 };
@@ -1524,6 +1552,7 @@ canvas.addEventListener("pointerdown", (event) => {
   const { x, y } = toLogical(event);
   const now = performance.now();
   trackStuckNotice(now);
+  trackWinPanel(now);
   // The LEAVE GAME? question is modal. Just after it appears, a tap is most
   // likely the second half of a double tap on NEW: it does nothing, so the
   // question stays up to be read. After that, a tap outside it is a NO.
@@ -2250,6 +2279,7 @@ const drawParticles = (now: number): void => {
 
 const render = (now: number): void => {
   trackStuckNotice(now);
+  trackWinPanel(now);
   frameHint = computeFrameHint(now);
   // Time of day goes stale each minute; rebuild it when the clock moves on,
   // or if the system clock is set back past the minute it was drawn for.
@@ -2289,7 +2319,7 @@ const render = (now: number): void => {
     drawDealDialog(now);
   } else if (statsOpen) {
     drawStatsPanel();
-  } else if (session.finishedSeconds !== null) {
+  } else if (winPanelShown()) {
     drawWinPanel(now);
   } else if (stuckNoticeShown(now)) {
     drawStuckNotice(now);
@@ -2400,6 +2430,13 @@ document.addEventListener("visibilitychange", () => {
     refit("visible");
   }
 });
+// Another tab playing its own game changes the shared stats (issue #84):
+// show its numbers here too. The event fires only in the other tabs.
+window.addEventListener("storage", () => {
+  void store.loadStats().then((next) => {
+    stats = next;
+  });
+});
 requestAnimationFrame(tick);
 registerServiceWorker();
 
@@ -2420,6 +2457,11 @@ if (import.meta.env.DEV) {
     hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
     stuck: () => session.stuck,
     stuckNotice: () => stuckNoticeShown(performance.now()),
+    // Whether the game is won, whether any card is still moving, and whether
+    // the YOU WIN! panel is up (it waits for the cards to land; issue #85).
+    won: () => session.finishedSeconds !== null,
+    cardsMoving: () => !cardsAtRest(performance.now()),
+    winPanel: () => winPanelShown(),
     winnable: () => {
       const check = currentWinnableCheck();
       return check ? (check.verdict ?? "thinking") : null;

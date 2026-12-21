@@ -1,6 +1,7 @@
 import type { SavedGame } from "../src/storage/game-store";
 import { createLocalStore, isSavedGame } from "../src/storage/local-store";
 import { startupPlan } from "../src/storage/resume";
+import { recordGameStarted } from "../src/stats";
 
 const memoryStorage = () => {
   const data = new Map<string, string>();
@@ -67,13 +68,44 @@ describe("createLocalStore", () => {
       bestSeconds: null,
       bestScore: null,
     });
-    await store.saveStats({ played: 6, won: 3, bestSeconds: 90, bestScore: 1200 });
+    await store.updateStats(() => ({ played: 6, won: 3, bestSeconds: 90, bestScore: 1200 }));
     expect(JSON.parse(storage.data.get("lofi-solitaire-stats")!)).toEqual({
       played: 6,
       won: 3,
       bestSeconds: 90,
       bestScore: 1200,
     });
+  });
+
+  it("applies stats changes to the stats as stored, which another tab may have changed", async () => {
+    const shared = memoryStorage();
+    const tab1 = createLocalStore(shared, memoryStorage());
+    const tab2 = createLocalStore(shared, memoryStorage());
+    await tab1.loadStats();
+    await tab2.loadStats();
+
+    expect((await tab2.updateStats(recordGameStarted)).played).toBe(1);
+    expect((await tab1.updateStats(recordGameStarted)).played).toBe(2);
+    expect((await tab2.loadStats()).played).toBe(2);
+  });
+
+  it("resumes each tab's own game, and a new tab the game saved last", async () => {
+    const shared = memoryStorage();
+    const tab1 = memoryStorage();
+    const tab2 = memoryStorage();
+    await createLocalStore(shared, tab2).saveGame({ ...saved, seed: 2 });
+    await createLocalStore(shared, tab1).saveGame({ ...saved, seed: 1 });
+
+    expect((await createLocalStore(shared, tab2).loadGame())?.seed).toBe(2);
+    expect((await createLocalStore(shared, tab1).loadGame())?.seed).toBe(1);
+    expect((await createLocalStore(shared, memoryStorage()).loadGame())?.seed).toBe(1);
+
+    // Clearing drops only the save that was loaded: tab 2's own, so the
+    // shared one (tab 1's game) stays and is what tab 2 loads next.
+    await createLocalStore(shared, tab2).clearGame();
+    expect((await createLocalStore(shared, tab2).loadGame())?.seed).toBe(1);
+    await createLocalStore(shared, tab2).clearGame();
+    expect(await createLocalStore(shared, tab2).loadGame()).toBeNull();
   });
 
   it("keeps the game running when storage throws", async () => {
