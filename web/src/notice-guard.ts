@@ -16,3 +16,19 @@ export const noticeShownSince = (
 // Whether the notice's buttons answer taps yet.
 export const noticeTapsReady = (shownSince: number | null, now: number): boolean =>
   shownSince !== null && now - shownSince >= NOTICE_TAP_GUARD_MS;
+
+// The YOU WIN! panel waits for the last card to land: the game is won as soon
+// as the final move is made, while that card (often several kings in a row)
+// is still sliding up to its foundation (issue #85). Once the panel is up it
+// stays, even if a resize sets cards moving again, and it goes only when the
+// game stops being won (an undo or a new deal).
+export const winShownSince = (
+  previous: number | null,
+  won: boolean,
+  cardsAtRest: boolean,
+  now: number,
+): number | null => {
+  if (!won) return null;
+  if (previous !== null) return previous;
+  return cardsAtRest ? now : null;
+};
