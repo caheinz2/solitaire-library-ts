@@ -1,6 +1,8 @@
 import type { Card, DealSolver, Move, SolveVerdict } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
 import { MAX_FIELD_DIGITS, parseDealNumber, sanitizeDealInput } from "./deal-number";
+import { FrameRecorder } from "./frame-recorder";
+import type { Painter } from "./frame-recorder";
 import {
   BUFFER_SCALE,
   CARD_H,
@@ -118,15 +120,20 @@ if (
 }
 const dealInput: HTMLInputElement = dealInputOrNull;
 const screenCtx: CanvasRenderingContext2D = screenCtxOrNull;
-const ctx: CanvasRenderingContext2D = ctxOrNull;
+const bufferCtx: CanvasRenderingContext2D = ctxOrNull;
+// Frames draw into a recorder, which replays them onto the buffer only when
+// they differ from the frame on screen (issue #88, see frame-recorder.ts).
+const frameRecorder = new FrameRecorder();
+const ctx: Painter = frameRecorder;
 // The buffer has BUFFER_SCALE pixels per board pixel so text can be drawn in
 // half pixels; the transform lets everything else keep drawing in board
 // pixels. Resizing a canvas resets its transform, so this redoes it.
 const sizeBuffer = (width: number, height: number): void => {
   buffer.width = width * BUFFER_SCALE;
   buffer.height = height * BUFFER_SCALE;
-  ctx.setTransform(BUFFER_SCALE, 0, 0, BUFFER_SCALE, 0, 0);
-  ctx.imageSmoothingEnabled = false;
+  bufferCtx.setTransform(BUFFER_SCALE, 0, 0, BUFFER_SCALE, 0, 0);
+  bufferCtx.imageSmoothingEnabled = false;
+  frameRecorder.invalidate();
 };
 
 const sprites = createSpriteSheet();
@@ -296,8 +303,11 @@ const fitToWindow = (trigger: string): LayoutState => {
     frame.style.height = `${h}px`;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
-    ctx.imageSmoothingEnabled = false;
+    bufferCtx.imageSmoothingEnabled = false;
     screenCtx.imageSmoothingEnabled = false;
+    // Resizing cleared the screen, so the next frame goes up even if it
+    // matches the last.
+    frameRecorder.invalidate();
     positionDealInput();
   }
   afterFit();
@@ -2184,8 +2194,14 @@ const tick = (now: number): void => {
 
   updateMotions(now, dt);
   updateParticles(dt);
+  frameRecorder.begin();
   render(now);
-  presentBuffer();
+  // A frame that draws what is already on screen is skipped, so a still board
+  // costs next to nothing.
+  if (!frameRecorder.matchesShown) {
+    frameRecorder.replay(bufferCtx);
+    presentBuffer();
+  }
   requestAnimationFrame(tick);
 };
 
@@ -2226,6 +2242,9 @@ if (resumed) {
 }
 // Keep the clock right when the page is closed or put in the background.
 window.addEventListener("pagehide", saveGame);
+// A canvas the browser dropped (to free GPU memory, say) comes back blank, so
+// redraw it even though its frame has not changed.
+canvas.addEventListener("contextrestored", () => frameRecorder.invalidate());
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") saveGame();
   else refit("visible");
