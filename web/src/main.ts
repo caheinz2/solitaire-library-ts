@@ -488,13 +488,17 @@ const logGameOutcome = (game: Session, result: GameResult): void => {
 
 const logGameLeft = (game: Session): void => logGameOutcome(game, resultOnLeaving(game.stuck));
 
-const updateStats = (next: Stats): void => {
-  stats = next;
-  void store.saveStats(stats);
+// Changes go to the stats as stored, which another tab may have changed since
+// this one read them (issue #84).
+const updateStats = (change: (stats: Stats) => Stats): void => {
+  void store.updateStats(change).then((next) => {
+    stats = next;
+  });
 };
 
 const resetAllStats = (): void => {
-  updateStats(resetStats(countsAsInProgress(session)));
+  const fresh = resetStats(countsAsInProgress(session));
+  updateStats(() => fresh);
   resetConfirming = false;
 };
 
@@ -534,7 +538,7 @@ const elapsedSeconds = (game = session): number => elapsedSecondsAt(game, playCl
 const afterMove = (delta: number): void => {
   if (session.startedAt === null && delta > 0) {
     session.startedAt = playClockNow();
-    updateStats(recordGameStarted(stats));
+    updateStats(recordGameStarted);
     logGameStart();
   }
   session.moves = Math.max(0, session.moves + delta);
@@ -557,7 +561,8 @@ const afterMove = (delta: number): void => {
     if (!session.winRecorded) {
       session.winRecorded = true;
       const seconds = session.finishedSeconds;
-      updateStats(recordWin(stats, seconds, finalScore(session.game.score.points, seconds)));
+      const score = finalScore(session.game.score.points, seconds);
+      updateStats((stored) => recordWin(stored, seconds, score));
       logGameOutcome(session, "won");
     }
     startConfetti();
@@ -2309,6 +2314,13 @@ document.addEventListener("visibilitychange", () => {
     frameRecorder.invalidate();
     refit("visible");
   }
+});
+// Another tab playing its own game changes the shared stats (issue #84):
+// show its numbers here too. The event fires only in the other tabs.
+window.addEventListener("storage", () => {
+  void store.loadStats().then((next) => {
+    stats = next;
+  });
 });
 requestAnimationFrame(tick);
 registerServiceWorker();

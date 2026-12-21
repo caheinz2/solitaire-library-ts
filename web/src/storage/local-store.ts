@@ -62,32 +62,54 @@ export const isSavedGame = (value: unknown): value is SavedGame => {
 
 // GameStore is async so a remote store can implement it; this one is
 // synchronous underneath, and async keeps errors as rejections.
+//
+// `shared` (localStorage) holds the stats and the game any tab saved last,
+// which is what a new visit resumes. `tab` (sessionStorage) is the tab's own
+// and survives its refreshes, so with the game open in two tabs, refreshing
+// either one resumes its own game rather than the other tab's.
 /* eslint-disable @typescript-eslint/require-await */
-export const createLocalStore = (storage: KeyValue): GameStore => ({
-  async loadGame() {
+export const createLocalStore = (shared: KeyValue, tab?: KeyValue): GameStore => {
+  const loadGame = (storage: KeyValue): SavedGame | null => {
     const value = readJson(storage, GAME_KEY);
     return isSavedGame(value) ? value : null;
-  },
-  async saveGame(game) {
-    writeJson(storage, GAME_KEY, game);
-  },
-  async clearGame() {
+  };
+  const clearGame = (storage: KeyValue): void => {
     try {
       storage.removeItem(GAME_KEY);
     } catch {
       // ignore
     }
-  },
-  async loadStats() {
-    const value = readJson(storage, STATS_KEY);
+  };
+  const loadStats = (): Stats => {
+    const value = readJson(shared, STATS_KEY);
     return typeof value === "object" && value !== null
       ? { ...EMPTY_STATS, ...(value as Partial<Stats>) }
       : EMPTY_STATS;
-  },
-  async saveStats(stats) {
-    writeJson(storage, STATS_KEY, stats);
-  },
-});
+  };
+  return {
+    async loadGame() {
+      return (tab && loadGame(tab)) ?? loadGame(shared);
+    },
+    async saveGame(game) {
+      if (tab) writeJson(tab, GAME_KEY, game);
+      writeJson(shared, GAME_KEY, game);
+    },
+    async clearGame() {
+      if (tab) clearGame(tab);
+      clearGame(shared);
+    },
+    async loadStats() {
+      return loadStats();
+    },
+    // Read right before writing, in the same task: only another tab's write
+    // landing in that same instant could still be lost.
+    async updateStats(change) {
+      const next = change(loadStats());
+      writeJson(shared, STATS_KEY, next);
+      return next;
+    },
+  };
+};
 /* eslint-enable @typescript-eslint/require-await */
 
 // In-memory stand-in for when the browser refuses storage entirely: the game
@@ -101,14 +123,19 @@ const memoryStorage = (): KeyValue => {
   };
 };
 
-// The browser's store. Even reading window.localStorage can throw (cookies
-// blocked, sandboxed frames), so that falls back to memory too.
-export const createBrowserStore = (): GameStore => {
-  let storage: KeyValue;
+// Even reading window.localStorage can throw (cookies blocked, sandboxed
+// frames), so that falls back to memory too.
+const browserStorage = (read: () => KeyValue): KeyValue => {
   try {
-    storage = window.localStorage;
+    return read();
   } catch {
-    storage = memoryStorage();
+    return memoryStorage();
   }
-  return createLocalStore(storage);
 };
+
+// The browser's store.
+export const createBrowserStore = (): GameStore =>
+  createLocalStore(
+    browserStorage(() => window.localStorage),
+    browserStorage(() => window.sessionStorage),
+  );
