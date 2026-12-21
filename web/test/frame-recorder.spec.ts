@@ -117,10 +117,10 @@ describe("FrameRecorder", () => {
         drawFrame(painter, 1);
         painter.lineWidth = 3;
       },
-      // A sign flip in two places, and an integer against a float just off it.
+      // The sign of two floats flipped, and an integer against a float just off it.
       (painter) => {
-        drawFrame(painter, -1);
-        painter.globalAlpha = -1;
+        drawFrame(painter, 1);
+        painter.strokeRect(1.5, 2.5, 3, 4);
       },
       (painter) => drawFrame(painter, 1.0000001),
     ];
@@ -128,6 +128,13 @@ describe("FrameRecorder", () => {
       shown((painter) => drawFrame(painter, 1));
       expect([index, record(recorder, draw)]).toEqual([index, false]);
     }
+  });
+
+  it("tells apart frames whose only change is the sign of two floats", () => {
+    const recorder = new FrameRecorder();
+    record(recorder, (painter) => painter.strokeRect(1.5, 2.5, 3, 4));
+    recorder.replay(loggingPainter());
+    expect(record(recorder, (painter) => painter.strokeRect(-1.5, -2.5, 3, 4))).toBe(false);
   });
 
   it("compares with the frame shown last, not any earlier one", () => {
