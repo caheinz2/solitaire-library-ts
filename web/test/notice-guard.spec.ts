@@ -1,4 +1,9 @@
-import { NOTICE_TAP_GUARD_MS, noticeShownSince, noticeTapsReady } from "../src/notice-guard";
+import {
+  NOTICE_TAP_GUARD_MS,
+  noticeShownSince,
+  noticeTapsReady,
+  winShownSince,
+} from "../src/notice-guard";
 
 describe("noticeShownSince", () => {
   it("starts the clock when the notice first shows", () => {
@@ -27,5 +32,28 @@ describe("noticeTapsReady", () => {
 
   it("answers taps once the guard has passed", () => {
     expect(noticeTapsReady(1000, 1000 + NOTICE_TAP_GUARD_MS)).toBe(true);
+  });
+});
+
+describe("winShownSince", () => {
+  it("stays hidden while the game is not won", () => {
+    expect(winShownSince(null, false, true, 1000)).toBeNull();
+  });
+
+  it("waits while the last cards are still flying", () => {
+    expect(winShownSince(null, true, false, 1000)).toBeNull();
+  });
+
+  it("shows once every card has landed", () => {
+    expect(winShownSince(null, true, true, 1200)).toBe(1200);
+  });
+
+  it("stays up if cards move again after it showed", () => {
+    expect(winShownSince(1200, true, false, 1500)).toBe(1200);
+  });
+
+  it("goes when the win is undone, and waits again for the next one", () => {
+    expect(winShownSince(1200, false, true, 1500)).toBeNull();
+    expect(winShownSince(null, true, false, 1600)).toBeNull();
   });
 });

@@ -65,7 +65,7 @@ import {
   winRate,
 } from "./stats";
 import type { Stats } from "./stats";
-import { noticeShownSince, noticeTapsReady } from "./notice-guard";
+import { noticeShownSince, noticeTapsReady, winShownSince } from "./notice-guard";
 import { newGameId, resultOnLeaving, sendUsage } from "./usage";
 import type { GameResult } from "./usage";
 import {
@@ -565,7 +565,8 @@ const afterMove = (delta: number): void => {
       updateStats((stored) => recordWin(stored, seconds, score));
       logGameOutcome(session, "won");
     }
-    startConfetti();
+    // The confetti waits for the panel, which waits for the cards to land.
+    confettiDue = true;
   }
   saveGame();
 };
@@ -666,6 +667,7 @@ const undo = (): void => {
       session.startedAt = resumedStartedAt(session.finishedSeconds, playClockNow());
       session.finishedSeconds = null;
       confetti.length = 0;
+      confettiDue = false;
     }
     // Undo doesn't start auto-play, or it would replay what was just undone.
     afterMove(group.counted ? -1 : 0);
@@ -683,6 +685,7 @@ const layOutDeal = (next: Session): void => {
   stuckDismissed = false;
   stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
   confetti.length = 0;
+  confettiDue = false;
   dealAnimation();
   startDealAutoPlay();
   saveGame();
@@ -763,6 +766,23 @@ const stuckNoticeShown = (now: number): boolean =>
 
 // When the notice last came on screen, for the tap guard on its buttons.
 let stuckShownSince: number | null = null;
+
+// When the YOU WIN! panel came up, or null while it isn't showing (see
+// winShownSince). Kept up to date by trackWinPanel, once a frame and on a tap.
+let winSince: number | null = null;
+
+const cardsAtRest = (now: number): boolean =>
+  !layout.cards.some((placement) => isFloating(placement, now));
+
+const trackWinPanel = (now: number): void => {
+  winSince = winShownSince(winSince, session.finishedSeconds !== null, cardsAtRest(now), now);
+  if (winSince !== null && confettiDue) {
+    confettiDue = false;
+    startConfetti();
+  }
+};
+
+const winPanelShown = (): boolean => winSince !== null;
 
 // Brings stuckShownSince up to date. Also called on a tap, so a notice that
 // is due but not drawn yet counts as appearing now.
@@ -995,6 +1015,9 @@ const shakeOffset = (id: string, now: number): number => {
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; color: string };
 
 const confetti: Particle[] = [];
+// Set by the winning move, and spent when the YOU WIN! panel comes up. A won
+// game reopened after a refresh shows the panel without it, as before.
+let confettiDue = false;
 const CONFETTI_COLORS = [PALETTE.gold, PALETTE.red, PALETTE.backLight, PALETTE.cardFace];
 
 function startConfetti(): void {
@@ -1249,7 +1272,7 @@ const stuckButtons = (): Button[] => {
 const activeButtons = (): Button[] => {
   if (dealDialogOpen) return dealDialogButtons();
   if (statsOpen) return statsButtons();
-  if (session.finishedSeconds !== null) return [againButton(), ...bottomButtons()];
+  if (winPanelShown()) return [againButton(), ...bottomButtons()];
   if (stuckNoticeShown(performance.now())) return [...stuckButtons(), ...bottomButtons()];
   return bottomButtons();
 };
@@ -1465,6 +1488,7 @@ canvas.addEventListener("pointerdown", (event) => {
   const { x, y } = toLogical(event);
   const now = performance.now();
   trackStuckNotice(now);
+  trackWinPanel(now);
   const button = activeButtons().find((candidate) => pointInRect(hitRect(candidate), x, y));
   if (button) {
     // Just after the notice appears, a tap on its buttons was most likely
@@ -2167,6 +2191,7 @@ const drawParticles = (now: number): void => {
 
 const render = (now: number): void => {
   trackStuckNotice(now);
+  trackWinPanel(now);
   frameHint = computeFrameHint(now);
   // Time of day goes stale each minute; rebuild it when the clock moves on,
   // or if the system clock is set back past the minute it was drawn for.
@@ -2204,7 +2229,7 @@ const render = (now: number): void => {
     drawDealDialog(now);
   } else if (statsOpen) {
     drawStatsPanel();
-  } else if (session.finishedSeconds !== null) {
+  } else if (winPanelShown()) {
     drawWinPanel(now);
   } else if (stuckNoticeShown(now)) {
     drawStuckNotice(now);
@@ -2342,6 +2367,11 @@ if (import.meta.env.DEV) {
     hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
     stuck: () => session.stuck,
     stuckNotice: () => stuckNoticeShown(performance.now()),
+    // Whether the game is won, whether any card is still moving, and whether
+    // the YOU WIN! panel is up (it waits for the cards to land; issue #85).
+    won: () => session.finishedSeconds !== null,
+    cardsMoving: () => !cardsAtRest(performance.now()),
+    winPanel: () => winPanelShown(),
     winnable: () => {
       const check = currentWinnableCheck();
       return check ? (check.verdict ?? "thinking") : null;
