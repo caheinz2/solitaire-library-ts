@@ -1406,8 +1406,9 @@ function positionDealInput(): void {
   dealInput.style.height = `${(field.h / shape.h) * 100}%`;
 }
 
-// Must run inside the tap's event handler: phones only open the keyboard for
-// a focus() that comes straight from a user gesture.
+// From a tap, run it inside the tap's event handler: phones only open the
+// keyboard for a focus() that comes straight from a user gesture. (Opened by a
+// link, the field is focused but the keypad waits for a tap on it.)
 const openDealDialog = (field = String(session.seed), fromInvalidLink = false): void => {
   dealDialogOpen = true;
   dealLinkInvalid = fromInvalidLink;
@@ -2243,15 +2244,14 @@ const drawStatsPanel = (): void => {
   drawPanel(resetConfirming ? "RESET?" : "STATS", 0, lines, statsButtons(), statsPanel());
 };
 
+// A link with full-width or percent-encoded digits can still hold a valid
+// number; that one isn't "no such deal".
+const dealTitle = (): string =>
+  dealLinkInvalid && parseDealNumber(dealInput.value) === null ? "NO SUCH DEAL" : "NEW DEAL";
+
 const drawDealDialog = (now: number): void => {
   const placed = placeDealPanel(shape, MAX_FIELD_DIGITS);
-  drawPanel(
-    dealLinkInvalid ? "NO SUCH DEAL" : "NEW DEAL",
-    0,
-    [],
-    dealDialogButtons(),
-    placed.panel,
-  );
+  drawPanel(dealTitle(), 0, [], dealDialogButtons(), placed.panel);
   const scale = panelStyle(shape).scale;
   const field = placed.field;
   const shaking = now < dealFieldShakeUntil;
