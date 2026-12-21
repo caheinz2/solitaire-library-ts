@@ -76,6 +76,7 @@ import {
 } from "./winnable";
 import { PRESOLVED_FILE, createPresolvedLoader } from "./presolved";
 import { displayScore, finalScore } from "./scoring";
+import { elapsedSecondsAt, resumedStartedAt } from "./game-clock";
 import {
   INSTALL_TIP,
   shouldEnterFullscreen,
@@ -510,12 +511,7 @@ const currentScore = (): number => {
     : finalScore(points, session.finishedSeconds);
 };
 
-const elapsedSeconds = (game = session): number => {
-  if (game.finishedSeconds !== null) {
-    return game.finishedSeconds;
-  }
-  return game.startedAt === null ? 0 : Math.floor((performance.now() - game.startedAt) / 1000);
-};
+const elapsedSeconds = (game = session): number => elapsedSecondsAt(game, performance.now());
 
 // Called after every successful game action. delta is the change in the
 // player's move count (0 for auto-play moves).
@@ -646,6 +642,7 @@ const undo = (): void => {
   while (undone < group.coreMoves && session.game.undo()) undone += 1;
   if (undone > 0) {
     if (session.finishedSeconds !== null) {
+      session.startedAt = resumedStartedAt(session.finishedSeconds, performance.now());
       session.finishedSeconds = null;
       confetti.length = 0;
     }
@@ -2262,6 +2259,8 @@ if (import.meta.env.DEV) {
   (window as unknown as { __solitaire: unknown }).__solitaire = {
     board: () => board,
     moves: () => session.moves,
+    // The seconds on the clock, as the HUD shows them.
+    elapsedSeconds: () => elapsedSeconds(),
     score: () => ({ ...session.game.score, shown: currentScore() }),
     hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
     stuck: () => session.stuck,
