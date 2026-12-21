@@ -2355,6 +2355,11 @@ if (import.meta.env.DEV) {
     hint: () => (hint ? { moves: hint.moves, index: hint.index } : null),
     stuck: () => session.stuck,
     stuckNotice: () => stuckNoticeShown(performance.now()),
+    // Whether the game is won, whether any card is still moving, and whether
+    // the YOU WIN! panel is up (it waits for the cards to land; issue #85).
+    won: () => session.finishedSeconds !== null,
+    cardsMoving: () => !cardsAtRest(performance.now()),
+    winPanel: () => winPanelShown(),
     winnable: () => {
       const check = currentWinnableCheck();
       return check ? (check.verdict ?? "thinking") : null;
