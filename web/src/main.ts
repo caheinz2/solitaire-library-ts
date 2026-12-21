@@ -2183,6 +2183,9 @@ let lastFrame = performance.now();
 const tick = (now: number): void => {
   const dt = Math.min(64, now - lastFrame);
   lastFrame = now;
+  // Frames run only while the page is shown, so this catches a pause that no
+  // show event ended.
+  if (clockPausedAt !== null) resumeClock();
 
   autoPlayStep(now);
   winnableSlice(now);

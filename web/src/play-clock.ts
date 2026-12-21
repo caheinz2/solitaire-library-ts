@@ -7,6 +7,9 @@
 // The time the clock reads now: frozen at pausedAt while paused.
 export const clockNow = (pausedAt: number | null, now: number): number => pausedAt ?? now;
 
+// The clamps below are guards: performance.now() never runs backwards, but a
+// stale pause or start time must still never show negative play time.
+
 // Play time so far, or null if the clock hasn't started.
 export const playedMs = (
   startedAt: number | null,
