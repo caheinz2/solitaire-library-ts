@@ -1,4 +1,5 @@
 import { BUFFER_SCALE } from "./layout";
+import type { Painter } from "./frame-recorder";
 
 // A bitmap font drawn at twice the board's resolution: each glyph pixel is
 // half a board pixel. At the board's own resolution letters only had 3x5
@@ -107,7 +108,7 @@ export const textWidth = (text: string, scale = 1): number => {
 // pixel. Runs of ink in a row become one rect, which keeps the per-frame fill
 // count down.
 export const drawText = (
-  ctx: CanvasRenderingContext2D,
+  ctx: Painter,
   text: string,
   x: number,
   y: number,

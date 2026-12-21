@@ -1,3 +1,4 @@
+import type { Painter } from "./frame-recorder";
 import { BAR_H } from "./layout";
 import { PALETTE } from "./palette";
 import {
@@ -33,7 +34,7 @@ import type { PrimateId, Spot, Sprite } from "./primates";
 // the overlay small keeps frames as cheap as plain felt.
 export type Background = Readonly<{
   base: HTMLCanvasElement;
-  overlay: ((ctx: CanvasRenderingContext2D, now: number) => void) | null;
+  overlay: ((ctx: Painter, now: number) => void) | null;
   // Wall-clock ms after which the base is out of date (time of day), or null.
   expiresAt: number | null;
 }>;
@@ -80,7 +81,7 @@ const sampleCss = (image: ImageData, x: number, y: number): string => {
 const ramp = (from: Rgb, to: Rgb, steps: number): Rgb[] =>
   Array.from({ length: steps }, (_, index) => mixRgb(from, to, index / (steps - 1)));
 
-const pixel = (ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void => {
+const pixel = (ctx: Painter, x: number, y: number, color: string): void => {
   ctx.fillStyle = color;
   ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
 };
@@ -205,7 +206,7 @@ const buildCity = (width: number, height: number): Background => {
       y: height - building.h - 6,
     }));
 
-  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+  const overlay = (target: Painter, now: number): void => {
     for (const flicker of flickers) {
       // Each window rerolls on its own 2.5s beat, offset so they don't all
       // change on the same frame.
@@ -226,7 +227,7 @@ const buildCity = (width: number, height: number): Background => {
 // Puffy cloud: two bumps on top, a fuller middle and a flat base, with a
 // shaded underside.
 const cloud = (
-  ctx: CanvasRenderingContext2D,
+  ctx: Painter,
   x: number,
   y: number,
   w: number,
@@ -321,7 +322,7 @@ const buildClock = (width: number, height: number, nowMs: number): Background =>
   const daylight = 1 - sky.stars;
   const cloudLight = rgbToCss(mixRgb(sky.horizon, [240, 234, 226], 0.35 * daylight + 0.1));
   const cloudShade = rgbToCss(mixRgb(sky.horizon, sky.top, 0.35));
-  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+  const overlay = (target: Painter, now: number): void => {
     // Twinkles first, so a cloud drifting over a star hides it at dusk.
     for (const star of twinklers) {
       if (Math.sin(now / 500 + star.twinkle) < -0.75) pixel(target, star.x, star.y, star.dip);
@@ -383,7 +384,7 @@ const campfireLayers = (width: number, height: number, fireX: number, fireY: num
     ctx.fillRect(fireX - 7, fireY + 1, 14, 1);
   }
 
-  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+  const overlay = (target: Painter, now: number): void => {
     // Flame: each column's height wobbles on two out-of-step waves.
     for (let dx = -6; dx <= 6; dx += 1) {
       const falloff = 1 - Math.abs(dx) / 7;
@@ -450,7 +451,7 @@ const drawSprite = (
   });
 };
 
-const heartShape = (ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void => {
+const heartShape = (ctx: Painter, x: number, y: number, color: string): void => {
   ctx.fillStyle = color;
   ctx.fillRect(x - 2, y, 2, 1);
   ctx.fillRect(x + 1, y, 2, 1);
@@ -496,7 +497,7 @@ const buildMonkeys = (width: number, height: number): Background => {
   const gorillaLash = PRIMATES.gorilla.palette.o ?? PINE;
   const heartFrom = { x: gorilla.x + GORILLA_HEART.x, y: gorilla.y + GORILLA_HEART.y };
 
-  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+  const overlay = (target: Painter, now: number): void => {
     fire.overlay?.(target, now);
     if (winking(now)) {
       for (let dx = 0; dx < GORILLA_WINK.w; dx += 1) {
@@ -551,7 +552,7 @@ const buildStars = (width: number, height: number): Background => {
     }
   }
 
-  const overlay = (target: CanvasRenderingContext2D, now: number): void => {
+  const overlay = (target: Painter, now: number): void => {
     for (const star of bright) {
       const glow = Math.sin(now / 700 + star.twinkle);
       pixel(target, star.x, star.y, glow > -0.6 ? STAR_COLORS[2] : STAR_COLORS[1]);
