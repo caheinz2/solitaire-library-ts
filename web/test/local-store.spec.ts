@@ -1,6 +1,6 @@
 import type { SavedGame } from "../src/storage/game-store";
 import { createLocalStore, isSavedGame } from "../src/storage/local-store";
-import { shouldResume } from "../src/storage/resume";
+import { startupPlan } from "../src/storage/resume";
 import { recordGameStarted } from "../src/stats";
 
 const memoryStorage = () => {
@@ -149,14 +149,26 @@ describe("isSavedGame", () => {
   });
 });
 
-describe("shouldResume", () => {
+describe("startupPlan", () => {
   it("resumes without a deal number or with the save's own number", () => {
-    expect(shouldResume(saved, null)).toBe(true);
-    expect(shouldResume(saved, 12)).toBe(true);
+    expect(startupPlan(saved, null)).toBe("resume");
+    expect(startupPlan(saved, 12)).toBe("resume");
   });
 
-  it("deals the linked deal instead when it differs, or when nothing is saved", () => {
-    expect(shouldResume(saved, 77)).toBe(false);
-    expect(shouldResume(null, null)).toBe(false);
+  it("deals when nothing is saved", () => {
+    expect(startupPlan(null, null)).toBe("deal");
+    expect(startupPlan(null, 77)).toBe("deal");
+  });
+
+  it("asks before a link to another deal replaces a game in progress", () => {
+    expect(startupPlan({ ...saved, elapsedMs: 5000, finishedSeconds: null }, 77)).toBe(
+      "askToLeave",
+    );
+  });
+
+  it("deals the linked deal straight away when the save has nothing to lose", () => {
+    // No move made yet, or already won.
+    expect(startupPlan({ ...saved, elapsedMs: null, finishedSeconds: null }, 77)).toBe("deal");
+    expect(startupPlan({ ...saved, elapsedMs: 5000, finishedSeconds: 90 }, 77)).toBe("deal");
   });
 });
