@@ -1209,7 +1209,7 @@ const leaveLines = (seed: number | null): string[] => {
     ? [question, "THIS GAME", "WILL BE LOST"]
     : [question, "THIS GAME WILL BE LOST"];
 };
-// Sized for the longer readable text either way, so it doesn't jump about.
+// The same size whichever deal it names, as only the first line changes.
 const leavePanel = (): Rect => mainPanel(shape, leaveLines(null).length);
 // NO on the left, as in RESET?, with the middle slot left empty so the two
 // answers sit well apart.
