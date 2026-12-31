@@ -35,7 +35,7 @@ export class RecordingGame {
 
   private constructor(
     private readonly game: Game,
-    // The score before the first move: START OVER deals the cards again
+    // The score before the first move: RESTART deals the cards again
     // without resetting it (issue #67).
     readonly startScore: MoveScore,
   ) {}

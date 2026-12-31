@@ -85,19 +85,22 @@ that variable in the environment. Names are comma-separated, and a leading dot
   could still need it). Tap or drag any other card up yourself. Once the stock
   and waste are empty and every card is face up, this finishes the game for you
 - **UNDO** / `U` / `Ctrl+Z` takes back your last move together with the cards it
-  sent up; **NEW** / `N`; draw with `Space` or `D`
+  sent up; draw with `Space` or `D`
 - A card you pull down from a foundation stays put until it is covered or moved
 - **HINT** / `H` highlights a useful move; press again for the next one
-- When no useful move is left, a **NO MOVES LEFT** notice offers UNDO, START
-  OVER or NEW (tap elsewhere or press `Esc` to keep looking)
-- **START OVER** / `R` on that notice puts the cards back to the original
+- **MORE** / `M` opens a second row of buttons: **NEW** / `N`, **STATS**, and
+  **BACKGROUND** / `B`. It closes again when you do anything else, except
+  switch backgrounds (`Esc` closes it too)
+- When no useful move is left, a **NO MOVES LEFT** notice offers RESTART or NEW,
+  with UNDO still on the bar (tap elsewhere or press `Esc` to keep looking)
+- **RESTART** / `R` on that notice puts the cards back to the original
   deal in the same game: the clock, score and move count carry on, and nothing
   is recorded in the stats
 - **WINNABLE?** / `W` on that notice says whether the deal, as first dealt,
   could have been won: YES, NO or UNSURE. The answer never shows unless you
   ask. Every random deal (1–99999) was solved ahead of time, so it's a lookup;
   other deal numbers are searched on the spot, within a budget
-- **REWIND** / `T` shows up under a YES or UNSURE. It takes back moves, as that
+- **BACK TO WINNABLE** / `T` shows up under a YES or UNSURE. It takes back moves, as that
   many presses of UNDO would, to the latest point in your own game that could
   still be won, and says how many that was. If it can't be sure of the exact
   point it goes to the latest one it can prove, and says a later one might work
@@ -107,7 +110,7 @@ that variable in the environment. Names are comma-separated, and a leading dot
   −15, recycling the stock −20 from the fourth pass on, −2 every 10 seconds,
   and a win bonus of 700,000 ÷ seconds (for wins of 30 s or more). Undo takes
   the points back too
-- The **picture button** cycles the backgrounds. The last one, **BIG CARDS**, is
+- **BACKGROUND** cycles the backgrounds. The last one, **BIG CARDS**, is
   the easy-to-read board: plain high-contrast cards showing just a big rank and
   suit, double-size text and a plain background
 - **On its side** the board switches to a landscape layout (foundations on the
@@ -185,7 +188,7 @@ twice; the summary counts it once):
 
 - **start**, at the first move
 - **outcome**, when the game is over: `won`, or on leaving it for another deal
-  `stuck` (no useful moves were left) or `abandoned`. START OVER carries on the
+  `stuck` (no useful moves were left) or `abandoned`. RESTART carries on the
   same game, and so does closing the page, since the save resumes it. A game
   nobody comes back to therefore has a start and no outcome
 

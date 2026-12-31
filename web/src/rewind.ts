@@ -107,7 +107,8 @@ export const createPhoneSearch = (): DealSearch =>
     position could be proven winnable, and `exact` then means none is. */
 export type RewindPoint = Readonly<{ index: number | null; exact: boolean }>;
 
-export const REWIND_LABEL = "REWIND";
+// Says where it goes: "REWIND" alone didn't (issue #99).
+export const REWIND_LABEL = "BACK TO WINNABLE";
 
 /** Whether an answer to WINNABLE? leaves anywhere to go back to. */
 export const offersRewind = (dealVerdict: SolveVerdict | null): boolean =>
