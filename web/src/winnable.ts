@@ -62,14 +62,14 @@ export const solveDeal = (seed: number): DealSolver => dealGame(seed).createSolv
 const CHUNK_NODES = 100;
 
 // Runs the search for about `budgetMs`, so a frame keeps time for drawing and
-// input. Returns the verdict once there is one, or null to go on next frame.
-export const runSlice = (
-  solver: DealSolver,
+// input. Returns the answer once there is one, or null to go on next frame.
+export const runSlice = <Answer>(
+  solver: { step: (nodes: number) => Answer | null },
   budgetMs: number,
   now: () => number,
-): SolveVerdict | null => {
+): Answer | null => {
   const end = now() + budgetMs;
-  let verdict = solver.step(CHUNK_NODES);
-  while (verdict === null && now() < end) verdict = solver.step(CHUNK_NODES);
-  return verdict;
+  let answer = solver.step(CHUNK_NODES);
+  while (answer === null && now() < end) answer = solver.step(CHUNK_NODES);
+  return answer;
 };

@@ -1,11 +1,12 @@
 import { Game } from "@caheinz2/solitaire-core";
-import { Board, packStep, randomBits, RUN, STRIDE } from "../../presolve/board.ts";
-import { layoutOf } from "../../presolve/cards.ts";
-import type { Layout } from "../../presolve/cards.ts";
-import { DealSearch } from "../../presolve/deal-search.ts";
+import { Board, packStep, randomBits, RUN, STRIDE } from "../../src/search/board.ts";
+import { layoutOf } from "../../src/search/cards.ts";
+import type { Layout } from "../../src/search/cards.ts";
+import { DealSearch } from "../../src/search/deal-search.ts";
 import { replayWins } from "../../presolve/replay.ts";
-import { dealGame } from "../../src/recording-game";
-import { bruteForce } from "./brute-force";
+import { RecordingGame, dealGame } from "../../src/recording-game";
+import { playUntilStuck } from "../simulated-player";
+import { bruteForce, playAtRandom } from "./brute-force";
 
 const search = new DealSearch(19);
 
@@ -31,6 +32,10 @@ const randomSmallDeal = (random: () => number): SmallDeal => {
   return { ranks, piles, talon: deck };
 };
 
+// The app's games hide core's solver, which these tests want.
+const coreGameOf = (recording: RecordingGame): Game =>
+  (recording as unknown as { game: Game }).game;
+
 describe("DealSearch against brute force", () => {
   it("agrees on small decks that can't be won", () => {
     // A win is checked by replaying it, so the answer to doubt is "unwinnable".
@@ -43,6 +48,24 @@ describe("DealSearch against brute force", () => {
       if (winnable === null) continue;
       expect({ deal, winnable }).toEqual({ deal, winnable: false });
       checked += 1;
+    }
+  });
+
+  // Positions no deal looks like: cards on the foundations, runs in the piles
+  // and the waste drawn to anywhere. Wins are checked too, as REWIND relies on
+  // them without replaying them.
+  it("agrees on small decks some moves into the game", () => {
+    const random = randomBits(66);
+    const checked = { winnable: 0, unwinnable: 0 };
+    while (checked.unwinnable < 60 || checked.winnable < 60) {
+      const { ranks, ...deal } = randomSmallDeal(random);
+      const layout = playAtRandom(deal, ranks - 1, 3 + (random() % 25), random);
+      const found = solveSmall({ ranks, ...layout });
+      if (found === "unknown") continue;
+      const winnable = bruteForce(layout, ranks - 1, 5_000);
+      if (winnable === null) continue;
+      expect({ layout, found }).toEqual({ layout, found: winnable ? "winnable" : "unwinnable" });
+      checked[found] += 1;
     }
   });
 
@@ -78,6 +101,61 @@ describe("DealSearch against brute force", () => {
     },
   ])("finds wins that need chains of pulls ($ranks ranks)", (deal) => {
     expect(solveSmall(deal)).toBe("winnable");
+  });
+});
+
+describe("DealSearch from the middle of a game", () => {
+  it("never contradicts the live solver, or itself, on the way to getting stuck", () => {
+    const settled = { winnable: 0, unwinnable: 0 };
+    for (let seed = 1; seed <= 25; seed += 1) {
+      const played = playUntilStuck(seed);
+      if (!played) continue;
+      const boundaries = played.groups.boundaries();
+      let lost = false;
+      for (let at = 0; at < boundaries.length; at += 9) {
+        const replay = (): RecordingGame =>
+          RecordingGame.replay(seed, played.game.log.slice(0, boundaries[at]))!;
+        const found = search.solve(layoutOf(replay()), { maxNodes: 20_000 });
+        if (found === "unknown") continue;
+        const core = coreGameOf(replay());
+        if (found === "winnable") {
+          expect(replayWins(replay(), search.board)).toBe(true);
+          // Once a game is lost it stays lost.
+          expect({ seed, at, lost }).toEqual({ seed, at, lost: false });
+        } else {
+          lost = true;
+        }
+        settled[found] += 1;
+        const live = core.solve({ maxNodes: 1_000 });
+        if (live !== "unknown") expect({ seed, at, found }).toEqual({ seed, at, found: live });
+      }
+      expect(search.solve(layoutOf(played.game), { maxNodes: 20_000 })).toBe("unwinnable");
+    }
+    expect(settled.winnable).toBeGreaterThan(20);
+    expect(settled.unwinnable).toBeGreaterThan(20);
+  });
+
+  it("never calls a position lost because it ran out of room", () => {
+    // Too shallow to win these from the deal, so branches get left out.
+    const cramped = new DealSearch(16, new Board(7, 12, 400), { maxDepth: 5, maxSteps: 400 });
+    for (const seed of [1, 2, 4, 7, 11]) {
+      const layout = layoutOf(dealGame(seed));
+      expect(cramped.solve(layout, { maxNodes: 50_000 })).toBe("unknown");
+      expect(cramped.nodes).toBeLessThan(50_000);
+    }
+  });
+
+  it("gives the same answer in slices", () => {
+    for (const seed of [2, 3, 47918]) {
+      const layout = layoutOf(dealGame(seed));
+      const limits = { maxNodes: 30_000 };
+      const whole = search.solve(layout, limits);
+      const { nodes } = search;
+      search.begin(layout, limits);
+      let verdict = search.run(700);
+      while (verdict === null) verdict = search.run(700);
+      expect([verdict, search.nodes]).toEqual([whole, nodes]);
+    }
   });
 });
 

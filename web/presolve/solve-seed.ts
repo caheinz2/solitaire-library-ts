@@ -3,8 +3,8 @@
 
 import { Game } from "@caheinz2/solitaire-core";
 import { mulberry32 } from "../src/rng.ts";
-import { layoutOf } from "./cards.ts";
-import type { DealSearch, SearchLimits, Verdict } from "./deal-search.ts";
+import { layoutOf } from "../src/search/cards.ts";
+import type { DealSearch, SearchLimits, Verdict } from "../src/search/deal-search.ts";
 import { replayWins } from "./replay.ts";
 
 // Searches of the same size in different move orders. The first keeps to the

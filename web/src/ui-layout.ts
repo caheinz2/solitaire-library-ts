@@ -331,6 +331,9 @@ export type StuckPanel = Readonly<{
   ask: Rect;
   /** The top of the answer that replaces the button (issue #68). */
   answerY: number;
+  /** REWIND, under the answer when there may be somewhere to go back to
+      (issue #66). */
+  rewind: Rect;
 }>;
 
 /** The NO MOVES LEFT notice: smaller than the win screen, since being stuck
@@ -338,10 +341,10 @@ export type StuckPanel = Readonly<{
     Its buttons sit on a grid: every row has the same width, height and gap,
     and the margin is the same on all four sides. UNDO and NEW split a row.
     `answerOpen` (0 to 1) is how far the panel has grown to give the answer as
-    much room below as above. It only grows downwards, so the buttons don't
-    move under a finger. */
-export const stuckPanel = (shape: BoardShape, answerOpen = 0): StuckPanel => {
-  const { w, pad, gap, buttonH, lineDy, buttonsDy, answerGap, grow } = shape.readable
+    much room below as above, or with `withRewind`, to fit REWIND under it. It
+    only grows downwards, so the buttons don't move under a finger. */
+export const stuckPanel = (shape: BoardShape, answerOpen = 0, withRewind = false): StuckPanel => {
+  const { w, pad, gap, buttonH, lineDy, buttonsDy, answerGap, grow, rewindGap } = shape.readable
     ? {
         w: panelW(shape),
         pad: 8,
@@ -351,14 +354,31 @@ export const stuckPanel = (shape: BoardShape, answerOpen = 0): StuckPanel => {
         buttonsDy: 31,
         answerGap: 15,
         grow: 8,
+        rewindGap: 8,
       }
-    : { w: 121, pad: 8, gap: 5, buttonH: 11, lineDy: 10, buttonsDy: 21, answerGap: 12, grow: 5 };
+    : {
+        w: 121,
+        pad: 8,
+        gap: 5,
+        buttonH: 11,
+        lineDy: 10,
+        buttonsDy: 21,
+        answerGap: 12,
+        grow: 5,
+        rewindGap: 7,
+      };
   const h = pad + buttonsDy + 3 * buttonH + 2 * gap + pad;
+  // From the panel's top: the end of START OVER, then REWIND below the answer.
+  const startOverEnd = pad + buttonsDy + 2 * buttonH + gap;
+  const rewindDy = startOverEnd + Math.round(2 * rewindGap + textHeight(textScale(shape)) - 0.5);
+  const tallest = rewindDy + buttonH + pad;
   const panel = {
     x: centredX(shape, w),
-    y: Math.round((shape.h - h) / 2),
+    // Centred, or higher if REWIND would otherwise not fit below: whether it
+    // will be there isn't known yet, and the panel mustn't jump when it is.
+    y: Math.min(Math.round((shape.h - h) / 2), shape.h - tallest - 2),
     w,
-    h: h + Math.round(grow * answerOpen),
+    h: h + Math.round((withRewind ? tallest - h : grow) * answerOpen),
   };
   const x = panel.x + pad;
   const rowW = w - 2 * pad;
@@ -372,7 +392,8 @@ export const stuckPanel = (shape: BoardShape, answerOpen = 0): StuckPanel => {
     newDeal: { x: x + rowW - halfW, y: rowY(0), w: halfW, h: buttonH },
     startOver: { x, y: rowY(1), w: rowW, h: buttonH },
     ask: { x, y: rowY(2), w: rowW, h: buttonH },
-    answerY: rowY(1) + buttonH + answerGap,
+    answerY: panel.y + startOverEnd + (withRewind ? rewindGap : answerGap),
+    rewind: { x, y: panel.y + rewindDy, w: rowW, h: buttonH },
   };
 };
 

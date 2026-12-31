@@ -44,4 +44,32 @@ export class UndoGroups {
   takeUndo(): UndoGroup | null {
     return this.canUndo ? (this.groups.pop() ?? null) : null;
   }
+
+  // How many core moves lead to each position UNDO can go back to, the
+  // earliest first, ending with the current one.
+  boundaries(): number[] {
+    let coreMoves = 0;
+    const reached = this.groups.map((group) => (coreMoves += group.coreMoves));
+    // Undo never takes the deal's own auto-play back, so without one the
+    // first position is the deal itself.
+    return this.groups[0]?.counted === false ? reached : [0, ...reached];
+  }
 }
+
+// Takes back the last `times` undoable actions, or as many as there are.
+// Returns how many that was. REWIND (issue #66) is this with a bigger number,
+// so it can't come out any different from pressing UNDO that often.
+export const takeBack = (
+  game: { undo: () => boolean },
+  groups: UndoGroups,
+  times: number,
+): number => {
+  let taken = 0;
+  while (taken < times) {
+    const group = groups.takeUndo();
+    if (!group) break;
+    for (let move = 0; move < group.coreMoves; move += 1) game.undo();
+    taken += 1;
+  }
+  return taken;
+};

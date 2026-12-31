@@ -1,5 +1,6 @@
 import { Game } from "@caheinz2/solitaire-core";
 import {
+  CARD_W,
   LANDSCAPE_MAX_H,
   LANDSCAPE_MIN_H,
   MAX_SCREEN_H,
@@ -31,6 +32,7 @@ import {
   textScale,
 } from "../src/ui-layout";
 import type { TextSpot } from "../src/ui-layout";
+import { NO_REWIND_LINE, REWIND_LABEL, rewoundLines } from "../src/rewind";
 import {
   WIDEST_THINKING_LABEL,
   WINNABLE_ANSWERS,
@@ -262,6 +264,23 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       // As much room below it as above, to the half pixel text can sit on.
       const below = bottom(answered.panel) - answerBottom;
       expect(Math.abs(below - (answered.answerY - buttonsBottom))).toBeLessThanOrEqual(0.5);
+      // With REWIND, a row like the others under the answer (issue #66).
+      const offered = stuckPanel(shape, 1, true);
+      const { rewind } = offered;
+      expect({ ...offered, panel: 0, answerY: 0 }).toEqual({ ...stuck, panel: 0, answerY: 0 });
+      expect([offered.panel.x, offered.panel.y]).toEqual([stuck.panel.x, stuck.panel.y]);
+      expect(inside(offered.panel, { ...board, h: board.h - 2 })).toBe(true);
+      expect([rewind.x, rewind.w, rewind.h]).toEqual([startOver.x, startOver.w, startOver.h]);
+      expect(bottom(offered.panel) - bottom(rewind)).toBe(margin);
+      const offeredBottom = offered.answerY + textHeight(style.scale);
+      const above = offered.answerY - buttonsBottom;
+      expect(above).toBeGreaterThan(startOver.y - bottom(undo));
+      expect(Math.abs(rewind.y - offeredBottom - above)).toBeLessThanOrEqual(0.5);
+      // Clear of the button that asks, so a double tap on it can't rewind.
+      expect(overlaps(rewind, ask)).toBe(false);
+      for (const button of barButtons(shape)) {
+        expect(overlaps(offered.panel, button.hit)).toBe(false);
+      }
       const deal = dealPanel(shape, 9);
       expect(inside(deal.panel, board)).toBe(true);
       for (const rect of [deal.field, deal.start, deal.cancel]) {
@@ -287,6 +306,14 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       }
       for (const answer of WINNABLE_ANSWERS) {
         expect(textWidth(answerLine(answer), style.scale)).toBeLessThanOrEqual(stuck.ask.w);
+      }
+      for (const text of [REWIND_LABEL, WIDEST_THINKING_LABEL, NO_REWIND_LINE]) {
+        expect(textWidth(text, style.scale)).toBeLessThanOrEqual(stuck.rewind.w - 4);
+      }
+      // The toasts keep to the tableau's width beside a landscape board's columns.
+      for (const line of rewoundLines(888, false)) {
+        const maxW = shape.landscape ? CARD_W * 7 : shape.w - 12;
+        expect(textWidth(line, style.scale)).toBeLessThanOrEqual(maxW);
       }
     });
   },

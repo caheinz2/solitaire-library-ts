@@ -7,8 +7,8 @@
 import { Game } from "@caheinz2/solitaire-core";
 import type { FoundationIndex, TableauIndex } from "@caheinz2/solitaire-core";
 import { mulberry32 } from "../src/rng.ts";
-import { randomBits } from "./board.ts";
-import { cardNumber } from "./cards.ts";
+import { randomBits } from "../src/search/board.ts";
+import { cardNumber } from "../src/search/cards.ts";
 
 // First deals, last deals and some between.
 const SEEDS = [1, 2, 3, 47918, 99998, 99999];

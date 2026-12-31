@@ -1,4 +1,4 @@
-// The position the pre-solve's search works on. There is one, changed and
+// The position the deal search works on. There is one, changed and
 // changed back in place, with a running hash of where every card is.
 //
 // The stock and waste are one row of cards, the talon: the waste from the
@@ -51,6 +51,7 @@ export const LIES_ON = [numbers(CARDS * (CARDS + 1)), numbers(CARDS * (CARDS + 1
 const FACE_DOWN = [numbers(CARDS), numbers(CARDS)] as const;
 const IN_TALON = [numbers(CARDS), numbers(CARDS)] as const;
 
+// Steps a search can be deep before the log is full.
 const MAX_LOG = 400_000;
 
 export class Board {
@@ -69,13 +70,14 @@ export class Board {
   hashB = 0;
   // Every step applied and not undone, in order. RUN_UP is logged as its two
   // parts. After a win, this is the winning line.
-  readonly log = new Int32Array(MAX_LOG);
+  readonly log: Int32Array;
   logSize = 0;
   readonly piles: number;
   // The highest rank. Only the tests' small decks change it or the pile count.
   readonly king: number;
 
-  constructor(piles = 7, king = RANKS - 1) {
+  constructor(piles = 7, king = RANKS - 1, maxLog = MAX_LOG) {
+    this.log = new Int32Array(maxLog);
     this.piles = piles;
     this.king = king;
     this.cards = new Int8Array(piles * STRIDE);
@@ -87,9 +89,9 @@ export class Board {
     this.hashA = 0;
     this.hashB = 0;
     this.hidden = 0;
-    this.drawn = 0;
+    this.drawn = layout.drawn ?? 0;
     this.logSize = 0;
-    this.found.fill(0);
+    for (let suit = 0; suit < 4; suit += 1) this.found[suit] = layout.found?.[suit] ?? 0;
     this.talonSize = layout.talon.length;
     layout.talon.forEach((card, index) => {
       this.talon[index] = card;
@@ -97,12 +99,13 @@ export class Board {
     });
     layout.piles.forEach((pile, p) => {
       this.height[p] = pile.length;
-      this.down[p] = Math.max(0, pile.length - 1);
-      this.hidden += this.down[p];
+      const down = layout.down?.[p] ?? Math.max(0, pile.length - 1);
+      this.down[p] = down;
+      this.hidden += down;
       pile.forEach((card, index) => {
         this.cards[p * STRIDE + index] = card;
         this.toggleLink(card, p, index);
-        if (index < pile.length - 1) this.toggle(FACE_DOWN, card);
+        if (index < down) this.toggle(FACE_DOWN, card);
       });
     });
   }
@@ -115,7 +118,7 @@ export class Board {
   }
 
   get logFull(): boolean {
-    return this.logSize + 200 > MAX_LOG;
+    return this.logSize + 200 > this.log.length;
   }
 
   apply(step: number): void {

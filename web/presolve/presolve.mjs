@@ -22,7 +22,7 @@ import { parseArgs } from "node:util";
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
 import { PRESOLVED_FILE, encodePresolved } from "../src/presolved.ts";
 import { MAX_RANDOM_SEED } from "../src/rng.ts";
-import { DealSearch } from "./deal-search.ts";
+import { DealSearch } from "../src/search/deal-search.ts";
 import { rulesFingerprint } from "./fingerprint.ts";
 import { LEVELS, TABLE_BITS, solveSeed } from "./solve-seed.ts";
 
