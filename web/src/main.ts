@@ -2203,22 +2203,29 @@ const drawToast = (text: string, y: number, color: string, maxW = shape.w - 12):
   drawText(ctx, text, x, y, color, scale);
 };
 
+// One box for all its lines: under the counters upright, and at the foot of a
+// board on its side, where the top of the cards would be in the way.
+const drawRewoundToast = (lines: ReadonlyArray<string>): void => {
+  const { scale, backdrop } = hudPlan(shape);
+  const lineH = textHeight(scale) + 3;
+  const w = Math.max(...lines.map((line) => textWidth(line, scale)));
+  const h = lines.length * lineH - 3;
+  const top = shape.landscape ? Math.floor(shape.h - h - 8) : backdrop.h + 7;
+  ctx.fillStyle = PALETTE.outline;
+  ctx.fillRect(Math.round((shape.w - w) / 2) - 5, top - 4, w + 10, h + 8);
+  lines.forEach((line, index) => {
+    const color = index === 0 ? PALETTE.gold : PALETTE.text;
+    drawText(ctx, line, centredTextX(line, scale), top + index * lineH, color, scale);
+  });
+};
+
 const drawToasts = (now: number): void => {
   const plan = hudPlan(shape);
   if (now < sceneLabelUntil && plan.sceneLabel.toast) {
     drawToast(SCENE_LABELS[scene], plan.sceneLabel.y, PALETTE.gold);
   }
   // At the foot of the board, clear of the counters and the buttons' column.
-  if (rewoundToast && now < rewoundToast.until) {
-    // Just under the counters, clear of the side columns.
-    const top = shape.landscape ? 6 : plan.backdrop.h + 6;
-    const maxW = shape.landscape ? CARD_W * 7 : shape.w - 12;
-    const lineH = textHeight(plan.scale) + 5;
-    rewoundToast.lines.forEach((line, index) => {
-      const color = index === 0 ? PALETTE.gold : PALETTE.text;
-      drawToast(line, top + index * lineH, color, maxW);
-    });
-  }
+  if (rewoundToast && now < rewoundToast.until) drawRewoundToast(rewoundToast.lines);
   if (now < installTipUntil) {
     // No wider than the tableau, so it stays clear of the side columns.
     const maxW = shape.landscape ? CARD_W * 7 : shape.w - 12;
