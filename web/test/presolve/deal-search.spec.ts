@@ -135,6 +135,16 @@ describe("DealSearch from the middle of a game", () => {
     expect(settled.unwinnable).toBeGreaterThan(20);
   });
 
+  it("never calls a position lost because it ran out of room", () => {
+    // Too shallow to win these from the deal, so branches get left out.
+    const cramped = new DealSearch(16, new Board(7, 12, 400), { maxDepth: 5, maxSteps: 400 });
+    for (const seed of [1, 2, 4, 7, 11]) {
+      const layout = layoutOf(dealGame(seed));
+      expect(cramped.solve(layout, { maxNodes: 50_000 })).toBe("unknown");
+      expect(cramped.nodes).toBeLessThan(50_000);
+    }
+  });
+
   it("gives the same answer in slices", () => {
     for (const seed of [2, 3, 47918]) {
       const layout = layoutOf(dealGame(seed));

@@ -418,6 +418,9 @@ let rewindCheck: RewindCheck | null = null;
 // How far the last rewind went, shown over the board for a while.
 let rewoundToast: { lines: ReadonlyArray<string>; until: number } | null = null;
 const REWOUND_TOAST_MS = 3500;
+// When it went back, so that the second half of a double tap on REWIND doesn't
+// play the card that is now under the finger.
+let rewoundAt: number | null = null;
 
 // Games and stats survive a refresh. The store is the only thing that knows
 // where they live (localStorage, and sessionStorage for each tab's own game).
@@ -581,6 +584,8 @@ const afterMove = (delta: number): void => {
   board = readBoard();
   layout = computeLayout(board, shape);
   hint = null;
+  // It was about the position before this move.
+  rewindCheck = null;
   const wasStuck = session.stuck;
   session.stuck = session.game.isStuck;
   if (session.stuck && !wasStuck) {
@@ -1376,6 +1381,7 @@ const goBack = ({ result, current }: RewindCheck): void => {
   rewindCheck = null;
   undo(moves);
   sceneLabelUntil = 0;
+  rewoundAt = performance.now();
   rewoundToast = {
     lines: rewoundLines(moves, result.exact),
     until: performance.now() + REWOUND_TOAST_MS,
@@ -1684,6 +1690,7 @@ canvas.addEventListener("pointerdown", (event) => {
   const now = performance.now();
   trackStuckNotice(now);
   trackWinPanel(now);
+  if (rewoundAt !== null && !noticeTapsReady(rewoundAt, now)) return;
   // The LEAVE GAME? question is modal. Just after it appears, a tap is most
   // likely the second half of a double tap on NEW: it does nothing, so the
   // question stays up to be read. After that, a tap outside it is a NO.
@@ -2224,8 +2231,8 @@ const drawToasts = (now: number): void => {
   if (now < sceneLabelUntil && plan.sceneLabel.toast) {
     drawToast(SCENE_LABELS[scene], plan.sceneLabel.y, PALETTE.gold);
   }
-  // At the foot of the board, clear of the counters and the buttons' column.
   if (rewoundToast && now < rewoundToast.until) drawRewoundToast(rewoundToast.lines);
+  // At the foot of the board, clear of the counters and the buttons' column.
   if (now < installTipUntil) {
     // No wider than the tableau, so it stays clear of the side columns.
     const maxW = shape.landscape ? CARD_W * 7 : shape.w - 12;
