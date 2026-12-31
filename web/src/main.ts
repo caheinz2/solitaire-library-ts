@@ -51,7 +51,18 @@ import {
   textScale,
 } from "./ui-layout";
 import type { BarButtonId, TextSpot } from "./ui-layout";
-import { UndoGroups } from "./undo-groups";
+import { UndoGroups, takeBack } from "./undo-groups";
+import {
+  NO_REWIND_LINE,
+  REWIND_LABEL,
+  REWIND_MAX_MS,
+  RewindSearch,
+  offersRewind,
+  rewoundLines,
+  startingGap,
+} from "./rewind";
+import type { RewindPoint } from "./rewind";
+import { layoutOf } from "./search/cards.ts";
 import type { GameStore, SavedGame } from "./storage/game-store";
 import { createBrowserStore } from "./storage/local-store";
 import { startupPlan } from "./storage/resume";
@@ -168,6 +179,7 @@ const cycleScene = (): void => {
     // Storage can be unavailable (private mode); the choice just won't stick.
   }
   sceneLabelUntil = performance.now() + SCENE_LABEL_MS;
+  rewoundToast = null;
   // BIG CARDS has its own layout, so the board is fitted again. That builds
   // the new background itself if the board's size changes.
   const { w, h } = shape;
@@ -386,6 +398,26 @@ const loadPresolved = createPresolvedLoader(PRESOLVED_FILE);
 // How long each frame may search: most of a 60 Hz frame. It only searches
 // while the notice is up and the board is still, so play never pays for it.
 const WINNABLE_SLICE_MS = 10;
+
+// REWIND on the same notice (issue #66): the search for the latest position
+// that could still be won. It starts once WINNABLE? has been answered, so it is
+// usually done before the player presses, and is dropped when the notice goes,
+// so it always belongs to the position on the table.
+type RewindCheck = {
+  // Dropped once there's a result, to free its memory.
+  search: RewindSearch | null;
+  searchedMs: number;
+  // The number of the current position (see BoundarySearch), which is also how
+  // many times UNDO could be pressed.
+  current: number;
+  result: RewindPoint | null;
+  // When the player pressed REWIND, or null while they haven't.
+  askedAt: number | null;
+};
+let rewindCheck: RewindCheck | null = null;
+// How far the last rewind went, shown over the board for a while.
+let rewoundToast: { lines: ReadonlyArray<string>; until: number } | null = null;
+const REWOUND_TOAST_MS = 3500;
 
 // Games and stats survive a refresh. The store is the only thing that knows
 // where they live (localStorage, and sessionStorage for each tab's own game).
@@ -657,27 +689,22 @@ const draw = (): void => {
   }
 };
 
-const undo = (): void => {
+const undo = (times = 1): void => {
   // Nothing to undo: leave a running auto-play (e.g. the deal's aces) alone.
   if (!session.undoGroups.canUndo) return;
   // Undoing (button or key) means the player has seen the stuck notice.
   stuckDismissed = true;
   cancelDrag();
   stopAutoPlay();
-  const group = session.undoGroups.takeUndo();
-  if (!group) return;
-  let undone = 0;
-  while (undone < group.coreMoves && session.game.undo()) undone += 1;
-  if (undone > 0) {
-    if (session.finishedSeconds !== null) {
-      session.startedAt = resumedStartedAt(session.finishedSeconds, playClockNow());
-      session.finishedSeconds = null;
-      confetti.length = 0;
-      confettiDue = false;
-    }
-    // Undo doesn't start auto-play, or it would replay what was just undone.
-    afterMove(group.counted ? -1 : 0);
+  const undone = takeBack(session.game, session.undoGroups, times);
+  if (session.finishedSeconds !== null) {
+    session.startedAt = resumedStartedAt(session.finishedSeconds, playClockNow());
+    session.finishedSeconds = null;
+    confetti.length = 0;
+    confettiDue = false;
   }
+  // Undo doesn't start auto-play, or it would replay what was just undone.
+  afterMove(-undone);
 };
 
 // Puts `next`, whose cards are as first dealt, on the table.
@@ -692,6 +719,7 @@ const layOutDeal = (next: Session): void => {
   stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
   confetti.length = 0;
   confettiDue = false;
+  rewoundToast = null;
   dealAnimation();
   startDealAutoPlay();
   saveGame();
@@ -1072,6 +1100,7 @@ type Button = {
     | "stuckStartOver"
     | "stuckNew"
     | "stuckWinnable"
+    | "stuckRewind"
     | "stuckAnswer";
   label: string;
   rect: Rect;
@@ -1286,24 +1315,115 @@ const winnableSlice = (now: number): void => {
   if (check.verdict !== null) check.answeredAt ??= now;
 };
 
+// Whether the answer is one that leaves room for REWIND under it.
+const rewindOffered = (): boolean => offersRewind(currentWinnableCheck()?.verdict ?? null);
+
+const startRewindCheck = (): RewindCheck => {
+  const { seed, game, undoGroups } = session;
+  const boundaries = undoGroups.boundaries();
+  const layoutAt = (index: number): ReturnType<typeof layoutOf> => {
+    const replayed = RecordingGame.replay(seed, game.log.slice(0, boundaries[index]));
+    if (!replayed) throw new Error("rewind: the move log doesn't replay");
+    return layoutOf(replayed);
+  };
+  const dealVerdict = currentWinnableCheck()?.verdict ?? null;
+  const gap = startingGap(dealVerdict, boundaries.length, layoutAt(0));
+  return {
+    search: new RewindSearch(gap, layoutAt),
+    searchedMs: 0,
+    current: boundaries.length - 1,
+    result: null,
+    askedAt: null,
+  };
+};
+
+// Searches for this frame's share of time, and goes back once the player has
+// asked and the position is known. One that turns up nothing stays, so the
+// notice can say so.
+const rewindSlice = (now: number): void => {
+  if (!stuckNoticeShown(now) || !rewindOffered()) {
+    rewindCheck = null;
+    return;
+  }
+  try {
+    rewindCheck ??= startRewindCheck();
+    const { search } = rewindCheck;
+    if (search) {
+      const startedAt = performance.now();
+      rewindCheck.result = runSlice(search, WINNABLE_SLICE_MS, () => performance.now());
+      rewindCheck.searchedMs += performance.now() - startedAt;
+      if (rewindCheck.searchedMs >= REWIND_MAX_MS) rewindCheck.result ??= search.best;
+      if (rewindCheck.result) rewindCheck.search = null;
+    }
+  } catch (error) {
+    // As for WINNABLE?: a bug must not stop the frame loop.
+    console.error("rewind search failed", error);
+    rewindCheck = {
+      search: null,
+      searchedMs: 0,
+      current: 0,
+      result: { index: null, exact: false },
+      askedAt: rewindCheck?.askedAt ?? null,
+    };
+  }
+  if (rewindCheck.askedAt !== null) goBack(rewindCheck);
+};
+
+const goBack = ({ result, current }: RewindCheck): void => {
+  const index = result?.index ?? null;
+  if (!result || index === null) return;
+  const moves = current - index;
+  rewindCheck = null;
+  undo(moves);
+  sceneLabelUntil = 0;
+  rewoundToast = {
+    lines: rewoundLines(moves, result.exact),
+    until: performance.now() + REWOUND_TOAST_MS,
+  };
+};
+
+const askRewind = (): void => {
+  if (rewindCheck?.askedAt !== null) return;
+  rewindCheck.askedAt = performance.now();
+  goBack(rewindCheck);
+};
+
+// REWIND's place: the button, THINKING once it's pressed, and then, if there
+// was nothing to go back to, a dead spot under the line that says so.
+const rewindButton = (rect: Rect): Button => {
+  const askedAt = rewindCheck?.askedAt ?? null;
+  return {
+    id: rewindFailed() ? "stuckAnswer" : "stuckRewind",
+    label: askedAt === null ? REWIND_LABEL : thinkingLabel(performance.now() - askedAt),
+    rect,
+    enabled: askedAt === null,
+  };
+};
+
+const rewindFailed = (): boolean =>
+  rewindCheck !== null && rewindCheck.askedAt !== null && rewindCheck.result?.index === null;
+
 const stuckButtonIds: ReadonlySet<Button["id"]> = new Set([
   "stuckUndo",
   "stuckNew",
   "stuckStartOver",
   "stuckWinnable",
+  "stuckRewind",
   "stuckAnswer",
 ]);
 
 const stuckButtons = (): Button[] => {
-  const placed = placeStuckPanel(shape);
+  const withRewind = rewindOffered();
+  const placed = placeStuckPanel(shape, 1, withRewind);
   const check = currentWinnableCheck();
   // Once asked, the button stays a dead spot (drawn while thinking, then
   // hidden once the answer is in), so a quick second tap can't close the
   // notice on the answer it asked for. It then covers the answer too, which
   // sits lower than the button did.
+  const answerEnd = placed.answerY + textHeight(panelStyle(shape).scale);
   const answeredRect: Rect = {
     ...placed.ask,
-    h: placed.answerY + textHeight(panelStyle(shape).scale) - placed.ask.y,
+    h: Math.max(placed.ask.h, answerEnd - placed.ask.y),
   };
   const ask: Button = {
     id: check?.verdict ? "stuckAnswer" : "stuckWinnable",
@@ -1321,6 +1441,7 @@ const stuckButtons = (): Button[] => {
     { id: "stuckNew", label: "NEW", rect: placed.newDeal, enabled: true },
     { id: "stuckStartOver", label: START_OVER_LABEL, rect: placed.startOver, enabled: true },
     ask,
+    ...(withRewind ? [rewindButton(placed.rewind)] : []),
   ];
 };
 
@@ -1340,6 +1461,7 @@ const pressButton = (button: Button): void => {
   if (!button.enabled) return;
   if (button.id === "undo" || button.id === "stuckUndo") undo();
   if (button.id === "stuckWinnable") askWinnable();
+  if (button.id === "stuckRewind") askRewind();
   // DEAL AGAIN follows a win, and the stuck notice's NEW is already an answer
   // to a question, so neither asks again.
   if (button.id === "again" || button.id === "stuckNew") newGame();
@@ -1577,6 +1699,9 @@ canvas.addEventListener("pointerdown", (event) => {
     // Just after the notice appears, a tap on its buttons was most likely
     // meant for the card underneath: it does nothing, and the notice stays.
     if (stuckButtonIds.has(button.id) && !noticeTapsReady(stuckShownSince, now)) return;
+    // REWIND comes up later than the rest, so it has a guard of its own.
+    const answeredAt = currentWinnableCheck()?.answeredAt ?? null;
+    if (button.id === "stuckRewind" && !noticeTapsReady(answeredAt, now)) return;
     pressButton(button);
     return;
   }
@@ -1827,6 +1952,8 @@ window.addEventListener("keydown", (event) => {
     askWinnable();
   } else if (key === "r" && stuckNoticeShown(performance.now())) {
     startOver();
+  } else if (key === "t" && stuckNoticeShown(performance.now())) {
+    askRewind();
   } else if (key === "b") {
     // Holding the key would rebuild a full background every repeat.
     if (!event.repeat) cycleScene();
@@ -2082,6 +2209,16 @@ const drawToasts = (now: number): void => {
     drawToast(SCENE_LABELS[scene], plan.sceneLabel.y, PALETTE.gold);
   }
   // At the foot of the board, clear of the counters and the buttons' column.
+  if (rewoundToast && now < rewoundToast.until) {
+    // Just under the counters, clear of the side columns.
+    const top = shape.landscape ? 6 : plan.backdrop.h + 6;
+    const maxW = shape.landscape ? CARD_W * 7 : shape.w - 12;
+    const lineH = textHeight(plan.scale) + 5;
+    rewoundToast.lines.forEach((line, index) => {
+      const color = index === 0 ? PALETTE.gold : PALETTE.text;
+      drawToast(line, top + index * lineH, color, maxW);
+    });
+  }
   if (now < installTipUntil) {
     // No wider than the tableau, so it stays clear of the side columns.
     const maxW = shape.landscape ? CARD_W * 7 : shape.w - 12;
@@ -2158,7 +2295,7 @@ const drawStuckNotice = (now: number): void => {
     check && check.answeredAt !== null
       ? answerReveal(now - check.answeredAt, reducedMotion.matches)
       : null;
-  const placed = placeStuckPanel(shape, reveal?.open);
+  const placed = placeStuckPanel(shape, reveal?.open, rewindOffered());
   const PANEL = placed.panel;
   const scale = panelStyle(shape).scale;
   ctx.fillStyle = "rgba(12, 9, 18, 0.3)";
@@ -2182,7 +2319,7 @@ const drawStuckNotice = (now: number): void => {
     lineScale,
   );
   stuckButtons()
-    .filter((button) => button.id !== "stuckAnswer")
+    .filter((button) => button.id !== "stuckAnswer" && button.id !== "stuckRewind")
     .forEach(drawButton);
   if (check?.verdict && reveal) {
     const answer = winnableAnswer(check.verdict);
@@ -2192,6 +2329,12 @@ const drawStuckNotice = (now: number): void => {
     const answerX = x + textWidth(line, scale) - textWidth(answer, scale);
     drawText(ctx, WINNABLE_LABEL, x, placed.answerY, PALETTE.textDim, scale);
     drawText(ctx, answer, answerX, placed.answerY, PALETTE.text, scale);
+    if (rewindFailed()) {
+      const y = centredIn(placed.rewind, { w: 0, h: textHeight(scale) }).y;
+      drawText(ctx, NO_REWIND_LINE, centredTextX(NO_REWIND_LINE, scale), y, PALETTE.text, scale);
+    } else if (rewindOffered()) {
+      drawButton(rewindButton(placed.rewind));
+    }
     ctx.globalAlpha = 1;
   }
 };
@@ -2365,6 +2508,7 @@ const tick = (now: number): void => {
 
   autoPlayStep(now);
   winnableSlice(now);
+  rewindSlice(now);
 
   updateMotions(now, dt);
   updateParticles(dt);
@@ -2490,6 +2634,14 @@ if (import.meta.env.DEV) {
       const check = currentWinnableCheck();
       return check ? (check.verdict ?? "thinking") : null;
     },
+    // The search behind REWIND, and what it says after going back.
+    rewind: () =>
+      rewindCheck && {
+        result: rewindCheck.result,
+        searchedMs: rewindCheck.searchedMs,
+        asked: rewindCheck.askedAt !== null,
+      },
+    rewound: () => (rewoundToast ? rewoundToast.lines : null),
     // Plays a core move as if the player had made it, so browser tests can
     // reach a given position quickly.
     play: (move: Move): boolean => {

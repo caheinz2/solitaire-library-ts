@@ -97,6 +97,11 @@ that variable in the environment. Names are comma-separated, and a leading dot
   could have been won: YES, NO or UNSURE. The answer never shows unless you
   ask. Every random deal (1–99999) was solved ahead of time, so it's a lookup;
   other deal numbers are searched on the spot, within a budget
+- **REWIND** / `T` shows up under a YES or UNSURE. It takes back moves, as that
+  many presses of UNDO would, to the latest point in your own game that could
+  still be won, and says how many that was. If it can't be sure of the exact
+  point it goes to the latest one it can prove, and says a later one might work
+  too. If it can't prove any, it says so and leaves the board alone
 - **SCORE** uses classic Windows "Standard" scoring: waste → tableau +5, any
   card → foundation +10, turning a tableau card over +5, foundation → tableau
   −15, recycling the stock −20 from the fourth pass on, −2 every 10 seconds,
