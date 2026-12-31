@@ -181,8 +181,9 @@ const cycleScene = (): void => {
   rewoundToast = null;
   // BIG CARDS has its own layout, so the board is fitted again. That builds
   // the new background itself if the board's size changes.
-  const { w, h } = shape;
+  const { w, h, readable } = shape;
   fitToWindow("background");
+  if (moreOpen && shape.readable !== readable) shapeSwitchedAt = performance.now();
   if (shape.w === w && shape.h === h) background = buildBackground(scene, shape.w, shape.h);
 };
 
@@ -372,6 +373,16 @@ let hint: HintState | null = null;
 // until the game gets going again and then gets stuck again.
 const STUCK_DELAY_MS = 600;
 let stuckDismissed = false;
+
+// Whether MORE's row is open. Doing anything but switching backgrounds closes
+// it, so it never stays in the way of the game.
+let moreOpen = false;
+
+// When a background switch last changed the board's shape. That moves MORE's
+// row, so a quick next tap on BACKGROUND can miss it: for a moment, a tap
+// anywhere else does nothing.
+let shapeSwitchedAt: number | null = null;
+
 let stuckVisibleAt = 0;
 
 // WINNABLE? on the NO MOVES LEFT notice (issue #62), about the deal as first
@@ -684,6 +695,7 @@ const autoPlayStep = (now: number): void => {
 };
 
 const draw = (): void => {
+  moreOpen = false;
   cancelDrag();
   const previousWasteLength = board.waste.length;
   const recycled = board.stock.length === 0;
@@ -694,6 +706,7 @@ const draw = (): void => {
 };
 
 const undo = (times = 1): void => {
+  moreOpen = false;
   // Nothing to undo: leave a running auto-play (e.g. the deal's aces) alone.
   if (!session.undoGroups.canUndo) return;
   // Undoing (button or key) means the player has seen the stuck notice.
@@ -713,6 +726,7 @@ const undo = (times = 1): void => {
 
 // Puts `next`, whose cards are as first dealt, on the table.
 const layOutDeal = (next: Session): void => {
+  moreOpen = false;
   cancelDrag();
   wasteSteps = [];
   session = next;
@@ -773,6 +787,7 @@ const startOver = (): void => {
 // Each press of HINT shows the next useful move. With none left, it brings
 // back the NO MOVES LEFT notice instead.
 const showHint = (): void => {
+  moreOpen = false;
   if (session.finishedSeconds !== null) return;
   const now = performance.now();
   // Once a highlight has faded, the next press starts again from the best move.
@@ -1126,9 +1141,10 @@ let leaveConfirm: { seed: number | null; askedAt: number } | null =
 // When newGame last dealt, so a double tap on NEW deals only once.
 let lastDealAt: number | null = null;
 
-// NEW from the bottom bar or the keyboard (seed null), or a link to deal
+// NEW from behind MORE or the keyboard (seed null), or a link to deal
 // `seed`. A game in progress asks first; a fresh one has nothing to lose.
 const requestNewGame = (seed: number | null): void => {
+  moreOpen = false;
   const now = performance.now();
   if (seed === null && repeatedNew(lastDealAt, now)) return;
   if (!gameInProgress(session)) {
@@ -1139,7 +1155,6 @@ const requestNewGame = (seed: number | null): void => {
   cancelDrag();
   closeStats();
   closeDealDialog();
-  moreOpen = false;
   leaveConfirm = { seed, askedAt: leaveConfirm?.askedAt ?? now };
 };
 
@@ -1154,10 +1169,6 @@ const answerLeave = (leave: boolean): void => {
     history.replaceState(null, "", `#${session.seed}`);
   }
 };
-
-// Whether MORE's row is open. Doing anything but switching backgrounds closes
-// it, so it never stays in the way of the game.
-let moreOpen = false;
 
 const openStats = (): void => {
   statsOpen = true;
@@ -1294,6 +1305,7 @@ const currentWinnableCheck = (): WinnableCheck | null =>
   winnableCheck?.seed === session.seed ? winnableCheck : null;
 
 const askWinnable = (): void => {
+  moreOpen = false;
   if (currentWinnableCheck()) return;
   const { seed } = session;
   const check: WinnableCheck = {
@@ -1404,6 +1416,7 @@ const goBack = ({ result, current }: RewindCheck): void => {
 };
 
 const askRewind = (): void => {
+  moreOpen = false;
   if (rewindCheck?.askedAt !== null) return;
   rewindCheck.askedAt = performance.now();
   goBack(rewindCheck);
@@ -1463,7 +1476,7 @@ const activeButtons = (): Button[] => {
   if (leaveConfirm) return leaveButtons();
   if (dealDialogOpen) return dealDialogButtons();
   if (statsOpen) return statsButtons();
-  if (winPanelShown()) return [againButton(), ...bottomButtons()];
+  if (winPanelShown()) return [...bottomButtons(), againButton()];
   if (stuckNoticeShown(performance.now())) return [...bottomButtons(), ...stuckButtons()];
   return bottomButtons();
 };
@@ -1548,6 +1561,7 @@ function positionDealInput(): void {
 // keyboard for a focus() that comes straight from a user gesture. (Opened by a
 // link, the field is focused but the keypad waits for a tap on it.)
 const openDealDialog = (field = String(session.seed), fromInvalidLink = false): void => {
+  moreOpen = false;
   dealDialogOpen = true;
   dealLinkInvalid = fromInvalidLink;
   closeStats();
@@ -1677,7 +1691,7 @@ canvas.addEventListener("mousedown", (event) => {
 
 // Holding the top bar beside the deal number (on a board on its side, the
 // counters under the foundations) this long opens the layout diagnostics: a
-// way in for when STATS, in the bottom bar, can't be reached (issue #39).
+// way in for when STATS, behind MORE, can't be reached (issue #39).
 const DIAGNOSTICS_HOLD_MS = 800;
 let diagnosticsHold: { pointerId: number; x: number; y: number; timer: number } | null = null;
 
@@ -1712,6 +1726,10 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   const button = activeButtons().find((candidate) => pointInRect(hitRect(candidate), x, y));
+  if (button?.id !== "background" && shapeSwitchedAt !== null) {
+    if (!noticeTapsReady(shapeSwitchedAt, now)) return;
+    shapeSwitchedAt = null;
+  }
   if (button) {
     // Just after the notice appears, a tap on its buttons was most likely
     // meant for the card underneath: it does nothing, and the notice stays.
@@ -1909,9 +1927,6 @@ canvas.addEventListener("lostpointercapture", (event) => {
   if (drag?.pointerId === event.pointerId) endDrag(true);
 });
 
-// The keys that play on, and so close MORE's row like a tap on the board.
-const GAME_KEYS: ReadonlySet<string> = new Set([" ", "d", "u", "backspace", "n", "h"]);
-
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
   // The layout diagnostics cover the board: Esc closes them and game keys do
@@ -1954,13 +1969,13 @@ window.addEventListener("keydown", (event) => {
     }
     return;
   }
-  if (GAME_KEYS.has(key)) moreOpen = false;
   if (key === "z" && (event.ctrlKey || event.metaKey)) {
     undo();
   } else if (event.ctrlKey || event.metaKey || event.altKey) {
     return;
   } else if (key === " " || key === "d") {
     // Like a tap, a draw key first just closes the notice.
+    moreOpen = false;
     if (stuckNoticeShown(performance.now())) stuckDismissed = true;
     else if (session.finishedSeconds === null) draw();
   } else if (key === "u" || key === "backspace") {
@@ -2478,9 +2493,11 @@ const render = (now: number): void => {
   floating.forEach((placement) => drawCard(placement, now, true));
   if (frameHint) drawHintOutlines(frameHint);
 
-  // The notice dims the board but not the bar, where UNDO is the way out.
-  const stuckShown = stuckNoticeShown(now);
-  if (stuckShown) {
+  // These two leave the bar in use, so it's drawn over them: UNDO stays lit,
+  // and MORE's row opens on top where they overlap, as taps on it count first.
+  if (winPanelShown()) {
+    if (!leaveConfirm && !dealDialogOpen && !statsOpen) drawWinPanel(now);
+  } else if (stuckNoticeShown(now)) {
     ctx.fillStyle = "rgba(12, 9, 18, 0.3)";
     ctx.fillRect(0, 0, shape.w, shape.h);
     drawStuckNotice(now);
@@ -2492,8 +2509,6 @@ const render = (now: number): void => {
     drawDealDialog(now);
   } else if (statsOpen) {
     drawStatsPanel();
-  } else if (winPanelShown()) {
-    drawWinPanel(now);
   }
   drawToasts(now);
 };

@@ -90,7 +90,7 @@ that variable in the environment. Names are comma-separated, and a leading dot
 - **HINT** / `H` highlights a useful move; press again for the next one
 - **MORE** / `M` opens a second row of buttons: **NEW** / `N`, **STATS**, and
   **BACKGROUND** / `B`. It closes again when you do anything else, except
-  switch backgrounds
+  switch backgrounds (`Esc` closes it too)
 - When no useful move is left, a **NO MOVES LEFT** notice offers RESTART or NEW,
   with UNDO still on the bar (tap elsewhere or press `Esc` to keep looking)
 - **RESTART** / `R` on that notice puts the cards back to the original

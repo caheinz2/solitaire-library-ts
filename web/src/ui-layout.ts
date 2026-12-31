@@ -150,7 +150,7 @@ export const buttonHeight = (scale: number): number => (scale === 1 ? 10 : 15);
 // step that stays crisp.
 const snap = (value: number): number => Math.round(value * BUFFER_SCALE) / BUFFER_SCALE;
 
-/** Where a button's label or icon goes: in the middle of it, the same way for
+/** Where a button's label goes: in the middle of it, the same way for
     every button. */
 export const centredIn = (
   rect: Rect,
