@@ -11,7 +11,7 @@ import { drawText, textWidth } from "./pixel-font";
 import { centredIn, textHeight, textScale } from "./ui-layout";
 
 export type MockState = Readonly<{
-  option: "A" | "B" | "C";
+  option: "A" | "B" | "C" | "D" | "E";
   stuck?: boolean;
   /** The player has asked about winnability. */
   asked?: boolean;
@@ -216,6 +216,93 @@ export const drawMock = (ctx: Painter, shape: BoardShape, state: MockState, deal
   const RESTART: Face = { icon: "restart", label: "RESTART" };
   const REWIND: Face = { icon: "rewind", label: "REWIND" };
   const { option, stuck = false, asked = false } = state;
+
+  // Round two, after the owner's feedback: words instead of icons, a modal
+  // for NO MOVES LEFT, and only the tangential controls behind MORE. D and E
+  // differ in how MORE opens.
+  if (option === "D" || option === "E") {
+    const open = state.menu === true;
+    if (stuck || open) dim(stuck ? 0.3 : 0.4);
+    // UNDO stays first, where it is today. When stuck, HINT and WIN? have
+    // nothing to offer, but keep their places.
+    bar([
+      [1, { label: "UNDO" }],
+      [1, { label: "HINT", off: stuck }],
+      [1, { label: "WIN?", off: stuck }],
+      [1, { label: open && option === "E" ? "LESS" : "MORE" }],
+    ]);
+    if (stuck) {
+      const pad = 8;
+      const gap = big ? 6 : 5;
+      const rowH = big ? 19 : 13;
+      const w = big ? 184 : 125;
+      const heightOf = (rows: number): number => pad * 3 + textH + rows * rowH + (rows - 1) * gap;
+      const panel = {
+        x: Math.round((shape.w - w) / 2),
+        y: Math.round((shape.h - heightOf(3)) / 2),
+        w,
+        h: heightOf(asked ? 3 : 2),
+      };
+      box(panel);
+      centred(["NO MOVES LEFT"], { ...panel, y: panel.y + pad });
+      const rowY = (row: number): number => panel.y + pad * 2 + textH + row * (rowH + gap);
+      const x = panel.x + pad;
+      const rowW = w - pad * 2;
+      const half = Math.floor((rowW - gap) / 2);
+      button({ x, y: rowY(0), w: half, h: rowH }, { label: "RESTART" });
+      button({ x: x + rowW - half, y: rowY(0), w: half, h: rowH }, { label: "NEW" });
+      const ask = { x, y: rowY(1), w: rowW, h: rowH };
+      if (asked) {
+        content(ask, { label: "WINNABLE? YES" });
+        button({ ...ask, y: rowY(2) }, { label: "REWIND" });
+      } else {
+        button(ask, { label: "WINNABLE?" });
+      }
+    }
+    if (open && option === "D") {
+      // A drawer from the right edge, above MORE.
+      const w = big ? 112 : 68;
+      const pad = big ? 8 : 6;
+      const rowH = big ? 21 : 14;
+      const gap = big ? 6 : 5;
+      const drawer = { x: shape.w - w, y: 0, w: w + 1, h: shape.h };
+      box(drawer);
+      const items = ["CLOSE", "BACKGROUND", "STATS", "NEW"];
+      items.forEach((label, i) => {
+        const y = shape.h - pad - rowH - i * (rowH + gap) - (i > 0 ? gap : 0);
+        button({ x: drawer.x + pad, y, w: w - pad * 2, h: rowH }, { label });
+      });
+    }
+    if (open && option === "E") {
+      const items = ["NEW", "STATS", "BACKGROUND"];
+      if (column) {
+        // A second stack beside the first, on the same grid.
+        const w = big ? 90 : column.w;
+        const x = column.x - w - 7;
+        const h = stackH * 3 + stackGap * 2;
+        const y = column.y + column.h - h;
+        box({ x: x - 4, y: y - 4, w: w + 8, h: h + 6 });
+        items.forEach((label, i) =>
+          button({ x, y: y + i * (stackH + stackGap), w, h: stackH }, { label }),
+        );
+      } else {
+        // The bar grows a second row, as wide as the first.
+        ctx.fillStyle = PALETTE.feltDark;
+        ctx.fillRect(0, barY - barH, shape.w, barH);
+        ctx.fillStyle = PALETTE.goldDim;
+        ctx.fillRect(0, barY - barH, shape.w, 1);
+        const gap = 4;
+        const widths = items.map((label) => textWidth(label, scale));
+        const spare = shape.w - 8 - gap * 2 - widths.reduce((sum, w) => sum + w, 0);
+        let x = 4;
+        items.forEach((label, i) => {
+          const w = i === 2 ? shape.w - 4 - x : Math.round((widths[i] ?? 0) + spare / 3);
+          button({ x, y: barY - barH + (big ? 4 : 3), w, h: btnH }, { label });
+          x += w + gap;
+        });
+      }
+    }
+  }
 
   if (option === "A") {
     // Dimmed first, so the UNDO that matters now stays bright.
