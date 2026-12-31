@@ -31,8 +31,10 @@ import { randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
 import {
   BAR_BUTTON_LABELS,
-  barButtonContent,
+  LESS_LABEL,
+  RESTART_LABEL,
   barButtons,
+  moreRow,
   centredIn,
   dealLabelRect as placeDealLabel,
   dealPanel as placeDealPanel,
@@ -43,14 +45,11 @@ import {
   panelButton,
   panelButtonRow,
   panelStyle,
-  pictureIconScale,
-  START_OVER_LABEL,
-  STUCK_LINE,
   stuckPanel as placeStuckPanel,
   textHeight,
   textScale,
 } from "./ui-layout";
-import type { BarButtonId, TextSpot } from "./ui-layout";
+import type { BarButtonId, MoreButtonId, TextSpot } from "./ui-layout";
 import { UndoGroups, takeBack } from "./undo-groups";
 import {
   NO_REWIND_LINE,
@@ -1091,6 +1090,7 @@ type Button = {
     | "stats"
     | "hint"
     | "background"
+    | "more"
     | "again"
     | "close"
     | "info"
@@ -1101,8 +1101,7 @@ type Button = {
     | "leaveNo"
     | "start"
     | "cancel"
-    | "stuckUndo"
-    | "stuckStartOver"
+    | "stuckRestart"
     | "stuckNew"
     | "stuckWinnable"
     | "stuckRewind"
@@ -1140,6 +1139,7 @@ const requestNewGame = (seed: number | null): void => {
   cancelDrag();
   closeStats();
   closeDealDialog();
+  moreOpen = false;
   leaveConfirm = { seed, askedAt: leaveConfirm?.askedAt ?? now };
 };
 
@@ -1155,6 +1155,10 @@ const answerLeave = (leave: boolean): void => {
   }
 };
 
+// Whether MORE's row is open. Doing anything but switching backgrounds closes
+// it, so it never stays in the way of the game.
+let moreOpen = false;
+
 const openStats = (): void => {
   statsOpen = true;
   resetConfirming = false;
@@ -1164,23 +1168,34 @@ const closeStats = (): void => {
   resetConfirming = false;
 };
 
-const barEnabled = (id: BarButtonId): boolean => {
+const barEnabled = (id: BarButtonId | MoreButtonId): boolean => {
   if (id === "undo") return session.undoGroups.canUndo;
-  if (id === "hint") return session.finishedSeconds === null;
+  // While the notice is up there is no move to show. Once it's been closed,
+  // HINT brings it back (see showHint).
+  if (id === "hint") {
+    return session.finishedSeconds === null && !stuckNoticeShown(performance.now());
+  }
   return true;
 };
 
-// UNDO, NEW, STATS, HINT and the picture icon that switches the background:
-// along the bottom bar upright, stacked under the waste on a board on its
-// side (ui-layout.ts).
-const bottomButtons = (): Button[] =>
-  barButtons(shape).map(({ id, rect, hit }) => ({
-    id,
-    label: BAR_BUTTON_LABELS[id],
-    rect,
-    hit,
-    enabled: barEnabled(id),
-  }));
+const barButton = ({
+  id,
+  rect,
+  hit,
+}: Readonly<{ id: BarButtonId | MoreButtonId; rect: Rect; hit: Rect }>): Button => ({
+  id,
+  label: id === "more" && moreOpen ? LESS_LABEL : BAR_BUTTON_LABELS[id],
+  rect,
+  hit,
+  enabled: barEnabled(id),
+});
+
+// UNDO, HINT and MORE, and with MORE open its NEW, STATS and BACKGROUND
+// (ui-layout.ts).
+const bottomButtons = (): Button[] => [
+  ...(moreOpen ? moreRow(shape).buttons.map(barButton) : []),
+  ...barButtons(shape).map(barButton),
+];
 
 // The win and stats panels' lines. The readable style's text is twice the
 // size, so it gives each figure a line of its own.
@@ -1410,9 +1425,8 @@ const rewindFailed = (): boolean =>
   rewindCheck !== null && rewindCheck.askedAt !== null && rewindCheck.result?.index === null;
 
 const stuckButtonIds: ReadonlySet<Button["id"]> = new Set([
-  "stuckUndo",
+  "stuckRestart",
   "stuckNew",
-  "stuckStartOver",
   "stuckWinnable",
   "stuckRewind",
   "stuckAnswer",
@@ -1438,14 +1452,8 @@ const stuckButtons = (): Button[] => {
     enabled: !check,
   };
   return [
-    {
-      id: "stuckUndo",
-      label: "UNDO",
-      rect: placed.undo,
-      enabled: session.undoGroups.canUndo,
-    },
+    { id: "stuckRestart", label: RESTART_LABEL, rect: placed.restart, enabled: true },
     { id: "stuckNew", label: "NEW", rect: placed.newDeal, enabled: true },
-    { id: "stuckStartOver", label: START_OVER_LABEL, rect: placed.startOver, enabled: true },
     ask,
     ...(withRewind ? [rewindButton(placed.rewind)] : []),
   ];
@@ -1456,7 +1464,7 @@ const activeButtons = (): Button[] => {
   if (dealDialogOpen) return dealDialogButtons();
   if (statsOpen) return statsButtons();
   if (winPanelShown()) return [againButton(), ...bottomButtons()];
-  if (stuckNoticeShown(performance.now())) return [...stuckButtons(), ...bottomButtons()];
+  if (stuckNoticeShown(performance.now())) return [...bottomButtons(), ...stuckButtons()];
   return bottomButtons();
 };
 
@@ -1465,7 +1473,9 @@ const pressButton = (button: Button): void => {
   // phone isn't silently ignored.
   if (button.id === "start") confirmDealDialog();
   if (!button.enabled) return;
-  if (button.id === "undo" || button.id === "stuckUndo") undo();
+  if (button.id === "more") moreOpen = !moreOpen;
+  else if (button.id !== "background") moreOpen = false;
+  if (button.id === "undo") undo();
   if (button.id === "stuckWinnable") askWinnable();
   if (button.id === "stuckRewind") askRewind();
   // DEAL AGAIN follows a win, and the stuck notice's NEW is already an answer
@@ -1474,7 +1484,7 @@ const pressButton = (button: Button): void => {
   if (button.id === "new") requestNewGame(null);
   if (button.id === "leaveYes") answerLeave(true);
   if (button.id === "leaveNo") answerLeave(false);
-  if (button.id === "stuckStartOver") startOver();
+  if (button.id === "stuckRestart") startOver();
   if (button.id === "stats") openStats();
   if (button.id === "close") closeStats();
   if (button.id === "info") {
@@ -1712,6 +1722,8 @@ canvas.addEventListener("pointerdown", (event) => {
     pressButton(button);
     return;
   }
+  // A tap anywhere else closes MORE's row, and still does what it would have.
+  moreOpen = false;
   // The deal dialog is modal: a tap on the panel keeps typing in the field,
   // a tap outside it cancels.
   if (dealDialogOpen) {
@@ -1897,6 +1909,9 @@ canvas.addEventListener("lostpointercapture", (event) => {
   if (drag?.pointerId === event.pointerId) endDrag(true);
 });
 
+// The keys that play on, and so close MORE's row like a tap on the board.
+const GAME_KEYS: ReadonlySet<string> = new Set([" ", "d", "u", "backspace", "n", "h"]);
+
 window.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
   // The layout diagnostics cover the board: Esc closes them and game keys do
@@ -1939,6 +1954,7 @@ window.addEventListener("keydown", (event) => {
     }
     return;
   }
+  if (GAME_KEYS.has(key)) moreOpen = false;
   if (key === "z" && (event.ctrlKey || event.metaKey)) {
     undo();
   } else if (event.ctrlKey || event.metaKey || event.altKey) {
@@ -1953,7 +1969,7 @@ window.addEventListener("keydown", (event) => {
     if (!event.repeat) requestNewGame(null);
   } else if (key === "h") {
     showHint();
-  } else if (key === "escape" && stuckNoticeShown(performance.now())) {
+  } else if (key === "escape" && !moreOpen && stuckNoticeShown(performance.now())) {
     stuckDismissed = true;
   } else if (key === "w" && stuckNoticeShown(performance.now())) {
     askWinnable();
@@ -1964,6 +1980,10 @@ window.addEventListener("keydown", (event) => {
   } else if (key === "b") {
     // Holding the key would rebuild a full background every repeat.
     if (!event.repeat) cycleScene();
+  } else if (key === "m") {
+    if (!event.repeat) moreOpen = !moreOpen;
+  } else if (key === "escape" && moreOpen) {
+    moreOpen = false;
   } else {
     return;
   }
@@ -2240,36 +2260,6 @@ const drawToasts = (now: number): void => {
   }
 };
 
-// A tiny framed landscape (sun over hills), the usual "picture" symbol.
-const PICTURE_ICON = [
-  "fffffffff",
-  "f.....s.f",
-  "f.......f",
-  "f..h....f",
-  "f.hhh.h.f",
-  "fhhhhhhhf",
-  "fffffffff",
-];
-const PICTURE_COLORS: Readonly<Record<string, string>> = {
-  f: PALETTE.text,
-  s: PALETTE.gold,
-  h: PALETTE.jewel,
-};
-
-const PICTURE_PIXELS = PICTURE_ICON.flatMap((row, y) =>
-  [...row].flatMap((cell, x) => {
-    const color = PICTURE_COLORS[cell];
-    return color ? [{ x, y, color }] : [];
-  }),
-);
-
-const drawPictureIcon = (left: number, top: number, scale: number): void => {
-  for (const { x, y, color } of PICTURE_PIXELS) {
-    ctx.fillStyle = color;
-    ctx.fillRect(left + x * scale, top + y * scale, scale, scale);
-  }
-};
-
 const drawButton = (button: Button): void => {
   const { rect } = button;
   const scale = textScale(shape);
@@ -2279,11 +2269,6 @@ const drawButton = (button: Button): void => {
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
   ctx.fillStyle = button.enabled ? PALETTE.backLight : PALETTE.slot;
   ctx.fillRect(rect.x, rect.y, rect.w, 1);
-  if (button.id === "background") {
-    const icon = centredIn(rect, barButtonContent(shape, "background"));
-    drawPictureIcon(icon.x, icon.y, pictureIconScale(shape));
-    return;
-  }
   const label = centredIn(rect, { w: textWidth(button.label, scale), h: textHeight(scale) });
   const color = button.enabled ? PALETTE.text : PALETTE.textDisabled;
   drawText(ctx, button.label, label.x, label.y, color, scale);
@@ -2294,6 +2279,17 @@ const drawBottomBar = (): void => {
     const top = barButtons(shape)[0]?.hit.y ?? shape.h;
     ctx.fillStyle = HUD_SHADE;
     ctx.fillRect(0, top, shape.w, shape.h - top);
+  }
+  if (moreOpen) {
+    const { panel } = moreRow(shape);
+    if (shape.landscape) {
+      ctx.fillStyle = PALETTE.outline;
+      ctx.fillRect(panel.x - 1, panel.y - 1, panel.w + 2, panel.h + 2);
+    }
+    ctx.fillStyle = PALETTE.feltDark;
+    ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
+    ctx.fillStyle = PALETTE.goldDim;
+    ctx.fillRect(panel.x, panel.y, panel.w, 1);
   }
   bottomButtons().forEach(drawButton);
 };
@@ -2312,8 +2308,6 @@ const drawStuckNotice = (now: number): void => {
   const placed = placeStuckPanel(shape, reveal?.open, rewindOffered());
   const PANEL = placed.panel;
   const scale = panelStyle(shape).scale;
-  ctx.fillStyle = "rgba(12, 9, 18, 0.3)";
-  ctx.fillRect(0, 0, shape.w, shape.h);
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(PANEL.x - 1, PANEL.y - 1, PANEL.w + 2, PANEL.h + 3);
   ctx.fillStyle = PALETTE.feltDark;
@@ -2323,15 +2317,6 @@ const drawStuckNotice = (now: number): void => {
 
   const title = "NO MOVES LEFT";
   drawText(ctx, title, centredTextX(title, scale), placed.titleY, PALETTE.gold, scale);
-  const lineScale = fittingScale(STUCK_LINE, PANEL.w - 4, scale);
-  drawText(
-    ctx,
-    STUCK_LINE,
-    centredTextX(STUCK_LINE, lineScale),
-    placed.lineY,
-    PALETTE.textDim,
-    lineScale,
-  );
   stuckButtons()
     .filter((button) => button.id !== "stuckAnswer" && button.id !== "stuckRewind")
     .forEach(drawButton);
@@ -2493,6 +2478,13 @@ const render = (now: number): void => {
   floating.forEach((placement) => drawCard(placement, now, true));
   if (frameHint) drawHintOutlines(frameHint);
 
+  // The notice dims the board but not the bar, where UNDO is the way out.
+  const stuckShown = stuckNoticeShown(now);
+  if (stuckShown) {
+    ctx.fillStyle = "rgba(12, 9, 18, 0.3)";
+    ctx.fillRect(0, 0, shape.w, shape.h);
+    drawStuckNotice(now);
+  }
   drawBottomBar();
   if (leaveConfirm) {
     drawPanel("LEAVE GAME?", 0, leaveLines(leaveConfirm.seed), leaveButtons(), leavePanel());
@@ -2502,8 +2494,6 @@ const render = (now: number): void => {
     drawStatsPanel();
   } else if (winPanelShown()) {
     drawWinPanel(now);
-  } else if (stuckNoticeShown(now)) {
-    drawStuckNotice(now);
   }
   drawToasts(now);
 };

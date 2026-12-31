@@ -140,7 +140,7 @@ const sideWidths = (readable: boolean): { left: number; right: number } =>
   readable ? { left: 80, right: 80 } : { left: CARD_W * 2 + GAP, right: CARD_W + WASTE_FAN * 2 };
 
 /** The narrowest and shortest a landscape board can be: the right column's
-    stock, waste and five stacked buttons set the height. */
+    stock, waste and stacked buttons set the height. */
 export const landscapeMinW = (readable: boolean): number => {
   const { left, right } = sideWidths(readable);
   return LANDSCAPE_MARGIN * 2 + left + right + LANDSCAPE_GAP * 2 + TABLEAU_W;

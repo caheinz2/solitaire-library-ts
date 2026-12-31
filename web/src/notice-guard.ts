@@ -1,6 +1,6 @@
 // A notice that pops up over the board can land under a finger that was
 // already on its way to a card. For a moment after it appears, its buttons
-// ignore taps, so a tap meant for the board can't press START OVER or NEW
+// ignore taps, so a tap meant for the board can't press RESTART or NEW
 // (neither can be undone; issue #81).
 
 export const NOTICE_TAP_GUARD_MS = 400;

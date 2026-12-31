@@ -14,6 +14,7 @@ import type { BoardShape, Rect } from "../src/layout";
 import { textWidth } from "../src/pixel-font";
 import {
   BAR_BUTTON_LABELS,
+  LESS_LABEL,
   barButtonContent,
   barButtons,
   centredIn,
@@ -22,11 +23,11 @@ import {
   fittingScale,
   hudPlan,
   mainPanel,
+  moreRow,
   panelButton,
   panelButtonRow,
   panelStyle,
-  START_OVER_LABEL,
-  STUCK_LINE,
+  RESTART_LABEL,
   stuckPanel,
   textHeight,
   textScale,
@@ -123,15 +124,9 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       }
     });
 
-    it("puts five buttons on the board, apart, each inside its tap area", () => {
+    it("puts three buttons on the board, apart, each inside its tap area", () => {
       const buttons = barButtons(shape);
-      expect(buttons.map((button) => button.id)).toEqual([
-        "undo",
-        "new",
-        "stats",
-        "hint",
-        "background",
-      ]);
+      expect(buttons.map((button) => button.id)).toEqual(["undo", "hint", "more"]);
       for (const button of buttons) {
         expect(inside(button.rect, board)).toBe(true);
         expect(inside(button.hit, board)).toBe(true);
@@ -143,14 +138,13 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
     });
 
     // Issue #72: one button looked smaller than the rest.
-    it("gives every bar button the same height, label size and padding", () => {
-      const buttons = barButtons(shape).map(({ id, rect }) => {
+    it.each(["bar", "more"])("gives every button in the %s row the same look", (row) => {
+      const spots = row === "bar" ? barButtons(shape) : moreRow(shape).buttons;
+      const buttons = spots.map(({ id, rect }) => {
         const content = barButtonContent(shape, id);
         const at = centredIn(rect, content);
         return {
-          id,
           rect,
-          content,
           left: at.x - rect.x,
           right: rect.x + rect.w - at.x - content.w,
           above: at.y - rect.y,
@@ -158,48 +152,63 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
         };
       });
       const same = (values: ReadonlyArray<number>): void => expect(new Set(values).size).toBe(1);
+      // To the half pixel that text and buttons can sit on.
+      const close = (values: ReadonlyArray<number>): void =>
+        expect(Math.max(...values) - Math.min(...values)).toBeLessThanOrEqual(0.5);
       same(buttons.map(({ rect }) => rect.h));
+      same(buttons.map(({ above }) => above));
       for (const { left, right, above, below } of buttons) {
-        // In the middle, to the half pixel that text and icons can sit on.
-        expect(Math.abs(left - right)).toBeLessThanOrEqual(0.5);
-        expect(Math.abs(above - below)).toBeLessThanOrEqual(0.5);
-        expect(Math.min(left, right)).toBeGreaterThanOrEqual(1);
-        expect(Math.min(above, below)).toBeGreaterThanOrEqual(1);
+        close([left, right]);
+        close([above, below]);
+        expect(Math.min(left, right)).toBeGreaterThanOrEqual(4);
+        expect(Math.min(above, below)).toBeGreaterThanOrEqual(2.5);
       }
-      const labels = buttons.filter(({ id }) => id !== "background");
-      for (const { id, content } of labels) {
-        expect(content).toEqual({
-          w: textWidth(BAR_BUTTON_LABELS[id], textScale(shape)),
-          h: textHeight(textScale(shape)),
-        });
-      }
-      same(labels.map(({ above }) => above));
       const gaps = buttons.slice(1).map(({ rect }, index) => {
         const before = buttons[index]?.rect ?? rect;
         return shape.landscape ? rect.y - before.y - before.h : rect.x - before.x - before.w;
       });
-      same(gaps);
       if (shape.landscape) {
         // A column: the buttons share their edges, and labels are centred.
+        same(gaps);
         same(buttons.map(({ rect }) => rect.x));
         same(buttons.map(({ rect }) => rect.w));
       } else {
         // A row: the same room either side of every label, and the row fills
-        // the bar with even margins.
-        same(buttons.flatMap(({ left, right }) => [left, right]));
+        // the board's width with even margins.
+        close(gaps);
+        close(buttons.flatMap(({ left, right }) => [left, right]));
         same(buttons.map(({ rect }) => rect.y));
-        const first = buttons[0]?.rect ?? board;
         const last = buttons.at(-1)?.rect ?? board;
-        expect(Math.abs(first.x - (shape.w - last.x - last.w))).toBeLessThanOrEqual(0.5);
-        expect(first.x).toBeLessThanOrEqual(4);
-        // Taps count all along the bar, with no dead strips.
+        expect(buttons[0]?.rect.x).toBe(4);
+        expect(last.x + last.w).toBe(shape.w - 4);
+        // Taps count all along the row, with no dead strips.
         let edge = 0;
-        for (const { hit } of barButtons(shape)) {
+        for (const { hit } of spots) {
           expect(hit.x).toBe(edge);
           edge = hit.x + hit.w;
         }
         expect(edge).toBe(shape.w);
       }
+    });
+
+    it("opens MORE clear of the bar, level with it, with no gaps for a tap to fall through", () => {
+      const { panel, buttons } = moreRow(shape);
+      const bar = barButtons(shape);
+      expect(buttons.map((button) => button.id)).toEqual(["new", "stats", "background"]);
+      expect(inside(panel, board)).toBe(true);
+      for (const { rect, hit } of buttons) {
+        expect(inside(rect, hit)).toBe(true);
+        expect(inside(hit, panel)).toBe(true);
+        for (const other of bar) expect(overlaps(hit, other.hit)).toBe(false);
+      }
+      const area = (rect: Rect): number => rect.w * rect.h;
+      expect(buttons.reduce((sum, { hit }) => sum + area(hit), 0)).toBeCloseTo(area(panel));
+      if (shape.landscape) {
+        expect(buttons.map(({ rect }) => rect.y)).toEqual(bar.map(({ rect }) => rect.y));
+      }
+      // LESS takes MORE's place without moving anything.
+      const scale = textScale(shape);
+      expect(textWidth(LESS_LABEL, scale)).toBe(textWidth(BAR_BUTTON_LABELS.more, scale));
     });
 
     it("keeps the deal number's tap area on the board, round the number", () => {
@@ -228,24 +237,22 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       }
       const stuck = stuckPanel(shape);
       expect(inside(stuck.panel, board)).toBe(true);
-      const others = [stuck.undo, stuck.startOver, stuck.newDeal];
-      for (const rect of [...others, stuck.ask]) expect(inside(rect, stuck.panel)).toBe(true);
-      expect(overlaps(stuck.undo, stuck.newDeal)).toBe(false);
-      expect(overlaps(stuck.undo, stuck.startOver)).toBe(false);
-      expect(overlaps(stuck.startOver, stuck.newDeal)).toBe(false);
-      // Its own row, below the others.
-      for (const rect of others) expect(stuck.ask.y).toBeGreaterThan(rect.y + rect.h);
+      const { restart, newDeal, ask } = stuck;
+      for (const rect of [restart, newDeal, ask]) expect(inside(rect, stuck.panel)).toBe(true);
+      expect(overlaps(restart, newDeal)).toBe(false);
       // A grid: rows share their edges, height and gap, with even margins.
       const right = (rect: Rect): number => rect.x + rect.w;
       const bottom = (rect: Rect): number => rect.y + rect.h;
-      const { undo, newDeal, startOver, ask } = stuck;
-      expect([undo.x, ask.x]).toEqual([startOver.x, startOver.x]);
-      expect([right(newDeal), right(ask)]).toEqual([right(startOver), right(startOver)]);
-      expect(newDeal.w).toBe(undo.w);
-      expect([undo.h, newDeal.h, ask.h]).toEqual(Array(3).fill(startOver.h));
-      expect(startOver.y - bottom(undo)).toBe(ask.y - bottom(startOver));
-      const margin = startOver.x - stuck.panel.x;
-      expect(right(stuck.panel) - right(startOver)).toBe(margin);
+      const gap = newDeal.x - right(restart);
+      expect(restart.x).toBe(ask.x);
+      expect(right(newDeal)).toBe(right(ask));
+      expect(newDeal.w).toBe(restart.w);
+      expect(newDeal.y).toBe(restart.y);
+      expect([restart.h, newDeal.h]).toEqual([ask.h, ask.h]);
+      expect(ask.y - bottom(restart)).toBeGreaterThanOrEqual(5);
+      expect(Math.abs(ask.y - bottom(restart) - gap)).toBeLessThanOrEqual(1);
+      const margin = ask.x - stuck.panel.x;
+      expect(right(stuck.panel) - right(ask)).toBe(margin);
       expect(bottom(stuck.panel) - bottom(ask)).toBe(margin);
       expect(stuck.titleY - stuck.panel.y).toBe(margin);
       // The answer gets a taller panel, with more room above it than the
@@ -255,7 +262,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       expect(answered.panel.h).toBeGreaterThan(stuck.panel.h);
       expect({ ...answered, panel: stuck.panel }).toEqual(stuck);
       expect(answered.panel.y).toBe(stuck.panel.y);
-      const buttonsBottom = bottom(answered.startOver);
+      const buttonsBottom = bottom(answered.restart);
       for (const button of barButtons(shape)) {
         expect(overlaps(answered.panel, button.hit)).toBe(false);
       }
@@ -264,17 +271,17 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       // As much room below it as above, to the half pixel text can sit on.
       const below = bottom(answered.panel) - answerBottom;
       expect(Math.abs(below - (answered.answerY - buttonsBottom))).toBeLessThanOrEqual(0.5);
-      // With REWIND, a row like the others under the answer (issue #66).
+      // With BACK TO WINNABLE, a row like the others under the answer (issue #66).
       const offered = stuckPanel(shape, 1, true);
       const { rewind } = offered;
       expect({ ...offered, panel: 0, answerY: 0 }).toEqual({ ...stuck, panel: 0, answerY: 0 });
       expect([offered.panel.x, offered.panel.y]).toEqual([stuck.panel.x, stuck.panel.y]);
       expect(inside(offered.panel, { ...board, h: board.h - 2 })).toBe(true);
-      expect([rewind.x, rewind.w, rewind.h]).toEqual([startOver.x, startOver.w, startOver.h]);
+      expect([rewind.x, rewind.w, rewind.h]).toEqual([ask.x, ask.w, ask.h]);
       expect(bottom(offered.panel) - bottom(rewind)).toBe(margin);
       const offeredBottom = offered.answerY + textHeight(style.scale);
       const above = offered.answerY - buttonsBottom;
-      expect(above).toBeGreaterThan(startOver.y - bottom(undo));
+      expect(above).toBeGreaterThan(ask.y - bottom(restart));
       expect(Math.abs(rewind.y - offeredBottom - above)).toBeLessThanOrEqual(0.5);
       // Clear of the button that asks, so a double tap on it can't rewind.
       expect(overlaps(rewind, ask)).toBe(false);
@@ -299,8 +306,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
         expect(textWidth(line, style.scale)).toBeLessThanOrEqual(panel.w - 4);
       }
       const stuck = stuckPanel(shape);
-      expect(textWidth(STUCK_LINE, style.scale)).toBeLessThanOrEqual(stuck.panel.w - 4);
-      expect(textWidth(START_OVER_LABEL, style.scale)).toBeLessThanOrEqual(stuck.startOver.w - 4);
+      expect(textWidth(RESTART_LABEL, style.scale)).toBeLessThanOrEqual(stuck.restart.w - 4);
       for (const label of [WINNABLE_LABEL, WIDEST_THINKING_LABEL]) {
         expect(textWidth(label, style.scale)).toBeLessThanOrEqual(stuck.ask.w - 4);
       }
@@ -346,11 +352,9 @@ describe("the normal portrait board's text and buttons", () => {
   it("spreads the buttons across the bar (issue #72)", () => {
     const rects = barButtons(portraitShape(356)).map((button) => button.rect);
     expect(rects).toEqual([
-      { x: 4, y: 343, w: 35, h: 10 },
-      { x: 43, y: 343, w: 31.5, h: 10 },
-      { x: 78.5, y: 343, w: 39, h: 10 },
-      { x: 121.5, y: 343, w: 35, h: 10 },
-      { x: 160.5, y: 343, w: 29, h: 10 },
+      { x: 4, y: 343, w: 59, h: 10 },
+      { x: 67, y: 343, w: 59, h: 10 },
+      { x: 130, y: 343, w: 59, h: 10 },
     ]);
   });
 });

@@ -8,7 +8,7 @@ export type SavedGame = Readonly<{
   version: 1;
   seed: number;
   log: ReadonlyArray<CoreMove>;
-  // The score before the log's first move: zero unless START OVER carried one
+  // The score before the log's first move: zero unless RESTART carried one
   // over. Saves from before issue #67 don't have it.
   startScore?: MoveScore;
   moves: number;
