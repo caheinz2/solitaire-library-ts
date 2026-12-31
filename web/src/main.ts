@@ -1,3 +1,5 @@
+import { drawMock, drawMockHud } from "./mockup";
+import type { MockState } from "./mockup";
 import type { Card, DealSolver, Move, SolveVerdict } from "@caheinz2/solitaire-core";
 import { buildBackground } from "./background";
 import { MAX_FIELD_DIGITS, parseDealNumber, readDealLink, sanitizeDealInput } from "./deal-number";
@@ -2169,7 +2171,18 @@ const drawHudText = (text: string, spot: TextSpot, color: string): void => {
   drawText(ctx, text, x, Math.round(y), color, scale);
 };
 
+// Issue #99's mockups, set from the dev hook.
+let mock: MockState | null = null;
+
 const drawHud = (now: number): void => {
+  if (mock?.option === "C") {
+    drawMockHud(ctx, shape, [
+      `MOVES ${session.moves}`,
+      `SCORE ${currentScore()}`,
+      formatTime(elapsedSeconds()),
+    ]);
+    return;
+  }
   const plan = hudPlan(shape);
   ctx.fillStyle = HUD_SHADE;
   const { backdrop } = plan;
@@ -2493,6 +2506,10 @@ const render = (now: number): void => {
   floating.forEach((placement) => drawCard(placement, now, true));
   if (frameHint) drawHintOutlines(frameHint);
 
+  if (mock) {
+    drawMock(ctx, shape, mock, session.seed);
+    return;
+  }
   drawBottomBar();
   if (leaveConfirm) {
     drawPanel("LEAVE GAME?", 0, leaveLines(leaveConfirm.seed), leaveButtons(), leavePanel());
@@ -2704,5 +2721,8 @@ if (import.meta.env.DEV) {
       ];
     },
     openDiagnostics: (): void => openDiagnostics(diagnosticsState, frame),
+    mock: (next: MockState | null): void => {
+      mock = next;
+    },
   };
 }
