@@ -1,8 +1,8 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 
-import { layoutOf } from "../../presolve/cards.ts";
-import { DealSearch } from "../../presolve/deal-search.ts";
+import { layoutOf } from "../../src/search/cards.ts";
+import { DealSearch } from "../../src/search/deal-search.ts";
 import { rulesFingerprint } from "../../presolve/fingerprint.ts";
 import { PRESOLVED_FILE, decodePresolved } from "../../src/presolved";
 import { dealGame } from "../../src/recording-game";

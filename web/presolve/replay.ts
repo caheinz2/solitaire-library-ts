@@ -2,17 +2,42 @@
 // shipped file never rests on the search's own idea of the rules.
 
 import type { FoundationIndex, Game, TableauIndex } from "@caheinz2/solitaire-core";
-import { PULL, RUN, TALON_DOWN, TALON_UP, UP, stepA, stepB, stepCount, stepKind } from "./board.ts";
-import type { Board } from "./board.ts";
-import { SUIT, cardNumber } from "./cards.ts";
+import {
+  PULL,
+  RUN,
+  TALON_DOWN,
+  TALON_UP,
+  UP,
+  stepA,
+  stepB,
+  stepCount,
+  stepKind,
+} from "../src/search/board.ts";
+import type { Board } from "../src/search/board.ts";
+import { SUIT, cardNumber } from "../src/search/cards.ts";
 
 const TABLEAU: ReadonlyArray<TableauIndex> = [0, 1, 2, 3, 4, 5, 6];
 // More draws than it takes to see any talon card.
 const MAX_DRAWS = 30;
 
-// `game` is freshly dealt, and `board` is as the winning search left it.
+// What a replay needs of a game, so that the app's recorded games will do too.
+type ReplayedGame = Pick<
+  Game,
+  | "draw"
+  | "waste"
+  | "foundations"
+  | "tableau"
+  | "isWon"
+  | "moveWasteToTableau"
+  | "moveWasteToFoundation"
+  | "moveTableauToTableau"
+  | "moveTableauToFoundation"
+  | "moveFoundationToTableau"
+>;
+
+// `game` is where the search started, and `board` is as it left it on winning.
 // Returns whether every step was legal and the game ended up won.
-export const replayWins = (game: Game, board: Board): boolean => {
+export const replayWins = (game: ReplayedGame, board: Board): boolean => {
   // A suit's own foundation, or the first empty one.
   const foundationFor = (suit: number): FoundationIndex => {
     const { foundations } = game;

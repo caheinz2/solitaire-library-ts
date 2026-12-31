@@ -1,9 +1,13 @@
-// The search behind the pre-solved deals (issue #63): Klondike draw-3 with
-// unlimited passes through the stock, knowing every face-down card. It
-// answers the same question as core's solver, which the app uses live, but is
-// a separate implementation built for solving 99,999 deals in one go: around
-// 60 times as many positions a second, and many fewer of them to look at.
-// The tests check the two against each other.
+// The search behind the pre-solved deals (issue #63) and REWIND (issue #66):
+// Klondike draw-3 with unlimited passes through the stock, knowing every
+// face-down card. It answers the same question as core's solver, but is a
+// separate implementation built for speed: around 60 times as many positions a
+// second, and many fewer of them to look at. The tests check the two against
+// each other.
+//
+// It can start from any position a game can reach, not just a deal. None of
+// the rules below look at how a position came about, and the search meets
+// every kind of position on its way down from a deal anyway.
 //
 // It is a depth-first search that skips positions it has seen. "Unwinnable"
 // has to be a proof, so every move left out needs an argument that a deal
@@ -83,6 +87,11 @@ export type SearchLimits = Readonly<{
   seed?: number;
 }>;
 
+// How much memory a search gets, beyond its table: how many steps deep it can
+// go, and how many steps it can have waiting. A branch that needs more is left
+// out, and the answer can then no longer be "unwinnable".
+export type SearchSize = Readonly<{ maxDepth: number; maxSteps: number }>;
+
 // What the step just made asks of the next one: rule 3's pull on pile p is
 // the value p, rule 2's empty pile is FILL_GAP.
 const ANYTHING = -1;
@@ -97,6 +106,7 @@ const ORDER_TALON_DOWN = 60;
 const ORDER_EMPTY_PILE = 40;
 const ORDER_PULL = 20;
 
+// Room for the batch job's longest searches. See SearchSize.
 const MAX_DEPTH = 20_000;
 const MAX_STEPS = 1 << 20;
 // More steps than any one position has.
@@ -116,48 +126,89 @@ export class DealSearch {
   private readonly deadEnd: DeadEndTest;
 
   // The steps still to try, for every depth, best first within a depth.
-  private readonly steps = new Int32Array(MAX_STEPS);
-  private readonly scores = new Float64Array(MAX_STEPS);
+  private readonly steps: Int32Array;
+  private readonly scores: Float64Array;
   private stepsSize = 0;
   private depthStart = 0;
   private noise = 0;
   private random = randomBits(0);
 
   // Per depth: its part of `steps`, and the board values undoTo leaves out.
-  private readonly start = new Int32Array(MAX_DEPTH);
-  private readonly next = new Int32Array(MAX_DEPTH);
-  private readonly end = new Int32Array(MAX_DEPTH);
-  private readonly logSize = new Int32Array(MAX_DEPTH);
-  private readonly drawn = new Int8Array(MAX_DEPTH);
-  private readonly hashA = new Int32Array(MAX_DEPTH);
-  private readonly hashB = new Int32Array(MAX_DEPTH);
+  private readonly start: Int32Array;
+  private readonly next: Int32Array;
+  private readonly end: Int32Array;
+  private readonly logSize: Int32Array;
+  private readonly drawn: Int8Array;
+  private readonly hashA: Int32Array;
+  private readonly hashB: Int32Array;
+
+  // The search under way.
+  private maxNodes = 0;
+  private depth = -1;
+  // Whether a position was left out for lack of room rather than searched.
+  private incomplete = false;
+  private verdict: Verdict | null = "unknown";
 
   // `tableBits` sets the memory for seen positions: 2^tableBits of them, at
   // 8 bytes each. `board` is for the tests' small decks.
-  constructor(tableBits: number, board = new Board()) {
+  constructor(
+    tableBits: number,
+    board = new Board(),
+    { maxDepth, maxSteps }: SearchSize = { maxDepth: MAX_DEPTH, maxSteps: MAX_STEPS },
+  ) {
+    this.steps = new Int32Array(maxSteps);
+    this.scores = new Float64Array(maxSteps);
+    this.start = new Int32Array(maxDepth);
+    this.next = new Int32Array(maxDepth);
+    this.end = new Int32Array(maxDepth);
+    this.logSize = new Int32Array(maxDepth);
+    this.drawn = new Int8Array(maxDepth);
+    this.hashA = new Int32Array(maxDepth);
+    this.hashB = new Int32Array(maxDepth);
     this.board = board;
     this.seen = new SeenTable(tableBits);
     this.deadEnd = new DeadEndTest(board);
   }
 
-  // Searches a deal. After "winnable", board.log holds the steps that win.
+  // Searches a position. After "winnable", board.log holds the steps that win.
   solve(layout: Layout, limits: SearchLimits): Verdict {
+    this.begin(layout, limits);
+    // An unlimited run always ends with a verdict.
+    return this.run(Number.POSITIVE_INFINITY) ?? "unknown";
+  }
+
+  // Sets up a search for run() to carry out, in place of any before it.
+  begin(layout: Layout, limits: SearchLimits): void {
     const { board, seen } = this;
-    const { maxNodes } = limits;
+    this.maxNodes = limits.maxNodes;
     this.noise = limits.noise ?? 0;
     this.random = randomBits(limits.seed ?? 0);
     this.nodes = 0;
     this.stepsSize = 0;
+    this.incomplete = false;
     board.load(layout);
-    seen.clear(maxNodes);
-    // Whether a position was left out for lack of room rather than searched.
-    let incomplete = false;
+    seen.clear(limits.maxNodes);
 
     this.settle();
-    if (board.isWon) return "winnable";
+    this.verdict = board.isWon ? "winnable" : null;
+    if (this.verdict !== null) return;
     this.isNew(ANYTHING);
-    let depth = 0;
-    this.open(depth, ANYTHING);
+    this.depth = 0;
+    this.open(0, ANYTHING);
+  }
+
+  // Goes on with the search for up to `nodes` more steps. Returns the verdict,
+  // or null if there isn't one yet. How it is sliced doesn't change the answer.
+  run(nodes: number): Verdict | null {
+    this.verdict ??= this.search(Math.min(this.maxNodes, this.nodes + nodes));
+    return this.verdict;
+  }
+
+  private search(stopAt: number): Verdict | null {
+    const { board, seen, maxNodes } = this;
+    const maxDepth = this.start.length;
+    const maxSteps = this.steps.length;
+    let { depth } = this;
     while (depth >= 0) {
       if (board.logSize !== this.logSize[depth]) {
         board.undoTo(this.logSize[depth]!);
@@ -172,6 +223,10 @@ export class DealSearch {
         continue;
       }
       if (this.nodes >= maxNodes || seen.isFull) return "unknown";
+      if (this.nodes >= stopAt) {
+        this.depth = depth;
+        return null;
+      }
       this.next[depth] = index + 1;
       this.nodes += 1;
 
@@ -184,14 +239,14 @@ export class DealSearch {
       }
       if (!this.isNew(pending)) continue;
       if (pending === ANYTHING && this.deadEnd.isDeadEnd()) continue;
-      if (depth + 1 >= MAX_DEPTH || this.stepsSize + STEPS_MARGIN > MAX_STEPS || board.logFull) {
-        incomplete = true;
+      if (depth + 1 >= maxDepth || this.stepsSize + STEPS_MARGIN > maxSteps || board.logFull) {
+        this.incomplete = true;
         continue;
       }
       depth += 1;
       this.open(depth, pending);
     }
-    return incomplete ? "unknown" : "unwinnable";
+    return this.incomplete ? "unknown" : "unwinnable";
   }
 
   private pendingAfter(step: number): number {

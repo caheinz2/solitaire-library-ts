@@ -1,8 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["jest"],
-    "allowImportingTsExtensions": true
+    "types": ["jest"]
   },
   "include": ["src", "test", "presolve"]
 }
