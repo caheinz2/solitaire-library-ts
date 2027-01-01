@@ -2409,7 +2409,9 @@ const drawToasts = (now: number): void => {
   if (now < sceneLabelUntil && plan.sceneLabel.toast) {
     drawToast(SCENE_LABELS[scene], plan.sceneLabel.y, PALETTE.gold);
   }
-  if (rewoundToast && now < rewoundToast.until) drawRewoundToast(rewoundToast.lines);
+  // On a board on its side, MORE opens where this box goes.
+  const underMore = shape.landscape && moreOpen;
+  if (rewoundToast && now < rewoundToast.until && !underMore) drawRewoundToast(rewoundToast.lines);
   // At the foot of the board, clear of the counters and the buttons' column.
   if (now < installTipUntil) {
     // No wider than the tableau, so it stays clear of the side columns.
