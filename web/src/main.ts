@@ -26,6 +26,8 @@ import { isUpdateReady, registerServiceWorker } from "./pwa";
 import { SCENE_LABELS, nextScene, parseScene, sceneIsReadable } from "./scenes";
 import type { SceneId } from "./scenes";
 import { GLYPH_ADVANCE, drawText, textWidth } from "./pixel-font";
+import { MORE_CLOSED, closeMore, moreShown, noticeUp, openMore, toggleMore } from "./more-row";
+import type { MoreRow } from "./more-row";
 import { RecordingGame } from "./recording-game";
 import { randomSeed } from "./rng";
 import { createSpriteSheet } from "./sprites";
@@ -192,7 +194,7 @@ const cycleScene = (): void => {
   // the new background itself if the board's size changes.
   const { w, h, readable } = shape;
   fitToWindow("background");
-  if (moreOpen && shape.readable !== readable) shapeSwitchedAt = performance.now();
+  if (moreShown(moreRow) && shape.readable !== readable) shapeSwitchedAt = performance.now();
   if (shape.w === w && shape.h === h) background = buildBackground(scene, shape.w, shape.h);
 };
 
@@ -383,10 +385,8 @@ let hint: HintState | null = null;
 const STUCK_DELAY_MS = 600;
 let stuckDismissed = false;
 
-// Whether MORE is open. Doing anything else closes it, so it never stays in the
-// way of the game. Only switching backgrounds, STILL WINNABLE?, which answers
-// in there, and BACK TO WINNABLE, which may have to think first, leave it open.
-let moreOpen = false;
+// The row MORE opens. Only the player closes it (see more-row.ts).
+let moreRow: MoreRow = MORE_CLOSED;
 
 // When a background switch last changed the board's shape. That moves MORE's
 // row, so a quick next tap on BACKGROUND can miss it: for a moment, a tap
@@ -489,6 +489,8 @@ const leftSession = savedGame && !wantsResume ? restoreSession(savedGame) : null
 let session: Session = resumed ?? createSession(linkedSeed ?? randomSeed());
 let board: BoardView = readBoard();
 let layout: Layout = computeLayout(board, shape);
+// The top of MORE's row when the cards were last laid out, or null without it.
+let laidOutAbove: number | null = null;
 
 function createSession(seed: number): Session {
   history.replaceState(null, "", `#${seed}`);
@@ -583,7 +585,9 @@ const resetAllStats = (): void => {
 };
 
 function relayout(): void {
-  layout = computeLayout(board, shape);
+  const cover = moreShown(moreRow) ? placedMorePanel().panel : undefined;
+  laidOutAbove = cover?.y ?? null;
+  layout = computeLayout(board, shape, cover);
 }
 
 function readBoard(): BoardView {
@@ -618,13 +622,13 @@ const afterMove = (delta: number): void => {
   }
   session.moves = Math.max(0, session.moves + delta);
   wasteSteps = [];
-  board = readBoard();
-  layout = computeLayout(board, shape);
   hint = null;
   // It was about the position before this move.
   rewindCheck = null;
   // So was this, unless it is still waiting for auto-play to finish.
   if (dropsPositionCheck(delta, session.game.isWon)) positionCheck = null;
+  board = readBoard();
+  relayout();
   const wasStuck = session.stuck;
   session.stuck = session.game.isStuck;
   if (session.stuck && !wasStuck) {
@@ -724,7 +728,6 @@ const autoPlayStep = (now: number): void => {
 };
 
 const draw = (): void => {
-  moreOpen = false;
   cancelDrag();
   const previousWasteLength = board.waste.length;
   const recycled = board.stock.length === 0;
@@ -735,7 +738,6 @@ const draw = (): void => {
 };
 
 const undo = (times = 1): void => {
-  moreOpen = false;
   // Nothing to undo: leave a running auto-play (e.g. the deal's aces) alone.
   if (!session.undoGroups.canUndo) return;
   // Undoing (button or key) means the player has seen the stuck notice.
@@ -755,15 +757,14 @@ const undo = (times = 1): void => {
 
 // Puts `next`, whose cards are as first dealt, on the table.
 const layOutDeal = (next: Session): void => {
-  moreOpen = false;
   cancelDrag();
   wasteSteps = [];
   session = next;
   board = readBoard();
-  layout = computeLayout(board, shape);
   hint = null;
   rewindCheck = null;
   positionCheck = null;
+  relayout();
   stuckDismissed = false;
   stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
   confetti.length = 0;
@@ -818,7 +819,6 @@ const startOver = (): void => {
 // Each press of HINT shows the next useful move. With none left, it brings
 // back the NO MOVES LEFT notice instead.
 const showHint = (): void => {
-  moreOpen = false;
   if (session.finishedSeconds !== null) return;
   const now = performance.now();
   // Once a highlight has faded, the next press starts again from the best move.
@@ -1177,7 +1177,6 @@ let lastDealAt: number | null = null;
 // NEW from behind MORE or the keyboard (seed null), or a link to deal
 // `seed`. A game in progress asks first; a fresh one has nothing to lose.
 const requestNewGame = (seed: number | null): void => {
-  moreOpen = false;
   const now = performance.now();
   if (seed === null && repeatedNew(lastDealAt, now)) return;
   if (!gameInProgress(session)) {
@@ -1225,7 +1224,7 @@ const barEnabled = (id: BarButtonId | MoreButtonId): boolean => {
 };
 
 const barLabel = (id: BarButtonId | MoreButtonId): string => {
-  if (id === "more" && moreOpen) return LESS_LABEL;
+  if (id === "more" && moreShown(moreRow)) return LESS_LABEL;
   if (id === "still" && positionCheck) {
     return thinkingLabel(performance.now() - positionCheck.askedAt);
   }
@@ -1247,9 +1246,20 @@ const barButton = ({
 
 const placedMorePanel = (): MorePanel => morePanel(shape, positionCheck?.wayBack);
 
+// Brings MORE's row up to date with the notices, and the columns with the row,
+// which has them stop above it. Called once a frame and on a tap. A panel over
+// a notice (STATS, say) hides it only for a while, so it changes nothing.
+const trackMoreRow = (now: number): void => {
+  if (!statsOpen && !dealDialogOpen && !leaveConfirm) {
+    moreRow = noticeUp(moreRow, winPanelShown() || stuckNoticeShown(now));
+  }
+  const top = moreShown(moreRow) ? placedMorePanel().panel.y : null;
+  if (top !== laidOutAbove) relayout();
+};
+
 // UNDO, HINT and MORE, and with MORE open the buttons in there (ui-layout.ts).
 const bottomButtons = (): Button[] => [
-  ...(moreOpen ? placedMorePanel().buttons.map(barButton) : []),
+  ...(moreShown(moreRow) ? placedMorePanel().buttons.map(barButton) : []),
   ...barButtons(shape).map(barButton),
 ];
 
@@ -1350,7 +1360,6 @@ const currentWinnableCheck = (): WinnableCheck | null =>
   winnableCheck?.seed === session.seed ? winnableCheck : null;
 
 const askWinnable = (): void => {
-  moreOpen = false;
   if (currentWinnableCheck()) return;
   const { seed } = session;
   const check: WinnableCheck = {
@@ -1502,7 +1511,7 @@ const rewindSlice = (now: number): void => {
   if (positionCheck?.answeredAt === now) return;
   // Closing MORE takes the press back, as closing the notice does: the board
   // mustn't jump back once the player has turned to something else.
-  if (!onNotice && !moreOpen && rewindCheck) rewindCheck.askedAt = null;
+  if (!onNotice && !moreShown(moreRow) && rewindCheck) rewindCheck.askedAt = null;
   try {
     rewindCheck ??= startRewindCheck();
     const { search } = rewindCheck;
@@ -1546,8 +1555,6 @@ const goBack = ({ result, current }: RewindCheck): void => {
 };
 
 const askRewind = (): void => {
-  // Behind MORE, it stays open to show THINKING; going back closes it.
-  if (!positionCheck?.wayBack) moreOpen = false;
   if (rewindCheck?.askedAt !== null) return;
   rewindCheck.askedAt = performance.now();
   goBack(rewindCheck);
@@ -1614,16 +1621,12 @@ const activeButtons = (): Button[] => {
   return bottomButtons();
 };
 
-// The buttons that leave MORE open.
-const staysInMore: ReadonlySet<Button["id"]> = new Set(["background", "still", "back"]);
-
 const pressButton = (button: Button): void => {
   // A greyed-out START still answers, with the field's shake, so a tap on a
   // phone isn't silently ignored.
   if (button.id === "start") confirmDealDialog();
   if (!button.enabled) return;
-  if (button.id === "more") moreOpen = !moreOpen;
-  else if (!staysInMore.has(button.id)) moreOpen = false;
+  if (button.id === "more") moreRow = toggleMore(moreRow);
   if (button.id === "undo") undo();
   if (button.id === "stuckWinnable") askWinnable();
   if (button.id === "stuckRewind" || button.id === "back") askRewind();
@@ -1698,7 +1701,6 @@ function positionDealInput(): void {
 // keyboard for a focus() that comes straight from a user gesture. (Opened by a
 // link, the field is focused but the keypad waits for a tap on it.)
 const openDealDialog = (field = String(session.seed), fromInvalidLink = false): void => {
-  moreOpen = false;
   dealDialogOpen = true;
   dealLinkInvalid = fromInvalidLink;
   closeStats();
@@ -1851,6 +1853,18 @@ canvas.addEventListener("pointerdown", (event) => {
   const now = performance.now();
   trackStuckNotice(now);
   trackWinPanel(now);
+  trackMoreRow(now);
+  // MORE's row has only just stepped aside for a notice: a tap where it was
+  // was most likely meant for it, not for what is there now.
+  const noticeSince = winSince ?? stuckShownSince;
+  if (
+    moreRow.aside &&
+    noticeSince !== null &&
+    !noticeTapsReady(noticeSince, now) &&
+    pointInRect(placedMorePanel().panel, x, y)
+  ) {
+    return;
+  }
   if (rewoundAt !== null && !noticeTapsReady(rewoundAt, now)) return;
   // The LEAVE GAME? question is modal. Just after it appears, a tap is most
   // likely the second half of a double tap on NEW: it does nothing, so the
@@ -1879,8 +1893,6 @@ canvas.addEventListener("pointerdown", (event) => {
     pressButton(button);
     return;
   }
-  // A tap anywhere else closes MORE, and still does what it would have.
-  moreOpen = false;
   // The deal dialog is modal: a tap on the panel keeps typing in the field,
   // a tap outside it cancels.
   if (dealDialogOpen) {
@@ -2114,7 +2126,6 @@ window.addEventListener("keydown", (event) => {
     return;
   } else if (key === " " || key === "d") {
     // Like a tap, a draw key first just closes the notice.
-    moreOpen = false;
     if (stuckNoticeShown(performance.now())) stuckDismissed = true;
     else if (session.finishedSeconds === null) draw();
   } else if (key === "u" || key === "backspace") {
@@ -2123,26 +2134,26 @@ window.addEventListener("keydown", (event) => {
     if (!event.repeat) requestNewGame(null);
   } else if (key === "h") {
     showHint();
-  } else if (key === "escape" && !moreOpen && stuckNoticeShown(performance.now())) {
+  } else if (key === "escape" && !moreShown(moreRow) && stuckNoticeShown(performance.now())) {
     stuckDismissed = true;
   } else if (key === "w" && stuckNoticeShown(performance.now())) {
     askWinnable();
   } else if (key === "w" && canAskStillWinnable()) {
     // MORE is where the answer shows.
-    moreOpen = true;
+    moreRow = openMore(moreRow);
     askStillWinnable();
   } else if (key === "r" && stuckNoticeShown(performance.now())) {
     startOver();
   } else if (key === "t" && (stuckNoticeShown(performance.now()) || positionCheck?.wayBack)) {
-    if (positionCheck?.wayBack) moreOpen = true;
+    if (positionCheck?.wayBack) moreRow = openMore(moreRow);
     askRewind();
   } else if (key === "b") {
     // Holding the key would rebuild a full background every repeat.
     if (!event.repeat) cycleScene();
   } else if (key === "m") {
-    if (!event.repeat) moreOpen = !moreOpen;
-  } else if (key === "escape" && moreOpen) {
-    moreOpen = false;
+    if (!event.repeat) moreRow = toggleMore(moreRow);
+  } else if (key === "escape" && moreShown(moreRow)) {
+    moreRow = closeMore(moreRow);
   } else {
     return;
   }
@@ -2277,6 +2288,11 @@ const drawHintOutlines = (shown: FrameHint): void => {
 const exposedByDrag = (placement: CardPlacement): boolean =>
   uncoveredBy(placement, drag?.active ? drag.placements[0]?.location : undefined);
 
+// The last card being dragged has nothing over it, even if its column ran on
+// under MORE's row.
+const lastInHand = ({ id }: CardPlacement): boolean =>
+  isDragged(id) && drag?.placements.at(-1)?.id === id;
+
 const drawCard = (placement: CardPlacement, now: number, floating: boolean): void => {
   const motion = motions.get(placement.id);
   if (!motion) return;
@@ -2306,7 +2322,7 @@ const drawCard = (placement: CardPlacement, now: number, floating: boolean): voi
     ctx.fillRect(left - 1, y + 1, 1, CARD_H - 2);
   }
   const face =
-    placement.compact && !exposedByDrag(placement)
+    placement.compact && !exposedByDrag(placement) && !lastInHand(placement)
       ? shape.readable
         ? sprites.bigCompactFace
         : sprites.compactFace
@@ -2389,6 +2405,10 @@ const drawToast = (text: string, y: number, color: string, maxW = shape.w - 12):
   drawText(ctx, text, x, y, color, scale);
 };
 
+// Where toasts at the foot of a board on its side stop: above MORE's box.
+const toastFoot = (): number =>
+  shape.landscape && moreShown(moreRow) ? placedMorePanel().panel.y : shape.h;
+
 // One box for all its lines: under the counters upright, and at the foot of a
 // board on its side, where the top of the cards would be in the way.
 const drawRewoundToast = (lines: ReadonlyArray<string>): void => {
@@ -2396,7 +2416,7 @@ const drawRewoundToast = (lines: ReadonlyArray<string>): void => {
   const lineH = textHeight(scale) + 3;
   const w = Math.max(...lines.map((line) => textWidth(line, scale)));
   const h = lines.length * lineH - 3;
-  const top = shape.landscape ? Math.floor(shape.h - h - 8) : backdrop.h + 7;
+  const top = shape.landscape ? Math.floor(toastFoot() - h - 8) : backdrop.h + 7;
   ctx.fillStyle = PALETTE.outline;
   ctx.fillRect(Math.round((shape.w - w) / 2) - 5, top - 4, w + 10, h + 8);
   lines.forEach((line, index) => {
@@ -2410,14 +2430,12 @@ const drawToasts = (now: number): void => {
   if (now < sceneLabelUntil && plan.sceneLabel.toast) {
     drawToast(SCENE_LABELS[scene], plan.sceneLabel.y, PALETTE.gold);
   }
-  // On a board on its side, MORE opens where this box goes.
-  const underMore = shape.landscape && moreOpen;
-  if (rewoundToast && now < rewoundToast.until && !underMore) drawRewoundToast(rewoundToast.lines);
+  if (rewoundToast && now < rewoundToast.until) drawRewoundToast(rewoundToast.lines);
   // At the foot of the board, clear of the counters and the buttons' column.
   if (now < installTipUntil) {
     // No wider than the tableau, so it stays clear of the side columns.
     const maxW = shape.landscape ? CARD_W * 7 : shape.w - 12;
-    drawToast(INSTALL_TIP, shape.h - textHeight(plan.scale) - 6, PALETTE.text, maxW);
+    drawToast(INSTALL_TIP, toastFoot() - textHeight(plan.scale) - 6, PALETTE.text, maxW);
   }
 };
 
@@ -2441,7 +2459,7 @@ const drawBottomBar = (now: number): void => {
     ctx.fillStyle = HUD_SHADE;
     ctx.fillRect(0, top, shape.w, shape.h - top);
   }
-  if (moreOpen) {
+  if (moreShown(moreRow)) {
     const { panel } = placedMorePanel();
     if (shape.landscape) {
       ctx.fillStyle = PALETTE.outline;
@@ -2641,6 +2659,7 @@ const drawParticles = (now: number): void => {
 const render = (now: number): void => {
   trackStuckNotice(now);
   trackWinPanel(now);
+  trackMoreRow(now);
   frameHint = computeFrameHint(now);
   // Time of day goes stale each minute; rebuild it when the clock moves on,
   // or if the system clock is set back past the minute it was drawn for.
@@ -2674,7 +2693,8 @@ const render = (now: number): void => {
   if (frameHint) drawHintOutlines(frameHint);
 
   // These two leave the bar in use, so it's drawn over them: UNDO stays lit,
-  // and MORE's row opens on top where they overlap, as taps on it count first.
+  // and MORE's row, if the player opens it there, goes on top where they
+  // overlap, as taps on it count first.
   if (winPanelShown()) {
     if (!leaveConfirm && !dealDialogOpen && !statsOpen) drawWinPanel(now);
   } else if (stuckNoticeShown(now)) {
@@ -2683,6 +2703,10 @@ const render = (now: number): void => {
     drawStuckNotice(now);
   }
   drawBottomBar(now);
+  // Cards in hand pass over MORE's row, not behind it.
+  if (moreShown(moreRow)) {
+    floating.filter(({ id }) => isDragged(id)).forEach((card) => drawCard(card, now, true));
+  }
   if (leaveConfirm) {
     drawPanel("LEAVE GAME?", 0, leaveLines(leaveConfirm.seed), leaveButtons(), leavePanel());
   } else if (dealDialogOpen) {
@@ -2830,6 +2854,10 @@ if (import.meta.env.DEV) {
     won: () => session.finishedSeconds !== null,
     cardsMoving: () => !cardsAtRest(performance.now()),
     winPanel: () => winPanelShown(),
+    // MORE's row: whether it is open and showing, where it is in board pixels,
+    // and where the cards are.
+    more: () => ({ ...moreRow, shown: moreShown(moreRow), panel: placedMorePanel().panel }),
+    cards: () => layout.cards,
     winnable: () => {
       const check = currentWinnableCheck();
       return check ? (check.verdict ?? "thinking") : null;
@@ -2870,7 +2898,7 @@ if (import.meta.env.DEV) {
     showBoard: (view: BoardView): void => {
       cancelDrag();
       board = view;
-      layout = computeLayout(board, shape);
+      relayout();
     },
     // Stands in for an iPhone in a desktop browser: forces the safe-area
     // insets, the installed state and iOS detection, then fits again. {}

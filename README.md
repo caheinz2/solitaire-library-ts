@@ -89,8 +89,9 @@ that variable in the environment. Names are comma-separated, and a leading dot
 - A card you pull down from a foundation stays put until it is covered or moved
 - **HINT** / `H` highlights a useful move; press again for the next one
 - **MORE** / `M` opens more buttons: **STILL WINNABLE?** / `W`, **NEW** / `N`,
-  **STATS**, and **BACKGROUND** / `B`. It closes again when you do anything
-  else, except switch backgrounds or ask STILL WINNABLE? (`Esc` closes it too)
+  **STATS**, and **BACKGROUND** / `B`. They stay open while you play, until you
+  press **LESS** / `M` (or `Esc`): long columns tighten up to stay clear of them,
+  and they step aside while NO MOVES LEFT or YOU WIN! is up
 - **STILL WINNABLE?** says whether the game can still be won from where it is
   now: YES, NO or UNSURE. It only looks when you ask, and the answer goes as
   soon as the position changes. After a NO, **BACK TO WINNABLE** / `T` shows up
