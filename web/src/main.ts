@@ -387,6 +387,9 @@ let stuckDismissed = false;
 
 // The row MORE opens. Only the player closes it (see more-row.ts).
 let moreRow: MoreRow = MORE_CLOSED;
+// When it last came back from behind a notice or a dialog, for its tap guard.
+let moreBackAt: number | null = null;
+let moreUnderDialog = false;
 
 // When a background switch last changed the board's shape. That moves MORE's
 // row, so a quick next tap on BACKGROUND can miss it: for a moment, a tap
@@ -819,6 +822,7 @@ const startOver = (): void => {
 // Each press of HINT shows the next useful move. With none left, it brings
 // back the NO MOVES LEFT notice instead.
 const showHint = (): void => {
+  withdrawRewind();
   if (session.finishedSeconds !== null) return;
   const now = performance.now();
   // Once a highlight has faded, the next press starts again from the best move.
@@ -1177,6 +1181,7 @@ let lastDealAt: number | null = null;
 // NEW from behind MORE or the keyboard (seed null), or a link to deal
 // `seed`. A game in progress asks first; a fresh one has nothing to lose.
 const requestNewGame = (seed: number | null): void => {
+  withdrawRewind();
   const now = performance.now();
   if (seed === null && repeatedNew(lastDealAt, now)) return;
   if (!gameInProgress(session)) {
@@ -1203,6 +1208,7 @@ const answerLeave = (leave: boolean): void => {
 };
 
 const openStats = (): void => {
+  withdrawRewind();
   statsOpen = true;
   resetConfirming = false;
 };
@@ -1250,9 +1256,11 @@ const placedMorePanel = (): MorePanel => morePanel(shape, positionCheck?.wayBack
 // which has them stop above it. Called once a frame and on a tap. A panel over
 // a notice (STATS, say) hides it only for a while, so it changes nothing.
 const trackMoreRow = (now: number): void => {
-  if (!statsOpen && !dealDialogOpen && !leaveConfirm) {
-    moreRow = noticeUp(moreRow, winPanelShown() || stuckNoticeShown(now));
-  }
+  const underDialog = statsOpen || dealDialogOpen || leaveConfirm !== null;
+  const wasAside = moreRow.aside;
+  if (!underDialog) moreRow = noticeUp(moreRow, winPanelShown() || stuckNoticeShown(now));
+  if ((wasAside && !moreRow.aside) || (moreUnderDialog && !underDialog)) moreBackAt = now;
+  moreUnderDialog = underDialog;
   const top = moreShown(moreRow) ? placedMorePanel().panel.y : null;
   if (top !== laidOutAbove) relayout();
 };
@@ -1554,6 +1562,13 @@ const goBack = ({ result, current }: RewindCheck): void => {
   };
 };
 
+// Takes back a press that is still THINKING, once the player has turned to
+// something else with MORE's row left open: the board mustn't jump back then,
+// least of all with a card in hand. (A move drops the whole check.)
+const withdrawRewind = (): void => {
+  if (rewindCheck && !rewindCheck.result) rewindCheck.askedAt = null;
+};
+
 const askRewind = (): void => {
   if (rewindCheck?.askedAt !== null) return;
   rewindCheck.askedAt = performance.now();
@@ -1621,12 +1636,18 @@ const activeButtons = (): Button[] => {
   return bottomButtons();
 };
 
+const pressMore = (): void => {
+  moreRow = toggleMore(moreRow);
+  // Opened by the player, so the next tap on it is meant.
+  moreBackAt = null;
+};
+
 const pressButton = (button: Button): void => {
   // A greyed-out START still answers, with the field's shake, so a tap on a
   // phone isn't silently ignored.
   if (button.id === "start") confirmDealDialog();
   if (!button.enabled) return;
-  if (button.id === "more") moreRow = toggleMore(moreRow);
+  if (button.id === "more") pressMore();
   if (button.id === "undo") undo();
   if (button.id === "stuckWinnable") askWinnable();
   if (button.id === "stuckRewind" || button.id === "back") askRewind();
@@ -1701,6 +1722,7 @@ function positionDealInput(): void {
 // keyboard for a focus() that comes straight from a user gesture. (Opened by a
 // link, the field is focused but the keypad waits for a tap on it.)
 const openDealDialog = (field = String(session.seed), fromInvalidLink = false): void => {
+  withdrawRewind();
   dealDialogOpen = true;
   dealLinkInvalid = fromInvalidLink;
   closeStats();
@@ -1854,13 +1876,17 @@ canvas.addEventListener("pointerdown", (event) => {
   trackStuckNotice(now);
   trackWinPanel(now);
   trackMoreRow(now);
-  // MORE's row has only just stepped aside for a notice: a tap where it was
-  // was most likely meant for it, not for what is there now.
-  const noticeSince = winSince ?? stuckShownSince;
+  // MORE's row has only just stepped aside for a notice, or come back from
+  // behind one or a dialog: a tap there was most likely meant for what was
+  // there before (the second half of a double tap, say).
+  const rowChangedAt = moreRow.aside
+    ? (winSince ?? stuckShownSince)
+    : moreShown(moreRow) && !moreUnderDialog
+      ? moreBackAt
+      : null;
   if (
-    moreRow.aside &&
-    noticeSince !== null &&
-    !noticeTapsReady(noticeSince, now) &&
+    rowChangedAt !== null &&
+    !noticeTapsReady(rowChangedAt, now) &&
     pointInRect(placedMorePanel().panel, x, y)
   ) {
     return;
@@ -1893,6 +1919,7 @@ canvas.addEventListener("pointerdown", (event) => {
     pressButton(button);
     return;
   }
+  withdrawRewind();
   // The deal dialog is modal: a tap on the panel keeps typing in the field,
   // a tap outside it cancels.
   if (dealDialogOpen) {
@@ -2151,7 +2178,7 @@ window.addEventListener("keydown", (event) => {
     // Holding the key would rebuild a full background every repeat.
     if (!event.repeat) cycleScene();
   } else if (key === "m") {
-    if (!event.repeat) moreRow = toggleMore(moreRow);
+    if (!event.repeat) pressMore();
   } else if (key === "escape" && moreShown(moreRow)) {
     moreRow = closeMore(moreRow);
   } else {
@@ -2689,7 +2716,11 @@ const render = (now: number): void => {
     floating.sort((a, b) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1));
   }
   floating.sort((a, b) => Number(isDragged(a.id)) - Number(isDragged(b.id)));
-  floating.forEach((placement) => drawCard(placement, now, true));
+  // Cards in hand pass over MORE's row, not behind it, so they wait for it.
+  const overRow = moreShown(moreRow) ? floating.filter(({ id }) => isDragged(id)) : [];
+  for (const placement of floating) {
+    if (!overRow.includes(placement)) drawCard(placement, now, true);
+  }
   if (frameHint) drawHintOutlines(frameHint);
 
   // These two leave the bar in use, so it's drawn over them: UNDO stays lit,
@@ -2703,10 +2734,7 @@ const render = (now: number): void => {
     drawStuckNotice(now);
   }
   drawBottomBar(now);
-  // Cards in hand pass over MORE's row, not behind it.
-  if (moreShown(moreRow)) {
-    floating.filter(({ id }) => isDragged(id)).forEach((card) => drawCard(card, now, true));
-  }
+  overRow.forEach((placement) => drawCard(placement, now, true));
   if (leaveConfirm) {
     drawPanel("LEAVE GAME?", 0, leaveLines(leaveConfirm.seed), leaveButtons(), leavePanel());
   } else if (dealDialogOpen) {

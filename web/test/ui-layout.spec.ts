@@ -145,7 +145,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       const spots = row === "bar" ? barButtons(shape) : inMore;
       // Only the bar of a board on its side stacks its buttons.
       const stacked = shape.landscape && row === "bar";
-      const across = stacked || row === "bar" || !shape.landscape ? board : more.panel;
+      const across = row === "bar" || !shape.landscape ? board : more.panel;
       const margin = shape.landscape ? 3 : 4;
       const buttons = spots.map(({ id, rect }) => {
         const content = barButtonContent(shape, id);
