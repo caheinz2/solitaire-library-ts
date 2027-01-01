@@ -26,6 +26,7 @@ import {
   wasteFan,
 } from "../src/layout";
 import type { BoardShape, BoardView, Layout, Rect } from "../src/layout";
+import { morePanel } from "../src/ui-layout";
 import {
   BIG_INDEX_BOTTOM,
   BIG_SUIT_LEFT,
@@ -530,5 +531,100 @@ describe("the longest possible column", () => {
     for (const shape of shapes) {
       expect(computeLayout(boardOf(game), shape).cards.some((card) => card.compact)).toBe(false);
     }
+  });
+});
+
+// Issue #103: MORE's row can stay open all game, so columns stop above it.
+describe("columns with MORE's row open", () => {
+  const range = (from: number, to: number): number[] =>
+    Array.from({ length: to - from + 1 }, (_, index) => from + index);
+  // Every size a board can have, in both styles.
+  const shapes: ReadonlyArray<BoardShape> = [false, true].flatMap((readable) => [
+    ...range(SCREEN_H, MAX_SCREEN_H).map((h) => portraitShape(h, readable)),
+    ...range(LANDSCAPE_MIN_H, LANDSCAPE_MAX_H).map((h) =>
+      landscape(landscapeMinW(readable), h, readable),
+    ),
+  ]);
+  const everywhere = (pile: Card[]): BoardView => ({
+    ...emptyBoard,
+    tableau: [pile, pile, pile, pile, pile, pile, pile],
+  });
+  const name = (shape: BoardShape): string =>
+    `${shape.landscape ? "landscape" : "portrait"} ${shape.h}${shape.readable ? " readable" : ""}`;
+  // The least of any face-up card that shows above the row (or the next card).
+  const leastShown = (shape: BoardShape, pile: Card[], withBack: boolean): number => {
+    const { panel } = morePanel(shape, withBack);
+    const { cards } = computeLayout(everywhere(pile), shape, panel);
+    return Math.min(
+      ...cards.flatMap((card, index) => {
+        if (!card.card.faceUp) return [];
+        const next = cards[index + 1];
+        const inColumn = next?.x === card.x ? next.y : card.y + CARD_H;
+        const under = panel.x < card.x + CARD_W && card.x < panel.x + panel.w;
+        return [Math.min(inColumn, under ? panel.y - 1 : Infinity) - card.y];
+      }),
+    );
+  };
+
+  const expectShown = (shape: BoardShape, pile: Card[], withBack: boolean): void => {
+    const shown = Math.min(leastShown(shape, pile, withBack), COMPACT_FACE_INDEX_BOTTOM);
+    expect([name(shape), shown]).toEqual([name(shape), COMPACT_FACE_INDEX_BOTTOM]);
+  };
+
+  it("leaves every card of the longest column readable and in reach", () => {
+    // Only the very shortest boards miss by a few pixels.
+    const from = ({ landscape: side, readable }: BoardShape): number =>
+      side ? (readable ? 161 : 151) : SCREEN_H + 1;
+    for (const shape of shapes) {
+      if (shape.h >= from(shape)) expectShown(shape, longestPile, false);
+    }
+  });
+
+  it("does so at every size for columns as long as games usually get", () => {
+    // Four face-down cards under King to 4, and with BACK TO WINNABLE there
+    // too, three under King to 6.
+    const long = longestPile.slice(2, 16);
+    for (const shape of shapes) {
+      expectShown(shape, long, false);
+      expectShown(shape, longestPile.slice(3, 14), true);
+    }
+  });
+
+  it("moves nothing that was clear of it", () => {
+    const game = Game.create({ rng: () => 0.3 });
+    for (const shape of shapes) {
+      const { panel } = morePanel(shape);
+      const before = computeLayout(boardOf(game), shape);
+      const after = computeLayout(boardOf(game), shape, panel);
+      expect([after.stock, after.waste, after.foundations]).toEqual([
+        before.stock,
+        before.waste,
+        before.foundations,
+      ]);
+      before.tableau.forEach((column, index) => {
+        if (!overlaps(column, { ...panel, y: panel.y - BAR_CLEARANCE })) {
+          expect(after.tableau[index]).toEqual(column);
+        }
+      });
+    }
+  });
+
+  it("only tightens the columns it reaches into", () => {
+    const shape = landscape(landscapeMaxW(false), 165);
+    const { panel } = morePanel(shape);
+    const pile = longestPile.slice(0, 17);
+    const before = computeLayout(everywhere(pile), shape).tableau;
+    const after = computeLayout(everywhere(pile), shape, panel).tableau;
+    expect(after[0]).toEqual(before[0]);
+    expect(after[6]!.h).toBeLessThan(before[6]!.h);
+  });
+
+  it("shows a compact corner on a last card that runs on under the row", () => {
+    const shape = portraitShape(SCREEN_H, true);
+    const { panel } = morePanel(shape);
+    const last = computeLayout(everywhere(longestPile), shape, panel).cards.at(-1)!;
+    expect(last.y + CARD_H).toBeGreaterThan(panel.y);
+    expect(last.compact).toBe(true);
+    expect(computeLayout(everywhere(longestPile), shape).cards.at(-1)!.compact).toBe(false);
   });
 });

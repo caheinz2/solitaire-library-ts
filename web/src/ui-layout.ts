@@ -186,21 +186,33 @@ const barRow = <Id extends BarButtonId | MoreButtonId>(
   ids: ReadonlyArray<Id>,
   rowTop: number,
   rowH: number,
+): ReadonlyArray<ButtonSpot<Id>> =>
+  buttonRow(shape, ids, {
+    hit: { x: 0, y: rowTop, w: shape.w, h: rowH },
+    margin: BAR_MARGIN,
+    y: rowTop + (shape.readable ? 4 : 3),
+    h: buttonHeight(textScale(shape)),
+  });
+
+// Buttons across the width of a tap area, `margin` in from either end of it.
+const buttonRow = <Id extends BarButtonId | MoreButtonId>(
+  shape: BoardShape,
+  ids: ReadonlyArray<Id>,
+  { hit, margin, y, h }: Readonly<{ hit: Rect; margin: number; y: number; h: number }>,
 ): ReadonlyArray<ButtonSpot<Id>> => {
   const inks = ids.map((id) => barButtonContent(shape, id).w);
-  const room = shape.w - BAR_MARGIN * 2 - BAR_GAP * (ids.length - 1);
+  const room = hit.w - margin * 2 - BAR_GAP * (ids.length - 1);
   const pad = (room - inks.reduce((sum, w) => sum + w, 0)) / ids.length;
-  const y = rowTop + (shape.readable ? 4 : 3);
-  let from = BAR_MARGIN;
+  let from = hit.x + margin;
   return ids.map((id, index) => {
     const to = from + (inks[index] ?? 0) + pad;
     // Each edge snaps by itself, so the last button ends exactly at the margin.
     const x = snap(from);
-    const rect = { x, y, w: snap(to) - x, h: buttonHeight(textScale(shape)) };
+    const rect = { x, y, w: snap(to) - x, h };
     from = to + BAR_GAP;
-    const left = index === 0 ? 0 : x - BAR_GAP / 2;
-    const right = index === ids.length - 1 ? shape.w : x + rect.w + BAR_GAP / 2;
-    return { id, rect, hit: { x: left, y: rowTop, w: right - left, h: rowH } };
+    const left = index === 0 ? hit.x : x - BAR_GAP / 2;
+    const right = index === ids.length - 1 ? hit.x + hit.w : x + rect.w + BAR_GAP / 2;
+    return { id, rect, hit: { ...hit, x: left, w: right - left } };
   });
 };
 
@@ -244,27 +256,25 @@ export type MorePanel = Readonly<{
   buttons: ReadonlyArray<ButtonSpot<MoreButtonId>>;
 }>;
 
-type ButtonRow = readonly [MoreButtonId, ...MoreButtonId[]];
-
 // STILL WINNABLE? has a row to itself: its answer takes the button's place,
 // with the question still in front of it. A way back goes under the answer,
-// which moves up a row, so the other buttons stay where they are.
-const moreRows = (shape: BoardShape, withBack: boolean): ReadonlyArray<ButtonRow> => [
+// which moves up a row, so the other buttons stay where they are. Few rows
+// matter: the row can be open all game, and the columns have to stop above it
+// (issue #103).
+const moreRows = (withBack: boolean): ReadonlyArray<ReadonlyArray<MoreButtonId>> => [
   ["still"],
   ...(withBack ? [["back"] as const] : []),
-  ...(shape.landscape
-    ? ([["new", "stats"], ["background"]] as const)
-    : ([["new", "stats", "background"]] as const)),
+  ["new", "stats", "background"],
 ];
 
-// Wide enough for STILL WINNABLE?'s longest answer.
-const moreBoxW = (shape: BoardShape): number => (shape.readable ? 180 : 92);
-const MORE_BOX_GAP = 4;
+// On a board on its side: wide enough for STILL WINNABLE?'s longest answer, and
+// for the row of three.
+const moreBoxW = (shape: BoardShape): number => (shape.readable ? 180 : 104);
 
 /** What MORE opens: rows above the bar, or on a board on its side a box beside
-    the bar's stack, level with it. `withBack` adds BACK TO WINNABLE. */
+    the bar's stack, level with its last buttons. `withBack` adds BACK TO WINNABLE. */
 export const morePanel = (shape: BoardShape, withBack = false): MorePanel => {
-  const rows = moreRows(shape, withBack);
+  const rows = moreRows(withBack);
   if (!shape.landscape) {
     const barH = barHeight(shape);
     const y = shape.h - barH * (rows.length + 1);
@@ -278,27 +288,22 @@ export const morePanel = (shape: BoardShape, withBack = false): MorePanel => {
   const pad = 3;
   // A pixel for the box's outline, and two clear of the first stack.
   const x = right.x - 3 - pad - w;
-  const placed = buttonStack(
-    shape,
-    rows.map(([first]) => first),
-    x,
-    w,
-  );
-  const top = (placed[0]?.rect.y ?? 0) - pad;
-  const last = placed.at(-1)?.rect ?? right;
-  const panel = { x: x - pad, y: top, w: w + pad * 2, h: last.y + last.h + 2 - top };
+  const h = stackButtonH(shape);
+  const step = h + STACK_GAP;
+  const firstY = right.y + right.h - rows.length * step + STACK_GAP;
+  const top = firstY - pad;
+  const bottom = right.y + right.h + 2;
+  const panel = { x: x - pad, y: top, w: w + pad * 2, h: bottom - top };
   const buttons = rows.flatMap((row, index) => {
-    const y = placed[index]?.rect.y ?? 0;
-    const next = placed[index + 1];
-    const from = index === 0 ? panel.y : y - 1;
-    const to = next ? next.rect.y - 1 : panel.y + panel.h;
-    const buttonW = (w - MORE_BOX_GAP * (row.length - 1)) / row.length;
-    const hitW = panel.w / row.length;
-    return row.map((id, column) => ({
-      id,
-      rect: { x: x + column * (buttonW + MORE_BOX_GAP), y, w: buttonW, h: stackButtonH(shape) },
-      hit: { x: panel.x + column * hitW, y: from, w: hitW, h: to - from },
-    }));
+    const y = firstY + index * step;
+    const from = index === 0 ? top : y - 1;
+    const to = index === rows.length - 1 ? bottom : y + step - 1;
+    return buttonRow(shape, row, {
+      hit: { x: panel.x, y: from, w: panel.w, h: to - from },
+      margin: pad,
+      y,
+      h,
+    });
   });
   return { panel, buttons };
 };
