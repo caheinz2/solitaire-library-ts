@@ -140,13 +140,13 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
 
     // Issue #72: one button looked smaller than the rest.
     it.each(["bar", "more"])("gives every button in the %s row the same look", (row) => {
-      // MORE's own row upright; on its side, its full-width buttons.
-      const inMore = morePanel(shape, true).buttons.filter(({ id }) =>
-        shape.landscape
-          ? ["still", "back", "background"].includes(id)
-          : ["new", "stats", "background"].includes(id),
-      );
+      const more = morePanel(shape, true);
+      const inMore = more.buttons.filter(({ id }) => ["new", "stats", "background"].includes(id));
       const spots = row === "bar" ? barButtons(shape) : inMore;
+      // Only the bar of a board on its side stacks its buttons.
+      const stacked = shape.landscape && row === "bar";
+      const across = stacked || row === "bar" || !shape.landscape ? board : more.panel;
+      const margin = shape.landscape ? 3 : 4;
       const buttons = spots.map(({ id, rect }) => {
         const content = barButtonContent(shape, id);
         const at = centredIn(rect, content);
@@ -172,29 +172,29 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       }
       const gaps = buttons.slice(1).map(({ rect }, index) => {
         const before = buttons[index]?.rect ?? rect;
-        return shape.landscape ? rect.y - before.y - before.h : rect.x - before.x - before.w;
+        return stacked ? rect.y - before.y - before.h : rect.x - before.x - before.w;
       });
-      if (shape.landscape) {
+      if (stacked) {
         // A column: the buttons share their edges, and labels are centred.
-        if (row === "bar") same(gaps);
+        same(gaps);
         same(buttons.map(({ rect }) => rect.x));
         same(buttons.map(({ rect }) => rect.w));
       } else {
         // A row: the same room either side of every label, and the row fills
-        // the board's width with even margins.
+        // the width of the board, or of its box, with even margins.
         close(gaps);
         close(buttons.flatMap(({ left, right }) => [left, right]));
         same(buttons.map(({ rect }) => rect.y));
         const last = buttons.at(-1)?.rect ?? board;
-        expect(buttons[0]?.rect.x).toBe(4);
-        expect(last.x + last.w).toBe(shape.w - 4);
+        expect(buttons[0]?.rect.x).toBe(across.x + margin);
+        expect(last.x + last.w).toBe(across.x + across.w - margin);
         // Taps count all along the row, with no dead strips.
-        let edge = 0;
+        let edge = across.x;
         for (const { hit } of spots) {
           expect(hit.x).toBe(edge);
           edge = hit.x + hit.w;
         }
-        expect(edge).toBe(shape.w);
+        expect(edge).toBe(across.x + across.w);
       }
     });
 
@@ -227,7 +227,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
         const steps = rows.slice(1).map((row, index) => row[0]!.y - rows[index]![0]!.y);
         expect(new Set(steps).size).toBeLessThanOrEqual(1);
         if (shape.landscape && !withBack) {
-          expect(rows.map((row) => row[0]!.y)).toEqual(bar.map(({ rect }) => rect.y));
+          expect(rows.map((row) => row[0]!.y)).toEqual(bar.slice(1).map(({ rect }) => rect.y));
         }
         // LESS takes MORE's place without moving anything.
         const scale = textScale(shape);

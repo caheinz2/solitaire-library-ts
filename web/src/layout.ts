@@ -198,7 +198,8 @@ export type CardPlacement = Readonly<{
   x: number;
   y: number;
   location: CardLocation;
-  /** Covered in a squeezed column, so drawn with the compact corner. */
+  /** Covered in a squeezed column, by the next card or by what is open over
+      the board, so drawn with the compact corner. */
   compact: boolean;
 }>;
 
@@ -337,7 +338,19 @@ const landscapeSpots = (shape: BoardShape): PileSpots => {
   };
 };
 
-export const computeLayout = (board: BoardView, shape: BoardShape = portraitShape()): Layout => {
+// Whether something drawn over the board reaches into a column.
+const coversColumn = (cover: Rect | undefined, x: number): cover is Rect =>
+  cover !== undefined && cover.x < x + CARD_W && x < cover.x + cover.w;
+
+/** Where every card goes. `cover` is a panel open over the foot of the board
+    (MORE's row, issue #103): the columns it reaches into stop above it, so
+    they tighten sooner. One too long even for that keeps its compact corners,
+    and its last card runs on under the panel. */
+export const computeLayout = (
+  board: BoardView,
+  shape: BoardShape = portraitShape(),
+  cover?: Rect,
+): Layout => {
   const cards: CardPlacement[] = [];
   const spots = shape.landscape ? landscapeSpots(shape) : portraitSpots(shape);
   const fan = wasteFan(shape);
@@ -386,17 +399,23 @@ export const computeLayout = (board: BoardView, shape: BoardShape = portraitShap
   const tableau = TABLEAU_INDICES.map((tableauIndex) => {
     const x = spots.tableauX(tableauIndex);
     const pile = board.tableau[tableauIndex];
-    const offsets = pileOffsets(pile, shape, tableauY, spots.bottom);
+    const covered = coversColumn(cover, x);
+    const bottom = covered ? Math.min(spots.bottom, cover.y - BAR_CLEARANCE) : spots.bottom;
+    const offsets = pileOffsets(pile, shape, tableauY, bottom);
     let y = tableauY;
 
     pile.forEach((card, index) => {
+      // The last card shows its whole face, unless the panel leaves too little
+      // of it for the whole corner. (The panel can have a pixel of outline.)
+      const last = index === pile.length - 1;
+      const cutShort = covered && cover.y - 1 - y < spacingOf(shape).indexBottom;
       cards.push({
         id: cardId(card),
         card,
         x,
         y,
         location: { kind: "tableau", tableauIndex, index },
-        compact: offsets.compact && card.faceUp && index < pile.length - 1,
+        compact: offsets.compact && card.faceUp && (!last || cutShort),
       });
       y += card.faceUp ? offsets.up : offsets.down;
     });
