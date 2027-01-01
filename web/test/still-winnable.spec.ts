@@ -3,7 +3,14 @@ import type { CoreMove } from "../src/recording-game";
 import { RewindSearch } from "../src/rewind";
 import type { RewindPoint } from "../src/rewind";
 import { layoutOf } from "../src/search/cards.ts";
-import { PositionFacts, hasWayBack, positionVerdict, searchPosition } from "../src/still-winnable";
+import {
+  PositionFacts,
+  dropsPositionCheck,
+  hasWayBack,
+  positionVerdict,
+  searchPosition,
+  searchSliceMs,
+} from "../src/still-winnable";
 import { takeBack } from "../src/undo-groups";
 import { playUntilStuck } from "./simulated-player";
 
@@ -121,5 +128,19 @@ describe("PositionFacts", () => {
     });
     none.addPoint({ index: null, exact: true }, line(), boundaries);
     expect(none.verdictFor([])).toBe("unwinnable");
+  });
+});
+
+describe("the question while the game goes on", () => {
+  it("is dropped by a move, an undo or a win, but waits for auto-play", () => {
+    expect(dropsPositionCheck(1, false)).toBe(true);
+    expect(dropsPositionCheck(-3, false)).toBe(true);
+    expect(dropsPositionCheck(0, true)).toBe(true);
+    expect(dropsPositionCheck(0, false)).toBe(false);
+  });
+
+  it("leaves a 60 Hz frame more time while cards move", () => {
+    expect(searchSliceMs(true)).toBeLessThan(searchSliceMs(false));
+    expect(searchSliceMs(false)).toBeLessThan(1000 / 60);
   });
 });

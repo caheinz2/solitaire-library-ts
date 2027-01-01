@@ -64,9 +64,11 @@ import type { RewindPoint } from "./rewind";
 import {
   PositionFacts,
   STILL_LABEL,
+  dropsPositionCheck,
   hasWayBack,
   positionVerdict,
   searchPosition,
+  searchSliceMs,
 } from "./still-winnable";
 import { layoutOf } from "./search/cards.ts";
 import type { GameStore, SavedGame } from "./storage/game-store";
@@ -381,9 +383,9 @@ let hint: HintState | null = null;
 const STUCK_DELAY_MS = 600;
 let stuckDismissed = false;
 
-// Whether MORE is open. Doing anything but switching backgrounds or asking
-// STILL WINNABLE?, which answers in there, closes it, so it never stays in the
-// way of the game.
+// Whether MORE is open. Doing anything else closes it, so it never stays in the
+// way of the game. Only switching backgrounds, STILL WINNABLE?, which answers
+// in there, and BACK TO WINNABLE, which may have to think first, leave it open.
 let moreOpen = false;
 
 // When a background switch last changed the board's shape. That moves MORE's
@@ -413,9 +415,6 @@ type WinnableCheck = {
 };
 let winnableCheck: WinnableCheck | null = null;
 const loadPresolved = createPresolvedLoader(PRESOLVED_FILE);
-// How long each frame may search: most of a 60 Hz frame. It only searches
-// while the notice is up and the board is still, so play never pays for it.
-const WINNABLE_SLICE_MS = 10;
 
 // STILL WINNABLE? behind MORE (issue #98), about the position on the table, and
 // only when the player asks. Any move, undo or deal drops it, search and all.
@@ -433,9 +432,6 @@ type PositionCheck = {
   wayBack: boolean;
 };
 let positionCheck: PositionCheck | null = null;
-// Unlike the search behind the notice, this one can run while a card is being
-// dragged or is still landing. Those frames have less time to spare.
-const MOVING_SLICE_MS = 4;
 // What earlier checks proved about this deal, so they needn't be done again.
 let positionFacts: PositionFacts | null = null;
 
@@ -628,7 +624,7 @@ const afterMove = (delta: number): void => {
   // It was about the position before this move.
   rewindCheck = null;
   // So was this, unless it is still waiting for auto-play to finish.
-  if (delta !== 0 || session.game.isWon) positionCheck = null;
+  if (dropsPositionCheck(delta, session.game.isWon)) positionCheck = null;
   const wasStuck = session.stuck;
   session.stuck = session.game.isStuck;
   if (session.stuck && !wasStuck) {
@@ -1375,6 +1371,8 @@ const askWinnable = (): void => {
   });
 };
 
+const sliceMs = (now: number): number => searchSliceMs(drag !== null || !cardsAtRest(now));
+
 // Searches for this frame's share of time, if a search is running and the
 // notice is up, and notes when an answer is first on show. Closing the notice
 // pauses it, so a player who carries on playing doesn't get heavy frames; it
@@ -1384,7 +1382,7 @@ const winnableSlice = (now: number): void => {
   if (!check || !stuckNoticeShown(now)) return;
   if (check.solver) {
     try {
-      check.verdict = runSlice(check.solver, WINNABLE_SLICE_MS, () => performance.now());
+      check.verdict = runSlice(check.solver, sliceMs(now), () => performance.now());
     } catch (error) {
       // A solver bug must not stop the frame loop: own up to not knowing.
       console.error("winnable search failed", error);
@@ -1434,7 +1432,9 @@ const positionSlice = (now: number): void => {
   if (!check) return;
   if (stuckNoticeShown(now)) {
     // It gives the same answer, and has a way back of its own.
+    // That one starts afresh: a press made behind MORE doesn't carry over.
     positionCheck = null;
+    rewindCheck = null;
     return;
   }
   if (check.verdict !== null || !check.dealLookedUp || session.autoPlaying) return;
@@ -1446,9 +1446,8 @@ const positionSlice = (now: number): void => {
       if (check.verdict === null) check.search = searchPosition(layoutOf(game));
     }
     if (check.search) {
-      const budgetMs = drag || !cardsAtRest(now) ? MOVING_SLICE_MS : WINNABLE_SLICE_MS;
       const startedAt = performance.now();
-      let point = runSlice(check.search, budgetMs, () => performance.now());
+      let point = runSlice(check.search, sliceMs(now), () => performance.now());
       check.searchedMs += performance.now() - startedAt;
       if (check.searchedMs >= REWIND_MAX_MS) point ??= check.search.best;
       if (point) check.verdict = positionVerdict(point);
@@ -1499,6 +1498,8 @@ const rewindSlice = (now: number): void => {
     rewindCheck = null;
     return;
   }
+  // The answer came in this frame, which has done its share of searching.
+  if (positionCheck?.answeredAt === now) return;
   // Closing MORE takes the press back, as closing the notice does: the board
   // mustn't jump back once the player has turned to something else.
   if (!onNotice && !moreOpen && rewindCheck) rewindCheck.askedAt = null;
@@ -1507,7 +1508,7 @@ const rewindSlice = (now: number): void => {
     const { search } = rewindCheck;
     if (search) {
       const startedAt = performance.now();
-      rewindCheck.result = runSlice(search, WINNABLE_SLICE_MS, () => performance.now());
+      rewindCheck.result = runSlice(search, sliceMs(now), () => performance.now());
       rewindCheck.searchedMs += performance.now() - startedAt;
       if (rewindCheck.searchedMs >= REWIND_MAX_MS) rewindCheck.result ??= search.best;
       if (rewindCheck.result) {

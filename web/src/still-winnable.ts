@@ -31,6 +31,18 @@ const sharedMoves = (a: ReadonlyArray<CoreMove>, b: ReadonlyArray<CoreMove>): nu
   return count;
 };
 
+/** Whether a change to the board drops the question and its answer. `delta` is
+    the change in the player's move count: 0 is auto-play, which a question is
+    made to wait for, so nothing has been searched or answered yet. */
+export const dropsPositionCheck = (delta: number, won: boolean): boolean => delta !== 0 || won;
+
+// How long a frame may search: most of a 60 Hz frame while the board is still,
+// and less while a card is being dragged or is landing, which needs the time.
+const STILL_SLICE_MS = 10;
+const MOVING_SLICE_MS = 4;
+export const searchSliceMs = (moving: boolean): number =>
+  moving ? MOVING_SLICE_MS : STILL_SLICE_MS;
+
 /** What has been proven about one deal's positions, each named by the moves
     that lead to it. If a position can be won, so can every one on the way to
     it; if it's lost, so is every one after it. So a proof still counts after
@@ -41,8 +53,9 @@ export class PositionFacts {
 
   constructor(readonly seed: number) {}
 
-  // "unknown" proves nothing, so it isn't kept.
+  // "unknown" proves nothing, so it isn't kept; nor is what's already known.
   add(log: ReadonlyArray<CoreMove>, verdict: SolveVerdict | null): void {
+    if (this.verdictFor(log) !== null) return;
     if (verdict === "winnable") this.winnable.push([...log]);
     if (verdict === "unwinnable") this.lost.push([...log]);
   }
