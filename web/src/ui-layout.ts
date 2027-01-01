@@ -11,6 +11,8 @@
 import { BUFFER_SCALE, CARD_H, HUD_H, READABLE_HUD_H, barHeight, landscapeColumns } from "./layout";
 import type { BoardShape, Rect } from "./layout";
 import { textWidth } from "./pixel-font";
+import { REWIND_LABEL } from "./rewind";
+import { STILL_LABEL } from "./still-winnable";
 
 /** Text scale for drawText: double in the readable style. */
 export const textScale = (shape: BoardShape): number => (shape.readable ? 2 : 1);
@@ -119,20 +121,22 @@ export const dealUnderlineDy = (scale: number): number => (scale === 1 ? 6 : 10)
 // Buttons
 
 // Only what a player reaches for mid-game is always on screen. The rest sits
-// behind MORE, in a second row that opens above the bar (issue #99).
+// behind MORE, in rows that open above the bar (issue #99). "back" is there
+// only after STILL WINNABLE? says no (issue #98).
 export type BarButtonId = "undo" | "hint" | "more";
-export type MoreButtonId = "new" | "stats" | "background";
+export type MoreButtonId = "still" | "back" | "new" | "stats" | "background";
 export const BAR_BUTTON_IDS: ReadonlyArray<BarButtonId> = ["undo", "hint", "more"];
-export const MORE_BUTTON_IDS: ReadonlyArray<MoreButtonId> = ["new", "stats", "background"];
 export const BAR_BUTTON_LABELS: Readonly<Record<BarButtonId | MoreButtonId, string>> = {
   undo: "UNDO",
   hint: "HINT",
   more: "MORE",
+  still: STILL_LABEL,
+  back: REWIND_LABEL,
   new: "NEW",
   stats: "STATS",
   background: "BACKGROUND",
 };
-/** What MORE says while its row is open. As wide as MORE, so nothing moves. */
+/** What MORE says while it is open. As wide as MORE, so nothing moves. */
 export const LESS_LABEL = "LESS";
 
 export type ButtonSpot<Id extends string> = Readonly<{
@@ -232,7 +236,7 @@ export const barButtons = (shape: BoardShape): ReadonlyArray<ButtonSpot<BarButto
   return barRow(shape, BAR_BUTTON_IDS, shape.h - barH, barH);
 };
 
-export type MoreRow = Readonly<{
+export type MorePanel = Readonly<{
   /** The strip or box behind the buttons. */
   panel: Rect;
   /** Their tap areas cover the whole panel, so a near miss can't reach the
@@ -240,33 +244,63 @@ export type MoreRow = Readonly<{
   buttons: ReadonlyArray<ButtonSpot<MoreButtonId>>;
 }>;
 
-/** What MORE opens: a second row above the bar, or on a board on its side a
-    second stack beside the first, level with it. */
-export const moreRow = (shape: BoardShape): MoreRow => {
-  if (shape.landscape) {
-    const { right } = landscapeColumns(shape);
-    const w = shape.readable ? 90 : right.w;
-    const pad = 3;
-    // A pixel for the box's outline, and two clear of the first stack.
-    const x = right.x - 3 - pad - w;
-    const placed = buttonStack(shape, MORE_BUTTON_IDS, x, w);
-    const top = (placed[0]?.rect.y ?? 0) - pad;
-    const last = placed.at(-1)?.rect ?? right;
-    const panel = { x: x - pad, y: top, w: w + pad * 2, h: last.y + last.h + 2 - top };
-    const buttons = placed.map(({ id, rect }, index) => {
-      const next = placed[index + 1];
-      const from = index === 0 ? panel.y : rect.y - 1;
-      const to = next ? next.rect.y - 1 : panel.y + panel.h;
-      return { id, rect, hit: { x: panel.x, y: from, w: panel.w, h: to - from } };
-    });
-    return { panel, buttons };
+type ButtonRow = readonly [MoreButtonId, ...MoreButtonId[]];
+
+// STILL WINNABLE? has a row to itself: its answer takes the button's place,
+// with the question still in front of it. A way back goes under the answer,
+// which moves up a row, so the other buttons stay where they are.
+const moreRows = (shape: BoardShape, withBack: boolean): ReadonlyArray<ButtonRow> => [
+  ["still"],
+  ...(withBack ? [["back"] as const] : []),
+  ...(shape.landscape
+    ? ([["new", "stats"], ["background"]] as const)
+    : ([["new", "stats", "background"]] as const)),
+];
+
+// Wide enough for STILL WINNABLE?'s longest answer.
+const moreBoxW = (shape: BoardShape): number => (shape.readable ? 180 : 92);
+const MORE_BOX_GAP = 4;
+
+/** What MORE opens: rows above the bar, or on a board on its side a box beside
+    the bar's stack, level with it. `withBack` adds BACK TO WINNABLE. */
+export const morePanel = (shape: BoardShape, withBack = false): MorePanel => {
+  const rows = moreRows(shape, withBack);
+  if (!shape.landscape) {
+    const barH = barHeight(shape);
+    const y = shape.h - barH * (rows.length + 1);
+    return {
+      panel: { x: 0, y, w: shape.w, h: barH * rows.length },
+      buttons: rows.flatMap((row, index) => barRow(shape, row, y + index * barH, barH)),
+    };
   }
-  const barH = barHeight(shape);
-  const y = shape.h - barH * 2;
-  return {
-    panel: { x: 0, y, w: shape.w, h: barH },
-    buttons: barRow(shape, MORE_BUTTON_IDS, y, barH),
-  };
+  const { right } = landscapeColumns(shape);
+  const w = moreBoxW(shape);
+  const pad = 3;
+  // A pixel for the box's outline, and two clear of the first stack.
+  const x = right.x - 3 - pad - w;
+  const placed = buttonStack(
+    shape,
+    rows.map(([first]) => first),
+    x,
+    w,
+  );
+  const top = (placed[0]?.rect.y ?? 0) - pad;
+  const last = placed.at(-1)?.rect ?? right;
+  const panel = { x: x - pad, y: top, w: w + pad * 2, h: last.y + last.h + 2 - top };
+  const buttons = rows.flatMap((row, index) => {
+    const y = placed[index]?.rect.y ?? 0;
+    const next = placed[index + 1];
+    const from = index === 0 ? panel.y : y - 1;
+    const to = next ? next.rect.y - 1 : panel.y + panel.h;
+    const buttonW = (w - MORE_BOX_GAP * (row.length - 1)) / row.length;
+    const hitW = panel.w / row.length;
+    return row.map((id, column) => ({
+      id,
+      rect: { x: x + column * (buttonW + MORE_BOX_GAP), y, w: buttonW, h: stackButtonH(shape) },
+      hit: { x: panel.x + column * hitW, y: from, w: hitW, h: to - from },
+    }));
+  });
+  return { panel, buttons };
 };
 
 // ---------------------------------------------------------------------------
