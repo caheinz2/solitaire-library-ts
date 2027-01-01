@@ -34,7 +34,7 @@ import {
   LESS_LABEL,
   RESTART_LABEL,
   barButtons,
-  moreRow,
+  morePanel,
   centredIn,
   dealLabelRect as placeDealLabel,
   dealPanel as placeDealPanel,
@@ -49,7 +49,7 @@ import {
   textHeight,
   textScale,
 } from "./ui-layout";
-import type { BarButtonId, MoreButtonId, TextSpot } from "./ui-layout";
+import type { BarButtonId, MoreButtonId, MorePanel, TextSpot } from "./ui-layout";
 import { UndoGroups, takeBack } from "./undo-groups";
 import {
   NO_REWIND_LINE,
@@ -61,6 +61,15 @@ import {
   startingGap,
 } from "./rewind";
 import type { RewindPoint } from "./rewind";
+import {
+  PositionFacts,
+  STILL_LABEL,
+  dropsPositionCheck,
+  hasWayBack,
+  positionVerdict,
+  searchPosition,
+  searchSliceMs,
+} from "./still-winnable";
 import { layoutOf } from "./search/cards.ts";
 import type { GameStore, SavedGame } from "./storage/game-store";
 import { createBrowserStore } from "./storage/local-store";
@@ -374,8 +383,9 @@ let hint: HintState | null = null;
 const STUCK_DELAY_MS = 600;
 let stuckDismissed = false;
 
-// Whether MORE's row is open. Doing anything but switching backgrounds closes
-// it, so it never stays in the way of the game.
+// Whether MORE is open. Doing anything else closes it, so it never stays in the
+// way of the game. Only switching backgrounds, STILL WINNABLE?, which answers
+// in there, and BACK TO WINNABLE, which may have to think first, leave it open.
 let moreOpen = false;
 
 // When a background switch last changed the board's shape. That moves MORE's
@@ -405,14 +415,31 @@ type WinnableCheck = {
 };
 let winnableCheck: WinnableCheck | null = null;
 const loadPresolved = createPresolvedLoader(PRESOLVED_FILE);
-// How long each frame may search: most of a 60 Hz frame. It only searches
-// while the notice is up and the board is still, so play never pays for it.
-const WINNABLE_SLICE_MS = 10;
 
-// REWIND on the same notice (issue #66): the search for the latest position
-// that could still be won. It starts once WINNABLE? has been answered, so it is
-// usually done before the player presses, and is dropped when the notice goes,
-// so it always belongs to the position on the table.
+// STILL WINNABLE? behind MORE (issue #98), about the position on the table, and
+// only when the player asks. Any move, undo or deal drops it, search and all.
+type PositionCheck = {
+  askedAt: number;
+  // Whether the deal's pre-solved answer has been looked up, which may settle it.
+  dealLookedUp: boolean;
+  // Dropped once there's a verdict, to free its memory.
+  search: RewindSearch | null;
+  searchedMs: number;
+  verdict: SolveVerdict | null;
+  // When the answer first showed, for its entrance.
+  answeredAt: number | null;
+  // Whether the answer is a NO that BACK TO WINNABLE may help with.
+  wayBack: boolean;
+};
+let positionCheck: PositionCheck | null = null;
+// What earlier checks proved about this deal, so they needn't be done again.
+let positionFacts: PositionFacts | null = null;
+
+// BACK TO WINNABLE on the same notice (issue #66), and behind MORE: the search
+// for the latest position that could still be won. It starts once WINNABLE? or
+// STILL WINNABLE? has been answered, so it is usually done before the player
+// presses, and is dropped along with that answer, so it always belongs to the
+// position on the table.
 type RewindCheck = {
   // Dropped once there's a result, to free its memory.
   search: RewindSearch | null;
@@ -596,6 +623,8 @@ const afterMove = (delta: number): void => {
   hint = null;
   // It was about the position before this move.
   rewindCheck = null;
+  // So was this, unless it is still waiting for auto-play to finish.
+  if (dropsPositionCheck(delta, session.game.isWon)) positionCheck = null;
   const wasStuck = session.stuck;
   session.stuck = session.game.isStuck;
   if (session.stuck && !wasStuck) {
@@ -733,6 +762,8 @@ const layOutDeal = (next: Session): void => {
   board = readBoard();
   layout = computeLayout(board, shape);
   hint = null;
+  rewindCheck = null;
+  positionCheck = null;
   stuckDismissed = false;
   stuckVisibleAt = performance.now() + AUTO_AFTER_DEAL_MS + STUCK_DELAY_MS;
   confetti.length = 0;
@@ -1106,6 +1137,8 @@ type Button = {
     | "hint"
     | "background"
     | "more"
+    | "still"
+    | "back"
     | "again"
     | "close"
     | "info"
@@ -1186,7 +1219,18 @@ const barEnabled = (id: BarButtonId | MoreButtonId): boolean => {
   if (id === "hint") {
     return session.finishedSeconds === null && !stuckNoticeShown(performance.now());
   }
+  if (id === "still") return canAskStillWinnable() && !positionCheck;
+  if (id === "back") return (rewindCheck?.askedAt ?? null) === null;
   return true;
+};
+
+const barLabel = (id: BarButtonId | MoreButtonId): string => {
+  if (id === "more" && moreOpen) return LESS_LABEL;
+  if (id === "still" && positionCheck) {
+    return thinkingLabel(performance.now() - positionCheck.askedAt);
+  }
+  if (id === "back") return rewindLabel();
+  return BAR_BUTTON_LABELS[id];
 };
 
 const barButton = ({
@@ -1195,16 +1239,17 @@ const barButton = ({
   hit,
 }: Readonly<{ id: BarButtonId | MoreButtonId; rect: Rect; hit: Rect }>): Button => ({
   id,
-  label: id === "more" && moreOpen ? LESS_LABEL : BAR_BUTTON_LABELS[id],
+  label: barLabel(id),
   rect,
   hit,
   enabled: barEnabled(id),
 });
 
-// UNDO, HINT and MORE, and with MORE open its NEW, STATS and BACKGROUND
-// (ui-layout.ts).
+const placedMorePanel = (): MorePanel => morePanel(shape, positionCheck?.wayBack);
+
+// UNDO, HINT and MORE, and with MORE open the buttons in there (ui-layout.ts).
 const bottomButtons = (): Button[] => [
-  ...(moreOpen ? moreRow(shape).buttons.map(barButton) : []),
+  ...(moreOpen ? placedMorePanel().buttons.map(barButton) : []),
   ...barButtons(shape).map(barButton),
 ];
 
@@ -1326,6 +1371,8 @@ const askWinnable = (): void => {
   });
 };
 
+const sliceMs = (now: number): number => searchSliceMs(drag !== null || !cardsAtRest(now));
+
 // Searches for this frame's share of time, if a search is running and the
 // notice is up, and notes when an answer is first on show. Closing the notice
 // pauses it, so a player who carries on playing doesn't get heavy frames; it
@@ -1335,7 +1382,7 @@ const winnableSlice = (now: number): void => {
   if (!check || !stuckNoticeShown(now)) return;
   if (check.solver) {
     try {
-      check.verdict = runSlice(check.solver, WINNABLE_SLICE_MS, () => performance.now());
+      check.verdict = runSlice(check.solver, sliceMs(now), () => performance.now());
     } catch (error) {
       // A solver bug must not stop the frame loop: own up to not knowing.
       console.error("winnable search failed", error);
@@ -1345,6 +1392,77 @@ const winnableSlice = (now: number): void => {
   }
   // Timed from when the player can see it, whichever way the answer came.
   if (check.verdict !== null) check.answeredAt ??= now;
+};
+
+// What has been proven about the deal on the table.
+const currentFacts = (): PositionFacts => {
+  if (positionFacts?.seed !== session.seed) positionFacts = new PositionFacts(session.seed);
+  return positionFacts;
+};
+
+// Once the game is won, or NO MOVES LEFT is up, the answer is plain to see.
+const canAskStillWinnable = (): boolean =>
+  session.finishedSeconds === null && !stuckNoticeShown(performance.now());
+
+const askStillWinnable = (): void => {
+  if (positionCheck || !canAskStillWinnable()) return;
+  const check: PositionCheck = {
+    askedAt: performance.now(),
+    dealLookedUp: false,
+    search: null,
+    searchedMs: 0,
+    verdict: null,
+    answeredAt: null,
+    wayBack: false,
+  };
+  positionCheck = check;
+  void loadPresolved().then((deals) => {
+    // The player may have moved on.
+    if (positionCheck !== check) return;
+    const dealVerdict = deals?.verdictFor(session.seed) ?? currentWinnableCheck()?.verdict ?? null;
+    currentFacts().add([], dealVerdict);
+    check.dealLookedUp = true;
+  });
+};
+
+// Searches for this frame's share of time. Cards still going up by themselves
+// are waited for: the question is about where they leave the board.
+const positionSlice = (now: number): void => {
+  const check = positionCheck;
+  if (!check) return;
+  if (stuckNoticeShown(now)) {
+    // It gives the same answer, and has a way back of its own.
+    // That one starts afresh: a press made behind MORE doesn't carry over.
+    positionCheck = null;
+    rewindCheck = null;
+    return;
+  }
+  if (check.verdict !== null || !check.dealLookedUp || session.autoPlaying) return;
+  const { game, undoGroups } = session;
+  const facts = currentFacts();
+  try {
+    if (!check.search) {
+      check.verdict = session.stuck ? "unwinnable" : facts.verdictFor(game.log);
+      if (check.verdict === null) check.search = searchPosition(layoutOf(game));
+    }
+    if (check.search) {
+      const startedAt = performance.now();
+      let point = runSlice(check.search, sliceMs(now), () => performance.now());
+      check.searchedMs += performance.now() - startedAt;
+      if (check.searchedMs >= REWIND_MAX_MS) point ??= check.search.best;
+      if (point) check.verdict = positionVerdict(point);
+    }
+  } catch (error) {
+    // As for WINNABLE?: a bug must not stop the frame loop.
+    console.error("position search failed", error);
+    check.verdict = "unknown";
+  }
+  if (check.verdict === null) return;
+  check.search = null;
+  check.answeredAt = now;
+  facts.add(game.log, check.verdict);
+  check.wayBack =
+    check.verdict === "unwinnable" && hasWayBack(facts, game.log, undoGroups.boundaries());
 };
 
 // Whether the answer is one that leaves room for REWIND under it.
@@ -1358,8 +1476,10 @@ const startRewindCheck = (): RewindCheck => {
     if (!replayed) throw new Error("rewind: the move log doesn't replay");
     return layoutOf(replayed);
   };
-  const dealVerdict = currentWinnableCheck()?.verdict ?? null;
-  const gap = startingGap(dealVerdict, boundaries.length, layoutAt(0));
+  const facts = currentFacts();
+  const dealVerdict = currentWinnableCheck()?.verdict ?? facts.verdictFor([]);
+  const start = startingGap(dealVerdict, boundaries.length, layoutAt(0));
+  const gap = facts.narrow(start, game.log, boundaries);
   return {
     search: new RewindSearch(gap, layoutAt),
     searchedMs: 0,
@@ -1373,19 +1493,29 @@ const startRewindCheck = (): RewindCheck => {
 // asked and the position is known. One that turns up nothing stays, so the
 // notice can say so.
 const rewindSlice = (now: number): void => {
-  if (!stuckNoticeShown(now) || !rewindOffered()) {
+  const onNotice = stuckNoticeShown(now) && rewindOffered();
+  if (!onNotice && !positionCheck?.wayBack) {
     rewindCheck = null;
     return;
   }
+  // The answer came in this frame, which has done its share of searching.
+  if (positionCheck?.answeredAt === now) return;
+  // Closing MORE takes the press back, as closing the notice does: the board
+  // mustn't jump back once the player has turned to something else.
+  if (!onNotice && !moreOpen && rewindCheck) rewindCheck.askedAt = null;
   try {
     rewindCheck ??= startRewindCheck();
     const { search } = rewindCheck;
     if (search) {
       const startedAt = performance.now();
-      rewindCheck.result = runSlice(search, WINNABLE_SLICE_MS, () => performance.now());
+      rewindCheck.result = runSlice(search, sliceMs(now), () => performance.now());
       rewindCheck.searchedMs += performance.now() - startedAt;
       if (rewindCheck.searchedMs >= REWIND_MAX_MS) rewindCheck.result ??= search.best;
-      if (rewindCheck.result) rewindCheck.search = null;
+      if (rewindCheck.result) {
+        rewindCheck.search = null;
+        const { game, undoGroups } = session;
+        currentFacts().addPoint(rewindCheck.result, game.log, undoGroups.boundaries());
+      }
     }
   } catch (error) {
     // As for WINNABLE?: a bug must not stop the frame loop.
@@ -1416,7 +1546,8 @@ const goBack = ({ result, current }: RewindCheck): void => {
 };
 
 const askRewind = (): void => {
-  moreOpen = false;
+  // Behind MORE, it stays open to show THINKING; going back closes it.
+  if (!positionCheck?.wayBack) moreOpen = false;
   if (rewindCheck?.askedAt !== null) return;
   rewindCheck.askedAt = performance.now();
   goBack(rewindCheck);
@@ -1424,14 +1555,16 @@ const askRewind = (): void => {
 
 // REWIND's place: the button, THINKING once it's pressed, and then, if there
 // was nothing to go back to, a dead spot under the line that says so.
-const rewindButton = (rect: Rect): Button => {
+const rewindButton = (rect: Rect): Button => ({
+  id: rewindFailed() ? "stuckAnswer" : "stuckRewind",
+  label: rewindLabel(),
+  rect,
+  enabled: (rewindCheck?.askedAt ?? null) === null,
+});
+
+const rewindLabel = (): string => {
   const askedAt = rewindCheck?.askedAt ?? null;
-  return {
-    id: rewindFailed() ? "stuckAnswer" : "stuckRewind",
-    label: askedAt === null ? REWIND_LABEL : thinkingLabel(performance.now() - askedAt),
-    rect,
-    enabled: askedAt === null,
-  };
+  return askedAt === null ? REWIND_LABEL : thinkingLabel(performance.now() - askedAt);
 };
 
 const rewindFailed = (): boolean =>
@@ -1481,16 +1614,20 @@ const activeButtons = (): Button[] => {
   return bottomButtons();
 };
 
+// The buttons that leave MORE open.
+const staysInMore: ReadonlySet<Button["id"]> = new Set(["background", "still", "back"]);
+
 const pressButton = (button: Button): void => {
   // A greyed-out START still answers, with the field's shake, so a tap on a
   // phone isn't silently ignored.
   if (button.id === "start") confirmDealDialog();
   if (!button.enabled) return;
   if (button.id === "more") moreOpen = !moreOpen;
-  else if (button.id !== "background") moreOpen = false;
+  else if (!staysInMore.has(button.id)) moreOpen = false;
   if (button.id === "undo") undo();
   if (button.id === "stuckWinnable") askWinnable();
-  if (button.id === "stuckRewind") askRewind();
+  if (button.id === "stuckRewind" || button.id === "back") askRewind();
+  if (button.id === "still") askStillWinnable();
   // DEAL AGAIN follows a win, and the stuck notice's NEW is already an answer
   // to a question, so neither asks again.
   if (button.id === "again" || button.id === "stuckNew") newGame();
@@ -1737,10 +1874,12 @@ canvas.addEventListener("pointerdown", (event) => {
     // REWIND comes up later than the rest, so it has a guard of its own.
     const answeredAt = currentWinnableCheck()?.answeredAt ?? null;
     if (button.id === "stuckRewind" && !noticeTapsReady(answeredAt, now)) return;
+    // Behind MORE it comes up right where STILL WINNABLE? was.
+    if (button.id === "back" && !noticeTapsReady(positionCheck?.answeredAt ?? null, now)) return;
     pressButton(button);
     return;
   }
-  // A tap anywhere else closes MORE's row, and still does what it would have.
+  // A tap anywhere else closes MORE, and still does what it would have.
   moreOpen = false;
   // The deal dialog is modal: a tap on the panel keeps typing in the field,
   // a tap outside it cancels.
@@ -1988,9 +2127,14 @@ window.addEventListener("keydown", (event) => {
     stuckDismissed = true;
   } else if (key === "w" && stuckNoticeShown(performance.now())) {
     askWinnable();
+  } else if (key === "w" && canAskStillWinnable()) {
+    // MORE is where the answer shows.
+    moreOpen = true;
+    askStillWinnable();
   } else if (key === "r" && stuckNoticeShown(performance.now())) {
     startOver();
-  } else if (key === "t" && stuckNoticeShown(performance.now())) {
+  } else if (key === "t" && (stuckNoticeShown(performance.now()) || positionCheck?.wayBack)) {
+    if (positionCheck?.wayBack) moreOpen = true;
     askRewind();
   } else if (key === "b") {
     // Holding the key would rebuild a full background every repeat.
@@ -2266,7 +2410,9 @@ const drawToasts = (now: number): void => {
   if (now < sceneLabelUntil && plan.sceneLabel.toast) {
     drawToast(SCENE_LABELS[scene], plan.sceneLabel.y, PALETTE.gold);
   }
-  if (rewoundToast && now < rewoundToast.until) drawRewoundToast(rewoundToast.lines);
+  // On a board on its side, MORE opens where this box goes.
+  const underMore = shape.landscape && moreOpen;
+  if (rewoundToast && now < rewoundToast.until && !underMore) drawRewoundToast(rewoundToast.lines);
   // At the foot of the board, clear of the counters and the buttons' column.
   if (now < installTipUntil) {
     // No wider than the tableau, so it stays clear of the side columns.
@@ -2289,14 +2435,14 @@ const drawButton = (button: Button): void => {
   drawText(ctx, button.label, label.x, label.y, color, scale);
 };
 
-const drawBottomBar = (): void => {
+const drawBottomBar = (now: number): void => {
   if (!shape.landscape) {
     const top = barButtons(shape)[0]?.hit.y ?? shape.h;
     ctx.fillStyle = HUD_SHADE;
     ctx.fillRect(0, top, shape.w, shape.h - top);
   }
   if (moreOpen) {
-    const { panel } = moreRow(shape);
+    const { panel } = placedMorePanel();
     if (shape.landscape) {
       ctx.fillStyle = PALETTE.outline;
       ctx.fillRect(panel.x - 1, panel.y - 1, panel.w + 2, panel.h + 2);
@@ -2306,7 +2452,41 @@ const drawBottomBar = (): void => {
     ctx.fillStyle = PALETTE.goldDim;
     ctx.fillRect(panel.x, panel.y, panel.w, 1);
   }
-  bottomButtons().forEach(drawButton);
+  bottomButtons().forEach((button) => {
+    if (button.id === "still" && positionCheck?.verdict) {
+      drawPositionAnswer(button.rect, positionCheck.verdict, now);
+    } else if (button.id === "back") {
+      ctx.globalAlpha = positionAnswerAlpha(now);
+      if (rewindFailed()) drawLineIn(button.rect, NO_REWIND_LINE);
+      else drawButton(button);
+      ctx.globalAlpha = 1;
+    } else {
+      drawButton(button);
+    }
+  });
+};
+
+// The same fade as the notice's answer.
+const positionAnswerAlpha = (now: number): number =>
+  answerReveal(now - (positionCheck?.answeredAt ?? now), reducedMotion.matches).alpha;
+
+const drawLineIn = (rect: Rect, line: string): void => {
+  const scale = textScale(shape);
+  const { x, y } = centredIn(rect, { w: textWidth(line, scale), h: textHeight(scale) });
+  drawText(ctx, line, x, y, PALETTE.text, scale);
+};
+
+// The answer, where the button that asked was.
+const drawPositionAnswer = (rect: Rect, verdict: SolveVerdict, now: number): void => {
+  const scale = textScale(shape);
+  const answer = winnableAnswer(verdict);
+  const line = `${STILL_LABEL} ${answer}`;
+  const { x, y } = centredIn(rect, { w: textWidth(line, scale), h: textHeight(scale) });
+  const answerX = x + textWidth(line, scale) - textWidth(answer, scale);
+  ctx.globalAlpha = positionAnswerAlpha(now);
+  drawText(ctx, STILL_LABEL, x, y, PALETTE.textDim, scale);
+  drawText(ctx, answer, answerX, y, PALETTE.text, scale);
+  ctx.globalAlpha = 1;
 };
 
 const centredTextX = (text: string, scale: number): number =>
@@ -2502,7 +2682,7 @@ const render = (now: number): void => {
     ctx.fillRect(0, 0, shape.w, shape.h);
     drawStuckNotice(now);
   }
-  drawBottomBar();
+  drawBottomBar(now);
   if (leaveConfirm) {
     drawPanel("LEAVE GAME?", 0, leaveLines(leaveConfirm.seed), leaveButtons(), leavePanel());
   } else if (dealDialogOpen) {
@@ -2527,6 +2707,7 @@ const tick = (now: number): void => {
 
   autoPlayStep(now);
   winnableSlice(now);
+  positionSlice(now);
   rewindSlice(now);
 
   updateMotions(now, dt);
@@ -2653,6 +2834,12 @@ if (import.meta.env.DEV) {
       const check = currentWinnableCheck();
       return check ? (check.verdict ?? "thinking") : null;
     },
+    stillWinnable: () =>
+      positionCheck && {
+        verdict: positionCheck.verdict ?? "thinking",
+        searchedMs: positionCheck.searchedMs,
+        wayBack: positionCheck.wayBack,
+      },
     // The search behind REWIND, and what it says after going back.
     rewind: () =>
       rewindCheck && {

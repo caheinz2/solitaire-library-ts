@@ -23,7 +23,7 @@ import {
   fittingScale,
   hudPlan,
   mainPanel,
-  moreRow,
+  morePanel,
   panelButton,
   panelButtonRow,
   panelStyle,
@@ -33,6 +33,7 @@ import {
   textScale,
 } from "../src/ui-layout";
 import type { TextSpot } from "../src/ui-layout";
+import { STILL_LABEL } from "../src/still-winnable";
 import { NO_REWIND_LINE, REWIND_LABEL, rewoundLines } from "../src/rewind";
 import {
   WIDEST_THINKING_LABEL,
@@ -139,7 +140,13 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
 
     // Issue #72: one button looked smaller than the rest.
     it.each(["bar", "more"])("gives every button in the %s row the same look", (row) => {
-      const spots = row === "bar" ? barButtons(shape) : moreRow(shape).buttons;
+      // MORE's own row upright; on its side, its full-width buttons.
+      const inMore = morePanel(shape, true).buttons.filter(({ id }) =>
+        shape.landscape
+          ? ["still", "back", "background"].includes(id)
+          : ["new", "stats", "background"].includes(id),
+      );
+      const spots = row === "bar" ? barButtons(shape) : inMore;
       const buttons = spots.map(({ id, rect }) => {
         const content = barButtonContent(shape, id);
         const at = centredIn(rect, content);
@@ -169,7 +176,7 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       });
       if (shape.landscape) {
         // A column: the buttons share their edges, and labels are centred.
-        same(gaps);
+        if (row === "bar") same(gaps);
         same(buttons.map(({ rect }) => rect.x));
         same(buttons.map(({ rect }) => rect.w));
       } else {
@@ -191,24 +198,57 @@ describe.each(SHAPES.map((shape) => ({ shape, name: describeShape(shape) })))(
       }
     });
 
-    it("opens MORE clear of the bar, level with it, with no gaps for a tap to fall through", () => {
-      const { panel, buttons } = moreRow(shape);
-      const bar = barButtons(shape);
-      expect(buttons.map((button) => button.id)).toEqual(["new", "stats", "background"]);
-      expect(inside(panel, board)).toBe(true);
-      for (const { rect, hit } of buttons) {
-        expect(inside(rect, hit)).toBe(true);
-        expect(inside(hit, panel)).toBe(true);
-        for (const other of bar) expect(overlaps(hit, other.hit)).toBe(false);
-      }
-      const area = (rect: Rect): number => rect.w * rect.h;
-      expect(buttons.reduce((sum, { hit }) => sum + area(hit), 0)).toBeCloseTo(area(panel));
-      if (shape.landscape) {
-        expect(buttons.map(({ rect }) => rect.y)).toEqual(bar.map(({ rect }) => rect.y));
-      }
-      // LESS takes MORE's place without moving anything.
+    it.each([false, true])(
+      "lays MORE out on a grid clear of the bar (way back: %s)",
+      (withBack) => {
+        const { panel, buttons } = morePanel(shape, withBack);
+        const bar = barButtons(shape);
+        const ids = ["still", ...(withBack ? ["back"] : []), "new", "stats", "background"];
+        expect(buttons.map((button) => button.id)).toEqual(ids);
+        expect(inside(panel, board)).toBe(true);
+        expect(overlaps(panel, hudPlan(shape).backdrop)).toBe(false);
+        for (const { rect, hit } of buttons) {
+          expect(inside(rect, hit)).toBe(true);
+          expect(inside(hit, panel)).toBe(true);
+          for (const other of bar) expect(overlaps(hit, other.hit)).toBe(false);
+        }
+        // No gaps for a tap to fall through, and no overlaps.
+        const area = (rect: Rect): number => rect.w * rect.h;
+        expect(buttons.reduce((sum, { hit }) => sum + area(hit), 0)).toBeCloseTo(area(panel));
+        buttons.forEach((a, i) =>
+          buttons.slice(i + 1).forEach((b) => expect(overlaps(a.hit, b.hit)).toBe(false)),
+        );
+        // Every row has the same edges and height, and sits as far from the next.
+        const rows = [...new Set(buttons.map(({ rect }) => rect.y))].map((y) =>
+          buttons.filter(({ rect }) => rect.y === y).map(({ rect }) => rect),
+        );
+        const edges = rows.map((row) => [row[0]!.x, row.at(-1)!.x + row.at(-1)!.w, row[0]!.h]);
+        for (const edge of edges) expect(edge).toEqual(edges[0]);
+        const steps = rows.slice(1).map((row, index) => row[0]!.y - rows[index]![0]!.y);
+        expect(new Set(steps).size).toBeLessThanOrEqual(1);
+        if (shape.landscape && !withBack) {
+          expect(rows.map((row) => row[0]!.y)).toEqual(bar.map(({ rect }) => rect.y));
+        }
+        // LESS takes MORE's place without moving anything.
+        const scale = textScale(shape);
+        expect(textWidth(LESS_LABEL, scale)).toBe(textWidth(BAR_BUTTON_LABELS.more, scale));
+      },
+    );
+
+    it("keeps MORE's other buttons still when the way back comes up, and fits its words", () => {
+      const before = morePanel(shape).buttons;
+      const after = morePanel(shape, true).buttons;
+      expect(after.slice(2)).toEqual(before.slice(1));
+      // It takes the place of the button that asked.
+      expect(after[1]!.rect).toEqual(before[0]!.rect);
       const scale = textScale(shape);
-      expect(textWidth(LESS_LABEL, scale)).toBe(textWidth(BAR_BUTTON_LABELS.more, scale));
+      const answers = WINNABLE_ANSWERS.map((answer) => `${STILL_LABEL} ${answer}`);
+      for (const text of [...answers, NO_REWIND_LINE, WIDEST_THINKING_LABEL]) {
+        expect(textWidth(text, scale)).toBeLessThanOrEqual(before[0]!.rect.w);
+      }
+      for (const { id, rect } of after) {
+        expect(barButtonContent(shape, id).w).toBeLessThanOrEqual(rect.w - 4);
+      }
     });
 
     it("keeps the deal number's tap area on the board, round the number", () => {

@@ -88,9 +88,13 @@ that variable in the environment. Names are comma-separated, and a leading dot
   sent up; draw with `Space` or `D`
 - A card you pull down from a foundation stays put until it is covered or moved
 - **HINT** / `H` highlights a useful move; press again for the next one
-- **MORE** / `M` opens a second row of buttons: **NEW** / `N`, **STATS**, and
-  **BACKGROUND** / `B`. It closes again when you do anything else, except
-  switch backgrounds (`Esc` closes it too)
+- **MORE** / `M` opens more buttons: **STILL WINNABLE?** / `W`, **NEW** / `N`,
+  **STATS**, and **BACKGROUND** / `B`. It closes again when you do anything
+  else, except switch backgrounds or ask STILL WINNABLE? (`Esc` closes it too)
+- **STILL WINNABLE?** says whether the game can still be won from where it is
+  now: YES, NO or UNSURE. It only looks when you ask, and the answer goes as
+  soon as the position changes. After a NO, **BACK TO WINNABLE** / `T` shows up
+  under it, unless the deal itself can't be won
 - When no useful move is left, a **NO MOVES LEFT** notice offers RESTART or NEW,
   with UNDO still on the bar (tap elsewhere or press `Esc` to keep looking)
 - **RESTART** / `R` on that notice puts the cards back to the original
@@ -100,7 +104,7 @@ that variable in the environment. Names are comma-separated, and a leading dot
   could have been won: YES, NO or UNSURE. The answer never shows unless you
   ask. Every random deal (1–99999) was solved ahead of time, so it's a lookup;
   other deal numbers are searched on the spot, within a budget
-- **BACK TO WINNABLE** / `T` shows up under a YES or UNSURE. It takes back moves, as that
+- **BACK TO WINNABLE** / `T` shows up there under a YES or UNSURE. It takes back moves, as that
   many presses of UNDO would, to the latest point in your own game that could
   still be won, and says how many that was. If it can't be sure of the exact
   point it goes to the latest one it can prove, and says a later one might work
