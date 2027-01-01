@@ -1253,8 +1253,8 @@ const barButton = ({
 const placedMorePanel = (): MorePanel => morePanel(shape, positionCheck?.wayBack);
 
 // Brings MORE's row up to date with the notices, and the columns with the row,
-// which has them stop above it. Called once a frame and on a tap. A panel over
-// a notice (STATS, say) hides it only for a while, so it changes nothing.
+// which has them stop above it. Called once a frame and on a tap. A dialog over
+// a notice (STATS, say) hides it only for a while, so the row stays as it was.
 const trackMoreRow = (now: number): void => {
   const underDialog = statsOpen || dealDialogOpen || leaveConfirm !== null;
   const wasAside = moreRow.aside;
